@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
 import threading
 import time
 import uuid
@@ -77,15 +76,54 @@ class _LockedDB:
         return getattr(self._conn, name)
 
 
+_KEY_PROVIDER = None
+_PLAIN_HEADER = b"SQLite format 3\x00"
+
+
+def set_key_provider(fn):
+    global _KEY_PROVIDER
+    _KEY_PROVIDER = fn
+
+
+def _cipher():
+    try:
+        import sqlcipher3 as c
+    except ImportError:
+        from pysqlcipher3 import dbapi2 as c
+    return c
+
+
+def _drop_plain(path):
+    try:
+        with open(path, "rb") as f:
+            plain = f.read(16) == _PLAIN_HEADER
+    except OSError:
+        return False
+    if plain:
+        for p in (path, path + "-wal", path + "-shm", path + "-journal"):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    return plain
+
+
 class Store:
     def __init__(self, home):
+        key = _KEY_PROVIDER() if _KEY_PROVIDER else None
+        if not key:
+            raise WbError("The whiteboards are sealed in the vault, and the vault is not open.", 503)
         os.makedirs(home, exist_ok=True)
         self.path = os.path.join(home, "whiteboards.db")
+        if _drop_plain(self.path):
+            print(f"[WB] deleted a whiteboard store written in the clear: {self.path}")
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
         self._changes = {}
-        self._db = _LockedDB(sqlite3.connect(self.path, check_same_thread=False,
-                                             isolation_level=None, timeout=5), self._lock)
+        conn = _cipher().connect(self.path, check_same_thread=False,
+                                 isolation_level=None, timeout=5)
+        conn.execute(f"PRAGMA key = \"x'{key}'\"")
+        self._db = _LockedDB(conn, self._lock)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript("""
         CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, version INTEGER NOT NULL,
@@ -1066,7 +1104,13 @@ _STORES = {}
 
 
 def store(home=None):
-    home = home or os.environ.get("HOPLITA_HOME") or os.path.expanduser("~/.hoplita")
+    if not home:
+        import hoplita_paths
+        home = hoplita_paths.hoplita_base()
     if home not in _STORES:
+        _old = os.path.join(os.path.expanduser("~/.hoplita"), "whiteboards.db")
+        if os.path.abspath(_old) != os.path.abspath(os.path.join(home, "whiteboards.db")) \
+                and _drop_plain(_old):
+            print(f"[WB] deleted a whiteboard store written in the clear: {_old}")
         _STORES[home] = Store(home)
     return _STORES[home]

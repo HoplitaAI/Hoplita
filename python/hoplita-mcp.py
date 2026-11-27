@@ -247,6 +247,24 @@ _SQL = None
 _SQL_FAILED = False
 
 
+def _whiteboards_key():
+    sql = _SQL
+    if sql is None:
+        return None
+    key = sql.meta_get("whiteboards_key")
+    if not key:
+        key = os.urandom(32).hex().upper()
+        sql.meta_set("whiteboards_key", key)
+    return key
+
+
+try:
+    import wb_store as _wb_store_mod
+    _wb_store_mod.set_key_provider(_whiteboards_key)
+except Exception as _e:
+    print(f"[WB] whiteboard store unavailable: {_e}", file=sys.stderr)
+
+
 def _get_sql(password=None):
     global _SQL, _SQL_FAILED
     if _SQL is not None or _SQL_FAILED:

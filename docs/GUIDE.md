@@ -139,8 +139,8 @@ python install.py --uninstall           # program, venv and shortcuts; your data
 python install.py --uninstall --purge   # your data too (type DELETE to confirm)
 ```
 
-Your data is `config.ini`, the vault (`hoplita.db`), memory, notes and logs in
-the install folder, the whiteboards in `~/.hoplita` (or `HOPLITA_HOME`), and the GUI's own
+Your data is `config.ini`, the vault (`hoplita.db`), memory, notes, the
+whiteboards (`whiteboards.db`) and logs in the install folder, and the GUI's own
 settings. `--uninstall` lists all of it before touching anything, and refuses a folder
 that is not a HOPLITA install. Add `--prefix` when you installed somewhere else.
 

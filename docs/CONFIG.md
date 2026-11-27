@@ -320,7 +320,7 @@ remote_key = your-key
 | `HOPLITA_INCOMING_QA` | Quality review for turns this machine runs for a federated contact: `always` (default, since they run unattended) · `auto` · `off`. |
 | `HOPLITA_FORCE_SOFTWARE` | `1` forces software rendering in the GUI's web views, for machines whose GPU driver misdraws them. |
 
-The whiteboard has no `config.ini` section: its store is `<HOPLITA_HOME>/whiteboards.db`, its authoring lease lasts ten minutes without a write, and its page is served by the MCP at `/wb/app`.
+The whiteboard has no `config.ini` section: its store is `whiteboards.db` in HOPLITA's folder, a SQLCipher database sealed with a key kept inside the vault (a store found in the clear, as older versions wrote it, here or in `~/.hoplita`, is deleted and its whiteboards are made again), its authoring lease lasts ten minutes without a write, and its page is served by the MCP at `/wb/app`.
 
 ## Keys the code ignores
 
