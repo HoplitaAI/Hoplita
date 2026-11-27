@@ -688,33 +688,7 @@ def call_args_or_complaint(raw, name, cut=False):
     if not isinstance(raw, dict):
         return None, {"error": f"the arguments of this call to '{name}' must be a JSON "
                                f"object; they came as {_kind_of(raw)}. Nothing was done."}
-    if set(raw) == {"raw"} and isinstance(raw["raw"], str):
-        return None, _unread_call(raw["raw"], name)
     return raw, None
-
-
-def _unread_call(text, name):
-    out = {"error": f"this call to '{name}' could not be read as a tool call: the "
-                    "model server passed your text on under the key `raw`, which "
-                    "you did not write. Nothing was done.",
-           "you_wrote": text[:300]}
-    try:
-        got = json.loads(text)
-    except json.JSONDecodeError as e:
-        out["why"] = f"it is not valid JSON ({e.msg} at character {e.pos} of {len(text)})"
-        out["it_ended_with"] = text[-120:]
-        out["hint"] = ("send the call again with its arguments as one valid JSON "
-                       "object: quotes, backslashes and line breaks inside strings "
-                       "escaped")
-        return out
-    if isinstance(got, dict) and "name" in got and "arguments" not in got:
-        extra = sorted(k for k in got if k != "name")
-        out["why"] = (f"it names a tool ('{got.get('name')}') with its arguments under "
-                      f"{extra}; a call carries them under `arguments`")
-    out["hint"] = ("call the tool by its own name with its arguments object; through "
-                   "use_tool, `name` is the tool to run and `arguments` its object, "
-                   "never use_tool itself")
-    return out
 
 
 def _unwrap_background(args):
