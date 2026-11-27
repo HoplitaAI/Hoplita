@@ -248,20 +248,14 @@ _SQL_FAILED = False
 
 
 def _whiteboards_key():
-    sql = _SQL
-    if sql is None:
-        return None
-    key = sql.meta_get("whiteboards_key")
-    if not key:
-        key = os.urandom(32).hex().upper()
-        sql.meta_set("whiteboards_key", key)
-    return key
+    return getattr(_SQL, "key_hex", None) if _SQL is not None else None
 
 
 try:
     import wb_store as _wb_store_mod
     _wb_store_mod.set_key_provider(_whiteboards_key)
 except Exception as _e:
+    _wb_store_mod = None
     print(f"[WB] whiteboard store unavailable: {_e}", file=sys.stderr)
 
 
@@ -18211,7 +18205,9 @@ def change_vault_password(current, new):
                 for store, cur_rows in rows.items():
                     sql.write_rows(cur, store, cur_rows, shadow.get(store, {}))
                     new_shadow[store] = dict(cur_rows)
-            sql.rekey(password, _rows)
+            import contextlib as _cl
+            with (_wb_store_mod.rekeying() if _wb_store_mod else _cl.nullcontext()):
+                sql.rekey(password, _rows)
             notes_mgr._sql_shadow = new_shadow
 
         try:

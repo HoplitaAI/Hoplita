@@ -105,6 +105,7 @@ class SqlStore:
         self._lock = threading.RLock()
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
         key_hex = self._derive_key_hex(password)
+        self.key_hex = key_hex
         self._conn = _sqlcipher.connect(db_path, check_same_thread=False)
         self._conn.execute(f"PRAGMA key = \"x'{key_hex}'\"")
         try:
@@ -448,6 +449,7 @@ class SqlStore:
                     write_rows(cur)
                 cur.execute(f"PRAGMA rekey = \"x'{key_hex}'\"")
                 self._conn.commit()
+                self.key_hex = key_hex
             except Exception:
                 self._conn.rollback()
                 raise

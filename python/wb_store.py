@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import base64
+import contextlib
 import copy
 import datetime as _dt
 import hashlib
@@ -77,7 +78,7 @@ class _LockedDB:
 
 
 _KEY_PROVIDER = None
-_PLAIN_HEADER = b"SQLite format 3\x00"
+DB_NAME = "hoplita.db"
 
 
 def set_key_provider(fn):
@@ -93,58 +94,60 @@ def _cipher():
     return c
 
 
-def _drop_plain(path):
-    try:
-        with open(path, "rb") as f:
-            plain = f.read(16) == _PLAIN_HEADER
-    except OSError:
-        return False
-    if plain:
-        for p in (path, path + "-wal", path + "-shm", path + "-journal"):
+def _drop_own_file(home):
+    gone = False
+    for d in {home, os.path.expanduser("~/.hoplita")}:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            p = os.path.join(d, "whiteboards.db" + suffix)
             try:
                 os.remove(p)
+                gone = True
             except OSError:
                 pass
-    return plain
+    return gone
+
+
+def _open(path, key):
+    conn = _cipher().connect(path, check_same_thread=False,
+                             isolation_level=None, timeout=5)
+    conn.execute(f"PRAGMA key = \"x'{key}'\"")
+    return conn
 
 
 class Store:
     def __init__(self, home):
         key = _KEY_PROVIDER() if _KEY_PROVIDER else None
         if not key:
-            raise WbError("The whiteboards are sealed in the vault, and the vault is not open.", 503)
+            raise WbError("The whiteboards are kept in the vault, and the vault is not open.", 503)
         os.makedirs(home, exist_ok=True)
-        self.path = os.path.join(home, "whiteboards.db")
-        if _drop_plain(self.path):
-            print(f"[WB] deleted a whiteboard store written in the clear: {self.path}")
+        if _drop_own_file(home):
+            print("[WB] deleted the whiteboards' old file of their own; they are made again in the vault")
+        self.path = os.path.join(home, DB_NAME)
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
         self._changes = {}
-        conn = _cipher().connect(self.path, check_same_thread=False,
-                                 isolation_level=None, timeout=5)
-        conn.execute(f"PRAGMA key = \"x'{key}'\"")
-        self._db = _LockedDB(conn, self._lock)
+        self._db = _LockedDB(_open(self.path, key), self._lock)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript("""
-        CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, version INTEGER NOT NULL,
+        CREATE TABLE IF NOT EXISTS wb_reviews(id TEXT PRIMARY KEY, version INTEGER NOT NULL,
                                            next_id INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS versions(review_id TEXT, version INTEGER,
+        CREATE TABLE IF NOT EXISTS wb_versions(review_id TEXT, version INTEGER,
                                             snapshot TEXT NOT NULL, PRIMARY KEY(review_id, version));
-        CREATE TABLE IF NOT EXISTS receipts(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);
-        CREATE TABLE IF NOT EXISTS attention(review_id TEXT PRIMARY KEY, viewed_at TEXT, dismissed_at TEXT);
-        CREATE TABLE IF NOT EXISTS repositories(id TEXT PRIMARY KEY, path TEXT UNIQUE, name TEXT);
-        CREATE TABLE IF NOT EXISTS resources(id TEXT PRIMARY KEY, repository_id TEXT, kind TEXT,
+        CREATE TABLE IF NOT EXISTS wb_receipts(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);
+        CREATE TABLE IF NOT EXISTS wb_attention(review_id TEXT PRIMARY KEY, viewed_at TEXT, dismissed_at TEXT);
+        CREATE TABLE IF NOT EXISTS wb_repositories(id TEXT PRIMARY KEY, path TEXT UNIQUE, name TEXT);
+        CREATE TABLE IF NOT EXISTS wb_resources(id TEXT PRIMARY KEY, repository_id TEXT, kind TEXT,
                                              mime_type TEXT, data BLOB);
-        CREATE TABLE IF NOT EXISTS coverage(review_id TEXT, file TEXT, fingerprint TEXT,
+        CREATE TABLE IF NOT EXISTS wb_coverage(review_id TEXT, file TEXT, fingerprint TEXT,
                                             coverage TEXT, PRIMARY KEY(review_id, file));
-        CREATE TABLE IF NOT EXISTS leases(review_id TEXT, scope TEXT, lease_id TEXT,
+        CREATE TABLE IF NOT EXISTS wb_leases(review_id TEXT, scope TEXT, lease_id TEXT,
                                           expires_at REAL, focus TEXT, PRIMARY KEY(review_id, scope));
-        CREATE TABLE IF NOT EXISTS journal_marks(review_id TEXT PRIMARY KEY, version INTEGER);
-        CREATE TABLE IF NOT EXISTS repo_links(id TEXT PRIMARY KEY, name TEXT, commits TEXT,
+        CREATE TABLE IF NOT EXISTS wb_journal_marks(review_id TEXT PRIMARY KEY, version INTEGER);
+        CREATE TABLE IF NOT EXISTS wb_repo_links(id TEXT PRIMARY KEY, name TEXT, commits TEXT,
                                               project TEXT, target TEXT);
-        CREATE TABLE IF NOT EXISTS briefs(key TEXT PRIMARY KEY, fingerprint TEXT, brief TEXT,
+        CREATE TABLE IF NOT EXISTS wb_briefs(key TEXT PRIMARY KEY, fingerprint TEXT, brief TEXT,
                                           created TEXT);
-        CREATE TABLE IF NOT EXISTS plans(review_id TEXT PRIMARY KEY, plan TEXT);
+        CREATE TABLE IF NOT EXISTS wb_plans(review_id TEXT PRIMARY KEY, plan TEXT);
         """)
         self.listeners = []
         self.checkout_for_project = None
@@ -176,18 +179,18 @@ class Store:
     def register_repository(self, path):
         root = V.repo_root(path)
         with self._lock:
-            row = self._one("SELECT id, name FROM repositories WHERE path=?", (root,))
+            row = self._one("SELECT id, name FROM wb_repositories WHERE path=?", (root,))
             if row:
                 return {"id": row[0], "name": row[1], "path": root}
             rid = str(uuid.uuid4())
-            self._db.execute("INSERT INTO repositories VALUES(?,?,?)",
+            self._db.execute("INSERT INTO wb_repositories VALUES(?,?,?)",
                              (rid, root, os.path.basename(root)))
             return {"id": rid, "name": os.path.basename(root), "path": root}
 
     def repository(self, repo_id):
-        row = self._one("SELECT id, path, name FROM repositories WHERE id=?", (repo_id,))
+        row = self._one("SELECT id, path, name FROM wb_repositories WHERE id=?", (repo_id,))
         if not row:
-            link = self._one("SELECT name, commits, project, target FROM repo_links WHERE id=?",
+            link = self._one("SELECT name, commits, project, target FROM wb_repo_links WHERE id=?",
                              (repo_id,))
             if not link:
                 raise WbError(f"Repository {repo_id} is not registered.", 404)
@@ -199,7 +202,7 @@ class Store:
 
     def _find_checkout(self, repo_id, name, commits, project):
         want = json.loads(commits or "[]")
-        paths = [r[0] for r in self._db.execute("SELECT path FROM repositories").fetchall()]
+        paths = [r[0] for r in self._db.execute("SELECT path FROM wb_repositories").fetchall()]
         if project and self.checkout_for_project:
             try:
                 p = self.checkout_for_project(project)
@@ -213,7 +216,7 @@ class Store:
             try:
                 if want and all(V.resolve(path, c) == c for c in want):
                     target = self.register_repository(path)["id"]
-                    self._db.execute("UPDATE repo_links SET target=? WHERE id=?", (target, repo_id))
+                    self._db.execute("UPDATE wb_repo_links SET target=? WHERE id=?", (target, repo_id))
                     return target
             except Exception:
                 continue
@@ -253,24 +256,24 @@ class Store:
                 raise WbError("Use resolved commit IDs, not moving branch names.")
 
     def exists(self, review_id):
-        return self._one("SELECT 1 FROM reviews WHERE id=?", (review_id,)) is not None
+        return self._one("SELECT 1 FROM wb_reviews WHERE id=?", (review_id,)) is not None
 
     def snapshot(self, review_id, version=None):
         if review_id == SCRATCHPAD:
             self.ensure_scratchpad()
         with self._lock:
-            row = self._one("SELECT version FROM reviews WHERE id=?", (review_id,))
+            row = self._one("SELECT version FROM wb_reviews WHERE id=?", (review_id,))
             if not row:
                 raise WbError(f"Whiteboard {review_id} does not exist.", 404)
             v = row[0] if version is None else int(version)
-            s = self._one("SELECT snapshot FROM versions WHERE review_id=? AND version=?",
+            s = self._one("SELECT snapshot FROM wb_versions WHERE review_id=? AND version=?",
                           (review_id, v))
             if not s:
                 raise WbError(f"Whiteboard {review_id} has no version {v}.", 404)
             return json.loads(s[0])
 
     def history(self, review_id):
-        rows = self._db.execute("SELECT version, snapshot FROM versions WHERE review_id=? "
+        rows = self._db.execute("SELECT version, snapshot FROM wb_versions WHERE review_id=? "
                                 "ORDER BY version", (review_id,)).fetchall()
         if not rows:
             raise WbError(f"Whiteboard {review_id} does not exist.", 404)
@@ -281,19 +284,19 @@ class Store:
         snap = self.snapshot(review_id)
         if not snap.get("project") or not snap.get("document"):
             return None
-        row = self._one("SELECT version FROM journal_marks WHERE review_id=?", (review_id,))
+        row = self._one("SELECT version FROM wb_journal_marks WHERE review_id=?", (review_id,))
         if row and row[0] >= snap["version"]:
             return None
         return snap["version"]
 
     def journal_mark(self, review_id, version):
-        self._db.execute("INSERT OR REPLACE INTO journal_marks VALUES(?,?)", (review_id, version))
+        self._db.execute("INSERT OR REPLACE INTO wb_journal_marks VALUES(?,?)", (review_id, version))
 
     def catalog(self, project=None):
         out = []
-        for rid, ver in self._db.execute("SELECT id, version FROM reviews").fetchall():
+        for rid, ver in self._db.execute("SELECT id, version FROM wb_reviews").fetchall():
             snap = self.snapshot(rid, ver)
-            att = self._one("SELECT viewed_at, dismissed_at FROM attention WHERE review_id=?", (rid,))
+            att = self._one("SELECT viewed_at, dismissed_at FROM wb_attention WHERE review_id=?", (rid,))
             item = {"id": rid, "title": snap.get("title"), "version": ver,
                     "kind": snap.get("kind"), "createdAt": snap.get("createdAt"),
                     "project": snap.get("project"),
@@ -320,15 +323,15 @@ class Store:
                 return
             snap = {"reviewId": SCRATCHPAD, "version": 0, "title": "Scratchpad",
                     "kind": "scratchpad", "document": [], "lenses": [], "createdAt": _now()}
-            self._db.execute("INSERT INTO reviews VALUES(?,?,?)", (SCRATCHPAD, 0, 0))
-            self._db.execute("INSERT INTO versions VALUES(?,?,?)",
+            self._db.execute("INSERT INTO wb_reviews VALUES(?,?,?)", (SCRATCHPAD, 0, 0))
+            self._db.execute("INSERT INTO wb_versions VALUES(?,?,?)",
                              (SCRATCHPAD, 0, json.dumps(snap)))
 
     def _expire_leases(self, review_id=None):
         now = time.time()
-        rows = self._db.execute("SELECT review_id FROM leases WHERE expires_at<?", (now,)).fetchall()
+        rows = self._db.execute("SELECT review_id FROM wb_leases WHERE expires_at<?", (now,)).fetchall()
         if rows:
-            self._db.execute("DELETE FROM leases WHERE expires_at<?", (now,))
+            self._db.execute("DELETE FROM wb_leases WHERE expires_at<?", (now,))
             for (r,) in rows:
                 self._changes[r] = self._changes.get(r, 0) + 1
             self._cond.notify_all()
@@ -336,7 +339,7 @@ class Store:
     def activity_snapshot(self, review_id):
         with self._lock:
             self._expire_leases()
-            rows = self._db.execute("SELECT scope, expires_at, focus FROM leases WHERE review_id=?",
+            rows = self._db.execute("SELECT scope, expires_at, focus FROM wb_leases WHERE review_id=?",
                                     (review_id,)).fetchall()
         focuses = []
         for scope, _exp, focus in rows:
@@ -366,10 +369,10 @@ class Store:
             raise WbError(f"Whiteboard {review_id} does not exist.", 404)
         with self._lock:
             self._expire_leases()
-            row = self._one("SELECT lease_id, focus FROM leases WHERE review_id=? AND scope=?",
+            row = self._one("SELECT lease_id, focus FROM wb_leases WHERE review_id=? AND scope=?",
                             (review_id, scope))
             if action == "end":
-                self._db.execute("DELETE FROM leases WHERE review_id=? AND scope=? AND lease_id=?",
+                self._db.execute("DELETE FROM wb_leases WHERE review_id=? AND scope=? AND lease_id=?",
                                  (review_id, scope, lease_id))
             else:
                 if row and row[0] != lease_id:
@@ -381,14 +384,14 @@ class Store:
                     raise WbError("Authoring session expired. Begin a new session.", 409)
                 keep = row[1] if row else None
                 new_focus = keep if focus == "__keep__" else (json.dumps(focus) if focus else None)
-                self._db.execute("INSERT OR REPLACE INTO leases VALUES(?,?,?,?,?)",
+                self._db.execute("INSERT OR REPLACE INTO wb_leases VALUES(?,?,?,?,?)",
                                  (review_id, scope, lease_id, time.time() + LEASE_TTL_S, new_focus))
         self._notify(review_id)
         return self.activity_snapshot(review_id)
 
     def _assert_write(self, review_id, lease_id, scope):
         self._expire_leases()
-        row = self._one("SELECT lease_id FROM leases WHERE review_id=? AND scope=?",
+        row = self._one("SELECT lease_id FROM wb_leases WHERE review_id=? AND scope=?",
                         (review_id, scope))
         if row and row[0] != lease_id:
             raise WbError(("This whiteboard is" if scope == "document" else
@@ -403,7 +406,7 @@ class Store:
 
     def _extend(self, review_id, lease_id, scope):
         if lease_id:
-            self._db.execute("UPDATE leases SET expires_at=? WHERE review_id=? AND scope=? AND lease_id=?",
+            self._db.execute("UPDATE wb_leases SET expires_at=? WHERE review_id=? AND scope=? AND lease_id=?",
                              (time.time() + LEASE_TTL_S, review_id, scope, lease_id))
 
     def _anchor(self, snap, pins):
@@ -448,7 +451,7 @@ class Store:
         warnings = []
         for kind, rid, block in D.resource_refs(snap.get("document")):
             try:
-                row = self._one("SELECT kind, data, repository_id FROM resources WHERE id=?", (rid,))
+                row = self._one("SELECT kind, data, repository_id FROM wb_resources WHERE id=?", (rid,))
                 if not row or row[0] != kind:
                     raise WbError(f"The {kind} resource {rid} was not uploaded (wb_upload).")
                 if kind == "trace":
@@ -469,7 +472,7 @@ class Store:
         request = json.dumps({"op": operation, "lease": lease_id}, sort_keys=True)
         with self._lock:
             if command_id:
-                row = self._one("SELECT request, response FROM receipts WHERE command_id=?",
+                row = self._one("SELECT request, response FROM wb_receipts WHERE command_id=?",
                                 (command_id,))
                 if row:
                     if row[0] == "null":
@@ -479,7 +482,7 @@ class Store:
                     return json.loads(row[1])
             result = self._run(operation, lease_id)
             if command_id:
-                self._db.execute("INSERT OR REPLACE INTO receipts VALUES(?,?,?)",
+                self._db.execute("INSERT OR REPLACE INTO wb_receipts VALUES(?,?,?)",
                                  (command_id, request, json.dumps(result)))
         if operation["type"] != "attention":
             for fn in list(self.listeners):
@@ -492,7 +495,7 @@ class Store:
     def _load(self, review_id):
         if review_id == SCRATCHPAD:
             self.ensure_scratchpad()
-        row = self._one("SELECT version, next_id FROM reviews WHERE id=?", (review_id,))
+        row = self._one("SELECT version, next_id FROM wb_reviews WHERE id=?", (review_id,))
         if not row:
             raise WbError(f"Whiteboard {review_id} does not exist.", 404)
         return self.snapshot(review_id, row[0]), row[1]
@@ -509,12 +512,12 @@ class Store:
                 snap.pop("worktreeFingerprint", None)
         self._db.execute("BEGIN IMMEDIATE")
         try:
-            row = self._one("SELECT version FROM reviews WHERE id=?", (rid,))
+            row = self._one("SELECT version FROM wb_reviews WHERE id=?", (rid,))
             if row is not None and row[0] != snap["version"] - 1:
                 raise WbError("Whiteboard changed during validation. Reread it and retry the edit.", 409)
-            self._db.execute("INSERT INTO versions VALUES(?,?,?)",
+            self._db.execute("INSERT INTO wb_versions VALUES(?,?,?)",
                              (rid, snap["version"], json.dumps(snap, ensure_ascii=False)))
-            self._db.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?)",
+            self._db.execute("INSERT OR REPLACE INTO wb_reviews VALUES(?,?,?)",
                              (rid, snap["version"], next_id))
             self._extend(rid, lease_id, scope)
             self._db.execute("COMMIT")
@@ -535,8 +538,8 @@ class Store:
                 raise WbError("The scratchpad has no lifecycle, title or pins of its own.", 409)
             self._load(rid)
             for tbl in ("leases", "coverage", "attention", "versions"):
-                self._db.execute(f"DELETE FROM {tbl} WHERE review_id=?", (rid,))
-            self._db.execute("DELETE FROM reviews WHERE id=?", (rid,))
+                self._db.execute(f"DELETE FROM wb_{tbl} WHERE review_id=?", (rid,))
+            self._db.execute("DELETE FROM wb_reviews WHERE id=?", (rid,))
             self._notify(rid)
             return {"reviewId": rid, "deleted": True}
         if t == "attention":
@@ -544,7 +547,7 @@ class Store:
             action = op.get("action")
             if action not in ("view", "dismiss", "restore"):
                 raise WbError("action must be view, dismiss or restore.")
-            row = self._one("SELECT viewed_at, dismissed_at FROM attention WHERE review_id=?", (rid,))
+            row = self._one("SELECT viewed_at, dismissed_at FROM wb_attention WHERE review_id=?", (rid,))
             viewed, dismissed = (row or (None, None))
             if action == "view":
                 viewed = _now()
@@ -552,7 +555,7 @@ class Store:
                 dismissed = _now()
             else:
                 dismissed = None
-            self._db.execute("INSERT OR REPLACE INTO attention VALUES(?,?,?)", (rid, viewed, dismissed))
+            self._db.execute("INSERT OR REPLACE INTO wb_attention VALUES(?,?,?)", (rid, viewed, dismissed))
             self._notify(rid)
             return {"reviewId": rid, "attention": True}
         scope = "lenses" if t == "lens" else "document"
@@ -647,11 +650,11 @@ class Store:
         if op.get("project"):
             snap["project"] = str(op["project"])
         with self._lock:
-            self._db.execute("INSERT INTO reviews VALUES(?,?,?)", (rid, -1, 0))
+            self._db.execute("INSERT INTO wb_reviews VALUES(?,?,?)", (rid, -1, 0))
             try:
                 self._save(snap, 0)
             except Exception:
-                self._db.execute("DELETE FROM reviews WHERE id=?", (rid,))
+                self._db.execute("DELETE FROM wb_reviews WHERE id=?", (rid,))
                 raise
         repo = self.repository(pins["repositoryId"])
         return {"created": True, "reviewId": rid, "version": 0,
@@ -837,7 +840,7 @@ class Store:
         snap = self.snapshot(review_id)
         files = self.changed(snap)
         stored = {r[0]: (r[1], json.loads(r[2])) for r in self._db.execute(
-            "SELECT file, fingerprint, coverage FROM coverage WHERE review_id=?", (review_id,))}
+            "SELECT file, fingerprint, coverage FROM wb_coverage WHERE review_id=?", (review_id,))}
         out_files, tot, rem = [], 0, 0
         viewed_sets = {}
         for f in files:
@@ -910,14 +913,14 @@ class Store:
             scope = {s: scope[s] & sel[s] for s in scope}
         fp = self._fingerprint(snap, f)
         with self._lock:
-            row = self._one("SELECT fingerprint, coverage FROM coverage WHERE review_id=? AND file=?",
+            row = self._one("SELECT fingerprint, coverage FROM wb_coverage WHERE review_id=? AND file=?",
                             (review_id, path))
             cur = {"base": set(), "head": set()}
             if row and row[0] == fp:
                 cur = {k: set(v) for k, v in json.loads(row[1]).items()}
             for s in ("base", "head"):
                 cur[s] = (cur[s] | scope[s]) if viewed else (cur[s] - scope[s])
-            self._db.execute("INSERT OR REPLACE INTO coverage VALUES(?,?,?,?)",
+            self._db.execute("INSERT OR REPLACE INTO wb_coverage VALUES(?,?,?,?)",
                              (review_id, path, fp, json.dumps({k: sorted(v) for k, v in cur.items()})))
         self._notify(review_id)
         return self.progress(review_id)
@@ -964,30 +967,30 @@ class Store:
         if len(data) > 8 * 1024 * 1024:
             raise WbError("An upload is at most 8 MiB.")
         with self._lock:
-            row = self._one("SELECT data FROM resources WHERE id=?", (rid,))
+            row = self._one("SELECT data FROM wb_resources WHERE id=?", (rid,))
             if row and bytes(row[0]) != data:
                 raise WbError("Reusing an upload ID requires identical content.", 409)
             if not row:
-                self._db.execute("INSERT INTO resources VALUES(?,?,?,?,?)",
+                self._db.execute("INSERT INTO wb_resources VALUES(?,?,?,?,?)",
                                  (rid, repo_id, kind, mime, data))
         return {"id": rid, "kind": kind, "mimeType": mime}
 
     def brief_get(self, key, fingerprint):
-        row = self._one("SELECT fingerprint, brief FROM briefs WHERE key=?", (key,))
+        row = self._one("SELECT fingerprint, brief FROM wb_briefs WHERE key=?", (key,))
         return json.loads(row[1]) if row and row[0] == fingerprint else None
 
     def brief_put(self, key, fingerprint, brief):
         with self._lock:
-            self._db.execute("INSERT OR REPLACE INTO briefs VALUES(?,?,?,?)",
+            self._db.execute("INSERT OR REPLACE INTO wb_briefs VALUES(?,?,?,?)",
                              (key, fingerprint, json.dumps(brief, ensure_ascii=False), _now()))
 
     def plan_get(self, review_id):
-        row = self._one("SELECT plan FROM plans WHERE review_id=?", (review_id,))
+        row = self._one("SELECT plan FROM wb_plans WHERE review_id=?", (review_id,))
         return json.loads(row[0]) if row else None
 
     def plan_put(self, review_id, plan):
         with self._lock:
-            self._db.execute("INSERT OR REPLACE INTO plans VALUES(?,?)",
+            self._db.execute("INSERT OR REPLACE INTO wb_plans VALUES(?,?)",
                              (review_id, json.dumps(plan, ensure_ascii=False)))
 
     def staleness(self, review_id):
@@ -1020,10 +1023,10 @@ class Store:
                 "pinned": pins["head"], "current": now}
 
     def ids(self):
-        return [r[0] for r in self._db.execute("SELECT id FROM reviews").fetchall()]
+        return [r[0] for r in self._db.execute("SELECT id FROM wb_reviews").fetchall()]
 
     def version(self, review_id):
-        row = self._one("SELECT version FROM reviews WHERE id=?", (review_id,))
+        row = self._one("SELECT version FROM wb_reviews WHERE id=?", (review_id,))
         return row[0] if row else None
 
     def portable(self, review_id):
@@ -1032,7 +1035,7 @@ class Store:
         for _kind, xid, _b in D.resource_refs(snap.get("document") or []):
             if xid in res:
                 continue
-            row = self._one("SELECT kind, mime_type, data FROM resources WHERE id=?", (xid,))
+            row = self._one("SELECT kind, mime_type, data FROM wb_resources WHERE id=?", (xid,))
             if row:
                 res[xid] = {"kind": row[0], "mimeType": row[1],
                             "base64": base64.b64encode(bytes(row[2])).decode()}
@@ -1043,7 +1046,7 @@ class Store:
             try:
                 name = self.repository(pins["repositoryId"])["name"]
             except WbError:
-                link = self._one("SELECT name FROM repo_links WHERE id=?", (pins["repositoryId"],))
+                link = self._one("SELECT name FROM wb_repo_links WHERE id=?", (pins["repositoryId"],))
                 name = link[0] if link else ""
             repo = {"id": pins["repositoryId"], "name": name, "commits": commits}
         return {"snapshot": snap, "resources": res, "repository": repo}
@@ -1058,23 +1061,23 @@ class Store:
             if have is not None and have >= snap["version"]:
                 return False
             for xid, r in (board.get("resources") or {}).items():
-                self._db.execute("INSERT OR IGNORE INTO resources VALUES(?,?,?,?,?)",
+                self._db.execute("INSERT OR IGNORE INTO wb_resources VALUES(?,?,?,?,?)",
                                  (xid, repo.get("id") or "", r.get("kind"), r.get("mimeType"),
                                   base64.b64decode(r.get("base64") or "")))
             rid = repo.get("id")
-            if rid and not self._one("SELECT 1 FROM repositories WHERE id=?", (rid,)):
-                self._db.execute("INSERT OR IGNORE INTO repo_links VALUES(?,?,?,?,NULL)",
+            if rid and not self._one("SELECT 1 FROM wb_repositories WHERE id=?", (rid,)):
+                self._db.execute("INSERT OR IGNORE INTO wb_repo_links VALUES(?,?,?,?,NULL)",
                                  (rid, repo.get("name") or "", json.dumps(repo.get("commits") or []),
                                   snap.get("project") or ""))
-            row = self._one("SELECT next_id FROM reviews WHERE id=?", (review_id,))
+            row = self._one("SELECT next_id FROM wb_reviews WHERE id=?", (review_id,))
             next_id = max([row[0] if row else 0] + used)
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                self._db.execute("INSERT OR REPLACE INTO versions VALUES(?,?,?)",
+                self._db.execute("INSERT OR REPLACE INTO wb_versions VALUES(?,?,?)",
                                  (review_id, snap["version"], json.dumps(snap, ensure_ascii=False)))
-                self._db.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?)",
+                self._db.execute("INSERT OR REPLACE INTO wb_reviews VALUES(?,?,?)",
                                  (review_id, snap["version"], next_id))
-                self._db.execute("INSERT OR REPLACE INTO journal_marks VALUES(?,?)",
+                self._db.execute("INSERT OR REPLACE INTO wb_journal_marks VALUES(?,?)",
                                  (review_id, snap["version"]))
                 self._db.execute("COMMIT")
             except Exception:
@@ -1088,13 +1091,13 @@ class Store:
             if not self.exists(review_id):
                 return False
             for tbl in ("leases", "coverage", "attention", "versions", "journal_marks"):
-                self._db.execute(f"DELETE FROM {tbl} WHERE review_id=?", (review_id,))
-            self._db.execute("DELETE FROM reviews WHERE id=?", (review_id,))
+                self._db.execute(f"DELETE FROM wb_{tbl} WHERE review_id=?", (review_id,))
+            self._db.execute("DELETE FROM wb_reviews WHERE id=?", (review_id,))
         self._notify(review_id)
         return True
 
     def resource(self, rid):
-        row = self._one("SELECT kind, mime_type, data FROM resources WHERE id=?", (rid,))
+        row = self._one("SELECT kind, mime_type, data FROM wb_resources WHERE id=?", (rid,))
         if not row:
             raise WbError(f"Resource {rid} does not exist.", 404)
         return {"kind": row[0], "mimeType": row[1], "data": bytes(row[2])}
@@ -1103,14 +1106,29 @@ class Store:
 _STORES = {}
 
 
+@contextlib.contextmanager
+def rekeying():
+    held = list(_STORES.values())
+    for st in held:
+        st._lock.acquire()
+    try:
+        yield
+    finally:
+        key = _KEY_PROVIDER() if _KEY_PROVIDER else None
+        for st in held:
+            try:
+                if key:
+                    old = st._db._conn
+                    st._db._conn = _open(st.path, key)
+                    old.close()
+            finally:
+                st._lock.release()
+
+
 def store(home=None):
     if not home:
         import hoplita_paths
         home = hoplita_paths.hoplita_base()
     if home not in _STORES:
-        _old = os.path.join(os.path.expanduser("~/.hoplita"), "whiteboards.db")
-        if os.path.abspath(_old) != os.path.abspath(os.path.join(home, "whiteboards.db")) \
-                and _drop_plain(_old):
-            print(f"[WB] deleted a whiteboard store written in the clear: {_old}")
         _STORES[home] = Store(home)
     return _STORES[home]

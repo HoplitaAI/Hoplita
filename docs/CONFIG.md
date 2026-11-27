@@ -307,7 +307,7 @@ remote_key = your-key
 
 | Variable | What it does |
 |---|---|
-| `HOPLITA_HOME` | The install's home: `config.ini`, the encrypted store, `media/`, `whiteboards.db`, `bin/`. |
+| `HOPLITA_HOME` | The install's home: `config.ini`, the encrypted store (whiteboards included), `media/`, `bin/`. |
 | `HOPLITA_VAULT_PASSWORD` | The vault password, for unattended starts. The MCP takes it out of its environment at start, so the commands it runs do not inherit it. Where to keep it: [FEDERATION.md 7b, *With a password*](FEDERATION.md#7b-a-federated-child-a-headless-node-on-another-machine). After a change of password (`python/hoplita_passwd.py`, or Configuration → App), write the new one here too. |
 | `HOPLITA_VAULT` | `open`: the vault's key is the file `vault.key` beside it, and every start says so. Also chosen when a spawn token boots a machine with no vault yet, and kept once `vault.key` exists. A password given still wins. See [FEDERATION.md 7b](FEDERATION.md#7b-a-federated-child-a-headless-node-on-another-machine). |
 | `HOPLITA_SPAWN_SERVER` / `HOPLITA_SPAWN_HANDLE` / `HOPLITA_SPAWN_TOKEN` | A child's boot: the MCP enrolls itself with the token at start, writes the starter kit into its `config.ini` and takes the token out of its environment. Ignored on a machine that already has an identity. A child installed with `install.sh --child` gets them from `spawn.env` in its folder instead, which the MCP deletes once the token is spent. See FEDERATION.md 7b and 7c. |
@@ -320,7 +320,7 @@ remote_key = your-key
 | `HOPLITA_INCOMING_QA` | Quality review for turns this machine runs for a federated contact: `always` (default, since they run unattended) · `auto` · `off`. |
 | `HOPLITA_FORCE_SOFTWARE` | `1` forces software rendering in the GUI's web views, for machines whose GPU driver misdraws them. |
 
-The whiteboard has no `config.ini` section: its store is `whiteboards.db` in HOPLITA's folder, a SQLCipher database sealed with a key kept inside the vault (a store found in the clear, as older versions wrote it, here or in `~/.hoplita`, is deleted and its whiteboards are made again), its authoring lease lasts ten minutes without a write, and its page is served by the MCP at `/wb/app`.
+The whiteboard has no `config.ini` section: its tables live in the vault, HOPLITA's SQLCipher database (`hoplita.db`), under the vault's key (the `whiteboards.db` of older versions, in HOPLITA's folder or in `~/.hoplita`, is deleted on the first start and its whiteboards are made again), its authoring lease lasts ten minutes without a write, and its page is served by the MCP at `/wb/app`.
 
 ## Keys the code ignores
 

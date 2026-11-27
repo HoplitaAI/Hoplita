@@ -43,7 +43,7 @@ def _journal_if_due(wid):
     except Exception:
         return None
     rng = f"{p.get('base', '')[:8]}..{'worktree' if p.get('head') == 'worktree' else p.get('head', '')[:8]}"
-    verb = "updated" if st._one("SELECT 1 FROM journal_marks WHERE review_id=?", (wid,)) else "written"
+    verb = "updated" if st._one("SELECT 1 FROM wb_journal_marks WHERE review_id=?", (wid,)) else "written"
     head = f"🧭 Whiteboard {verb}: «{snap.get('title')}» ({rng})"
     body = f"Open it on the CODE tab's whiteboard page, or wb_open(\"{wid}\")."
     try:
@@ -175,7 +175,7 @@ def _cmd(op, commandId=None, leaseId=None):
 def _leased(whiteboardId, leaseId):
     if whiteboardId or not leaseId:
         return whiteboardId
-    row = _st()._one("SELECT review_id FROM leases WHERE lease_id=?", (leaseId,))
+    row = _st()._one("SELECT review_id FROM wb_leases WHERE lease_id=?", (leaseId,))
     return row[0] if row else whiteboardId
 
 
@@ -647,7 +647,7 @@ def _conversation_lease(wid):
     except Exception:
         return None
     held = {r[0] for r in _st()._db.execute(
-        "SELECT lease_id FROM leases WHERE review_id=?", (wid,)).fetchall()}
+        "SELECT lease_id FROM wb_leases WHERE review_id=?", (wid,)).fetchall()}
     for m in reversed(msgs):
         for tc in reversed(m.get("tool_calls") or []):
             f = (tc or {}).get("function") or {}
