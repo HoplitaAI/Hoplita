@@ -1060,20 +1060,6 @@ def _unseen_pictures(tool_trace):
     return pending
 
 
-def unwrap_call_envelope(name, arguments):
-    if (isinstance(arguments, dict) and set(arguments) == {"name", "arguments"}
-            and arguments.get("name") == name):
-        inner = arguments.get("arguments")
-        if isinstance(inner, str):
-            try:
-                inner = json.loads(inner)
-            except Exception:
-                return arguments
-        if isinstance(inner, dict):
-            return inner
-    return arguments
-
-
 def args_preview(args, limit=120):
     if not isinstance(args, dict):
         s = str(args)
@@ -1176,7 +1162,6 @@ def _execute_tool(name, arguments, consented=False):
     if name not in tools:
         return json.dumps({"error": f"tool '{name}' does not exist. Do not guess "
                                     "names: use one from the catalogue."})
-    arguments = unwrap_call_envelope(name, arguments)
     if _args_rewrite is not None and isinstance(arguments, dict):
         try:
             arguments = _args_rewrite(name, arguments)
@@ -2696,7 +2681,6 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     continue
                 name, args = _real, _inner
                 _bg = {"label": _label}
-            args = unwrap_call_envelope(name, args)
 
             if name == "intent":
                 emit({"event": "tool_call", "tool": name,
