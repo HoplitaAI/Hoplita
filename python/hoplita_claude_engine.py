@@ -18,6 +18,9 @@ TOOL_DOORS = {
     "WebFetch": "scrape_url", "WebSearch": "search_web",
 }
 
+MCP_SERVER = "hoplita"
+MCP_PREFIX = f"mcp__{MCP_SERVER}__"
+
 _STATUS = {"pending": "pending", "in_progress": "doing", "completed": "done"}
 
 MODEL_ALIASES = ("opus", "sonnet", "haiku")
@@ -93,8 +96,22 @@ def _result_text(content):
     return "" if content is None else str(content)
 
 
+def _mcp_server(S, tools):
+    def wrap(name, desc, schema, run):
+        @S.tool(name, desc, schema)
+        async def _call(args):
+            try:
+                text = run(args or {})
+            except Exception as e:
+                return {"content": [{"type": "text", "text": f"{name} failed: {e}"}],
+                        "is_error": True}
+            return {"content": [{"type": "text", "text": str(text)}]}
+        return _call
+    return S.create_sdk_mcp_server(MCP_SERVER, tools=[wrap(*t) for t in tools])
+
+
 def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None,
-             system_append="", model=""):
+             system_append="", model="", tools=None):
     if not sdk_available():
         return {"error": "the Claude Code SDK is not installed"}
     import claude_agent_sdk as S
@@ -103,7 +120,8 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
              "tools": {}, "t0": {}, "n_tools": 0, "error": ""}
 
     def _shut(name):
-        door = TOOL_DOORS.get(name)
+        door = TOOL_DOORS.get(name) or (name[len(MCP_PREFIX):]
+                                        if name.startswith(MCP_PREFIX) else None)
         if door and door_blocked is not None and door_blocked(door):
             return f"HOPLITA's firewall has {door} shut, which {name} opens."
         return ""
@@ -129,9 +147,11 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
         opts["resume"] = session_id
     if cli_path():
         opts["cli_path"] = cli_path()
+    opts["system_prompt"] = {"type": "preset", "preset": "claude_code"}
     if system_append:
-        opts["system_prompt"] = {"type": "preset", "preset": "claude_code",
-                                 "append": system_append}
+        opts["system_prompt"]["append"] = system_append
+    if tools:
+        opts["mcp_servers"] = {MCP_SERVER: _mcp_server(S, tools)}
     if model:
         opts["model"] = model
 

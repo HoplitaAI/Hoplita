@@ -14947,6 +14947,58 @@ def _code_project_note(path):
             f"fix the line (project_write note='spec')."
             + memo)
 
+def _lessons_blocks():
+    lessons = []
+    try:
+        with _lessons_lock:
+            _vivas = [l for l in _lessons_data if not l.get("stale")
+                      and "user_stated" not in (l.get("tags") or [])]
+        _vivas.sort(key=lambda l: float(l.get("confidence", 0.5)),
+                    reverse=True)
+        _budget, _spent = 1400, 0
+        for l in _vivas:
+            if float(l.get("confidence", 0.5)) < 0.6:
+                break
+            _spent += len(l.get("text", "")) + 12
+            if _spent > _budget and lessons:
+                lessons.append({"text": _tr("inject.lessons_truncated",
+                                            n=len(_vivas) - len(lessons)),
+                                "confidence": 1.0})
+                break
+            lessons.append(l)
+    except Exception:
+        lessons = []
+    dictated = []
+    try:
+        _ya = {l.get("id") for l in lessons}
+        _dic = [l for l in _lessons_data
+                if "user_stated" in (l.get("tags") or [])
+                and not l.get("stale") and l.get("id") not in _ya
+                and (l.get("text") or "").strip()]
+        _dic.sort(key=lambda l: l.get("updated") or l.get("created") or "", reverse=True)
+        _used = 0
+        for l in _dic:
+            _txt_regla = l.get("text", "")
+            if _used + len(_txt_regla) > RULES_BUDGET_BYTES and dictated:
+                break
+            dictated.append(l)
+            _used += len(_txt_regla) + 4
+        _off_rules = len(_dic) - len(dictated)
+    except Exception:
+        dictated, _off_rules = [], 0
+    _rules_block = ("\n".join([_tr("inject.rules_header")] +
+                               [f"  • {l.get('text','')}" for l in dictated]
+                               + ([_tr("inject.rules_truncated", n=_off_rules)]
+                                  if _off_rules else []))
+                    if dictated else "")
+    _less_block = ("\n".join([_tr("inject.lessons_header")] +
+                              [f"  • ({float(l.get('confidence', 0.5)):.0%}) {l.get('text','')}"
+                               for l in lessons])
+                   if lessons else "")
+    _now_ids = [l.get("id") for l in dictated + lessons if l.get("id")]
+    return lessons, dictated, _rules_block, _less_block, _now_ids
+
+
 def prepare_turn_messages(messages, pinned_skills=None, emit=None,
                           code_project="", local_only=False):
     _given = []
@@ -14983,54 +15035,7 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
     _new_snap = {} if (_skey and _snap is None) else None
 
     if not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True):
-        lessons = []
-        try:
-            with _lessons_lock:
-                _vivas = [l for l in _lessons_data if not l.get("stale")
-                          and "user_stated" not in (l.get("tags") or [])]
-            _vivas.sort(key=lambda l: float(l.get("confidence", 0.5)),
-                        reverse=True)
-            _budget, _spent = 1400, 0
-            for l in _vivas:
-                if float(l.get("confidence", 0.5)) < 0.6:
-                    break
-                _spent += len(l.get("text", "")) + 12
-                if _spent > _budget and lessons:
-                    lessons.append({"text": _tr("inject.lessons_truncated",
-                                                n=len(_vivas) - len(lessons)),
-                                    "confidence": 1.0})
-                    break
-                lessons.append(l)
-        except Exception:
-            lessons = []
-        dictated = []
-        try:
-            _ya = {l.get("id") for l in lessons}
-            _dic = [l for l in _lessons_data
-                    if "user_stated" in (l.get("tags") or [])
-                    and not l.get("stale") and l.get("id") not in _ya
-                    and (l.get("text") or "").strip()]
-            _dic.sort(key=lambda l: l.get("updated") or l.get("created") or "", reverse=True)
-            _used = 0
-            for l in _dic:
-                _txt_regla = l.get("text", "")
-                if _used + len(_txt_regla) > RULES_BUDGET_BYTES and dictated:
-                    break
-                dictated.append(l)
-                _used += len(_txt_regla) + 4
-            _off_rules = len(_dic) - len(dictated)
-        except Exception:
-            dictated, _off_rules = [], 0
-        _rules_block = ("\n".join([_tr("inject.rules_header")] +
-                                   [f"  • {l.get('text','')}" for l in dictated]
-                                   + ([_tr("inject.rules_truncated", n=_off_rules)]
-                                      if _off_rules else []))
-                        if dictated else "")
-        _less_block = ("\n".join([_tr("inject.lessons_header")] +
-                                  [f"  • ({float(l.get('confidence', 0.5)):.0%}) {l.get('text','')}"
-                                   for l in lessons])
-                       if lessons else "")
-        _now_ids = [l.get("id") for l in dictated + lessons if l.get("id")]
+        lessons, dictated, _rules_block, _less_block, _now_ids = _lessons_blocks()
         if _snap is not None and "lessons" in _snap:
             _rules_block, _less_block, _then_ids = _snap["lessons"]
             _fresh = [l for l in dictated + lessons
@@ -16632,6 +16637,98 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
     return _stream()
 
 
+ENGINE_MEMORY_TOOLS = ("recall", "search_facts", "search_notes", "read_note",
+                       "session_moments", "session_search", "search_lessons")
+
+
+def _engine_memory(query, code_project=""):
+    skey = _snapshot_key()
+    snap = _MEM_SNAPSHOTS.get(skey) if skey else None
+    new = {} if (skey and snap is None) else None
+    top, tail = [], []
+    try:
+        lessons, dictated, rules_b, less_b, ids = _lessons_blocks()
+        if snap is not None and "lessons" in snap:
+            rules_b, less_b, then = snap["lessons"]
+            fresh = [l for l in dictated + lessons
+                     if l.get("id") and l.get("id") not in set(then)]
+            if fresh:
+                tail.append("\n".join([_tr("inject.lessons_since")]
+                                      + [f"  • {l.get('text', '')}" for l in fresh]))
+        elif new is not None:
+            new["lessons"] = (rules_b, less_b, ids)
+        top += [b for b in (rules_b, less_b) if b]
+    except Exception as e:
+        print(f"[ENGINE] lessons: {e}", file=sys.stderr)
+    cat = ""
+    try:
+        if snap is not None and "facts" in snap:
+            cat, _inside, outside_n = snap["facts"]
+        else:
+            cat, _inside, outside_n = facts_catalogue()
+            if new is not None:
+                new["facts"] = (cat, _inside, outside_n)
+                new["facts_ts"] = datetime.now().isoformat()
+        if cat:
+            head = _tr("inject.facts_header")
+            if outside_n:
+                head += "\n" + _tr("inject.facts_truncated", n=outside_n)
+            top.append(head + "\n" + cat)
+        since = ((snap or new or {}).get("facts_ts") or "") if skey else ""
+        rel = facts_relevant(query, set(re.findall(r"• \[([^\]]+)\]", cat or "")),
+                             since=since)
+        if rel:
+            tail.append(_tr("inject.facts_relevant") + "\n" + "\n".join(rel))
+    except Exception as e:
+        print(f"[ENGINE] facts: {e}", file=sys.stderr)
+    if code_project:
+        try:
+            if snap is not None and "pm" in snap:
+                pm, then = snap["pm"]
+                _now_pm, now = _project_memory_block(code_project)
+                a = (then or {}).get("sections") or {}
+                b = (now or {}).get("sections") or {}
+                diff = [b[k] for k in ("rules", "spec", "future", "journal", "user_notes")
+                        if b.get(k) and b.get(k) != a.get(k)]
+                gone = [k for k in a if k not in b]
+                if diff or gone:
+                    tail.append("\n\n".join(
+                        [_tr("inject.project_changed")] + diff
+                        + [f"── '{k}' — now empty or removed ──" for k in gone]))
+            else:
+                pm, stats = _project_memory_block(code_project)
+                if new is not None:
+                    new["pm"] = (pm, stats)
+            if pm:
+                top.append(pm)
+        except Exception as e:
+            print(f"[ENGINE] project memory: {e}", file=sys.stderr)
+    if new is not None:
+        _MEM_SNAPSHOTS[skey] = new
+    if top:
+        top.insert(0, _tr("claude.memory_intro"))
+    return "\n\n".join(top), "\n\n".join(tail)
+
+
+def _engine_memory_tools():
+    out = []
+    for name in ENGINE_MEMORY_TOOLS:
+        if name not in TOOLS:
+            continue
+        schema = dict(TOOL_PARAMS.get(name) or {"properties": {}})
+        schema.setdefault("type", "object")
+        schema.setdefault("properties", {})
+
+        def run(args, _n=name):
+            import fed_agent as _fa
+            args = args if isinstance(args, dict) else {}
+            r = (_fa.args_contract_complaint(_n, args, TOOL_PARAMS.get(_n))
+                 or TOOLS[_n]["fn"](args))
+            return r if isinstance(r, str) else json.dumps(r, ensure_ascii=False, default=str)
+        out.append((name, TOOLS[name].get("desc") or name, schema, run))
+    return out
+
+
 def _engine_turn_worker(req, turn_id, put, cancel_ev, said):
     import hoplita_claude_engine as _ce
     put({"event": "turn_start", "turn_id": turn_id, "tools": 0, "engine": "claude_code"})
@@ -16646,11 +16743,20 @@ def _engine_turn_worker(req, turn_id, put, cancel_ev, said):
                       "(POST /agent/engine/claude/install)."})
         return
     _blocked = set(req.blocked_tools or [])
-    r = _ce.run_turn(said or "", put, cancel_ev.is_set,
-                     cwd=(req.code_project or "").strip(),
-                     session_id=(req.engine_session or "").strip(),
-                     door_blocked=lambda d: _is_off(d, _blocked),
-                     model=(req.engine_model or "").strip())
+    _set_turn_session(req.session_uuid or "", req.code_project or "",
+                      conv=req.session or "")
+    try:
+        _top, _tail = _engine_memory(said or "", (req.code_project or "").strip())
+        _said = f"{_tail}\n\n{said or ''}" if _tail else (said or "")
+        r = _ce.run_turn(_said, put, cancel_ev.is_set,
+                         cwd=(req.code_project or "").strip(),
+                         session_id=(req.engine_session or "").strip(),
+                         door_blocked=lambda d: _is_off(d, _blocked),
+                         system_append=_top,
+                         model=(req.engine_model or "").strip(),
+                         tools=_engine_memory_tools())
+    finally:
+        _set_turn_session("", "")
     if cancel_ev.is_set():
         put({"event": "cancelled", "iterations": r.get("tools", 0),
              "engine_session": r.get("session_id", "")})

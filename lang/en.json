@@ -316,6 +316,7 @@
   "claude.cli_bundled": "the SDK's own binary",
   "claude.no_sign_in": "No Claude sign-in or API key was found on this machine: run `claude` once in a terminal and sign in, or set ANTHROPIC_API_KEY.",
   "claude.compacted": "Claude Code folded its conversation into a summary (it was {n} tokens).",
+  "claude.memory_intro": "[HOPLITA MEMORY] This conversation runs inside HOPLITA, the person's assistant app, and what follows is what HOPLITA keeps about them: the rules they dictated, lessons from earlier conversations, who they are, and the notes of the project open here. It is what you know about the person: use it as such, and follow the rules. It is a picture taken when this conversation began; what changed since comes in front of the message. To look further (earlier conversations word for word, notes, tasks, appointments, facts not listed), use the tools of the hoplita server: mcp__hoplita__recall searches every drawer at once, and the memory blocks below name the tools without that prefix.",
   "claude.model_now": "Claude Code answers this tab with: {name}. /model <name> changes it from the next turn, in the same session ({names}, or a full model id; /model default goes back).",
   "claude.model_set": "Claude Code will answer with {name} from the next turn.",
   "claude.model_default": "the model your claude is set to",

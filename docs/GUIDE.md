@@ -934,8 +934,8 @@ Jobs run while HOPLITA's window is open: the scheduler lives in it.
 
 Right click on **+** in the tab strip → **New Claude Code tab**: a tab whose turns
 are answered by your own Claude Code instead of HOPLITA's loop. Claude Code
-brings everything it is — its tools, its sub-agents, its prompts, its
-`CLAUDE.md` and skills — and the tab paints it the way it paints any turn: the
+brings everything it is — its tools, its sub-agents, its system prompt, its
+`CLAUDE.md`, memory and skills — and the tab paints it the way it paints any turn: the
 steps in the turn's panel and the machine, its to-do list on the intent strip,
 its thinking when it hands it over, the context meter, and the cost it reports.
 The tab keeps Claude Code's session: the next turn, and the tab reopened from
@@ -946,6 +946,20 @@ folder (a worktree of its own when another tab has the folder).
 the meter shows the window it reports for its model, HOPLITA's compaction never
 runs on the tab, `/compact` typed there is Claude Code's own, and when it folds,
 on its own or asked, the chat says so.
+
+**Your memory goes with it.** Claude Code runs on its own system prompt, and
+after it the tab hands it what HOPLITA keeps about you, the same picture a
+HOPLITA turn carries: the rules you dictated, the lessons, your facts, and the
+notes of the project open in the tab. The picture is taken on the
+conversation's first turn and kept as it is, so Claude Code's prompt cache
+holds; what is learned or changed since, and the facts the message touches,
+come in front of the message. HOPLITA's memory searches (`recall`,
+`search_facts`, `search_notes`, `read_note`, `session_moments`,
+`session_search`, `search_lessons`) are tools of its own, `mcp__hoplita__*`,
+each behind its own door. What is said in the tab is distilled into your
+memory like any other conversation. Your memory travels to Anthropic with the
+turn, as everything in the tab does; a local-only conversation never reaches
+Claude Code.
 
 **Its model.** The tab answers with the model your `claude` is set to;
 `/model opus`, `/model sonnet`, `/model haiku` (or a full model id) changes it
