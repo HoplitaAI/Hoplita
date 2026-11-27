@@ -722,8 +722,7 @@ def uninstall(prefix, purge=False, yes=False):
     ours = {p for p, _d in program}
     data = sorted(os.path.join(prefix, f) for f in os.listdir(prefix)
                   if os.path.join(prefix, f) not in ours)
-    boards = os.path.expanduser("~/.hoplita")
-    extra_data = [p for p in [boards] + _settings_paths() if os.path.exists(p)]
+    extra_data = [p for p in _settings_paths() if os.path.exists(p)]
 
     print("\nProgram (removed):")
     for p, is_dir in program:

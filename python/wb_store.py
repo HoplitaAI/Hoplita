@@ -94,19 +94,6 @@ def _cipher():
     return c
 
 
-def _drop_own_file(home):
-    gone = False
-    for d in {home, os.path.expanduser("~/.hoplita")}:
-        for suffix in ("", "-wal", "-shm", "-journal"):
-            p = os.path.join(d, "whiteboards.db" + suffix)
-            try:
-                os.remove(p)
-                gone = True
-            except OSError:
-                pass
-    return gone
-
-
 def _open(path, key):
     conn = _cipher().connect(path, check_same_thread=False,
                              isolation_level=None, timeout=5)
@@ -120,8 +107,6 @@ class Store:
         if not key:
             raise WbError("The whiteboards are kept in the vault, and the vault is not open.", 503)
         os.makedirs(home, exist_ok=True)
-        if _drop_own_file(home):
-            print("[WB] deleted the whiteboards' old file of their own; they are made again in the vault")
         self.path = os.path.join(home, DB_NAME)
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
