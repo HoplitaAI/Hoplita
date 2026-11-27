@@ -176,8 +176,9 @@ def start():
 def new_run(conv, tab, turn, tool, arguments, label="", delegated=False):
     tool = (tool or "").strip()
     if not tool:
-        return {"error": "background_run needs `tool` (the tool's exact name) "
-                         "and `arguments` (an object)."}
+        import fed_agent
+        return fed_agent.bad_arguments(
+            "background_run", "`tool` must be the exact name of the tool to run")
     if tool in NOT_IN_BACKGROUND:
         return {"error": f"'{tool}' cannot run in the background: call it "
                          "directly."}

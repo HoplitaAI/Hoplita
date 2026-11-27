@@ -663,6 +663,33 @@ BACKGROUND_NEVER = frozenset({
     "plan_and_orchestrate", "call_council", "sticky_note"})
 
 
+def _spec_of(name):
+    if name == "use_tool":
+        return USE_TOOL["function"]["parameters"]
+    try:
+        return (_get_tool_params() or {}).get(name) or {}
+    except Exception:
+        return {}
+
+
+def tool_usage(name, spec=None):
+    spec = spec if isinstance(spec, dict) else _spec_of(name)
+    props = spec.get("properties") or {}
+    req = set(spec.get("required") or [])
+    return f"{name}(" + ", ".join(
+        f"{k}: {(v or {}).get('type', 'any')}" + (" (required)" if k in req else "")
+        for k, v in props.items()) + ")"
+
+
+def bad_arguments(name, why, arguments=None, spec=None, **extra):
+    out = {"error": f"bad arguments for '{name}': {why}. Nothing was done.",
+           "usage": tool_usage(name, spec)}
+    if isinstance(arguments, dict):
+        out["you_sent"] = sorted(arguments)
+    out.update(extra)
+    return out
+
+
 def call_args_or_complaint(raw, name, cut=False):
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         return {}, None
@@ -670,10 +697,9 @@ def call_args_or_complaint(raw, name, cut=False):
         try:
             raw = json.loads(raw)
         except json.JSONDecodeError as e:
-            out = {"error": f"the arguments of this call to '{name}' are not valid "
-                            f"JSON ({e.msg} at character {e.pos} of {len(raw)}). "
-                            "Nothing was done.",
-                   "it_ended_with": raw[-120:]}
+            out = bad_arguments(
+                name, f"they are not valid JSON ({e.msg} at character {e.pos} "
+                      f"of {len(raw)})", it_ended_with=raw[-120:])
             if cut:
                 out["cut"] = True
                 out["hint"] = ("your reply was cut by the output limit before this "
@@ -686,25 +712,25 @@ def call_args_or_complaint(raw, name, cut=False):
         if raw is None:
             return {}, None
     if not isinstance(raw, dict):
-        return None, {"error": f"the arguments of this call to '{name}' must be a JSON "
-                               f"object; they came as {_kind_of(raw)}. Nothing was done."}
+        return None, bad_arguments(name, f"they must be a JSON object; they came "
+                                         f"as {_kind_of(raw)}")
     return raw, None
 
 
 def _unwrap_background(args):
     if not isinstance(args, dict):
-        return "", {}, "", "background_run needs `tool` and `arguments`."
+        return "", {}, "", bad_arguments("background_run", "they must be a JSON object")
     real = str(args.get("tool", "") or "").strip()
     inner, bad = call_args_or_complaint(args.get("arguments", {}), real or "background_run")
     if bad:
-        return real, {}, "", bad["error"]
+        return real, {}, "", bad
     label = str(args.get("label", "") or "").strip()[:80]
     if real == "use_tool":
         real = str(inner.get("name", "") or "").strip()
         inner = inner.get("arguments", {}) if isinstance(inner.get("arguments"), dict) else {}
     if not real:
-        return "", {}, label, ("background_run needs `tool` (the tool's exact "
-                               "name) and `arguments` (an object).")
+        return "", {}, label, bad_arguments(
+            "background_run", "`tool` must be the exact name of the tool to run", args)
     if real in BACKGROUND_NEVER:
         return real, inner, label, (f"'{real}' cannot run in the background: "
                                     "call it directly.")
@@ -949,15 +975,11 @@ def tool_progress(key, **args):
 
 def args_complaint(name, arguments, exc, spec):
     props = (spec or {}).get("properties") or {}
-    req = set((spec or {}).get("required") or [])
-    takes = [k + (" (required)" if k in req else "") for k in props]
-    sent = sorted((arguments or {}).keys())
-    unknown = [k for k in sent if k not in props]
-    return {"error": f"bad arguments for '{name}': {exc}",
-            "it_takes": takes, "you_sent": sent,
-            **({"unknown": unknown} if unknown else {}),
-            "hint": f"re-call {name} using exactly the parameter names in "
-                    f"'it_takes'"}
+    unknown = [k for k in sorted((arguments or {}).keys()) if k not in props]
+    why = str(exc).rstrip(".").removesuffix(". Nothing was done").rstrip(".")
+    return bad_arguments(name, why, arguments if isinstance(arguments, dict) else {},
+                         spec or {}, **({"unknown": unknown} if unknown else {}),
+                         hint=f"re-call {name} as its usage says")
 
 
 _JSON_KIND = {"array": list, "object": dict}
@@ -983,8 +1005,7 @@ def args_contract_complaint(name, arguments, spec):
                 ", ".join(f"'{k}'" for k in unknown)
                 + (" is not a parameter" if len(unknown) == 1 else " are not parameters")
                 + f" of {name}; its parameters are: " + ", ".join(props)
-                + (f" (required: {', '.join(req)})" if req else "")
-                + ". Nothing was done.", spec)
+                + (f" (required: {', '.join(req)})" if req else ""), spec)
             return out
     props = props if isinstance(props, dict) else {}
     for key, val in arguments.items():
@@ -1009,10 +1030,16 @@ def args_contract_complaint(name, arguments, spec):
                     bad = f"item {i} came as a {_kind_of(it)}"
                     break
         if bad:
-            return {"error": f"bad arguments for '{name}': {what}; {bad}. "
-                             "Nothing was done.",
-                    "it_takes": {k: (v or {}).get("type") for k, v in props.items()},
-                    "hint": f"re-call {name} with '{key}' as a JSON {want}"}
+            return bad_arguments(name, f"{what}; {bad}", arguments, spec,
+                                 hint=f"re-call {name} with '{key}' as a JSON {want}")
+    missing = [k for k in (spec.get("required") or [])
+               if k in props and arguments.get(k) is None]
+    if missing:
+        about = {k: (props.get(k) or {}).get("description") for k in missing}
+        about = {k: d for k, d in about.items() if d}
+        return bad_arguments(name, ", ".join(f"'{k}'" for k in missing)
+                             + (" is required" if len(missing) == 1 else " are required"),
+                             arguments, spec, **({"about": about} if about else {}))
     return None
 
 
@@ -1946,14 +1973,24 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         shelf = _tool_catalogue(expanded or ()) if _tool_catalogue else []
         if not shelf:
             return None
+        hot = [t["function"]["name"] for t in all_tools]
+        known = _get_tools() or {}
+        more = [n for n in known if n not in hot and n != "load_tools"
+                and (allowed is None or n in allowed)]
         return {"role": "system", "content":
-                "AVAILABLE TOOLS (the full catalogue). These exist and work, "
-                "but you do not have their parameters yet. As soon as you know "
-                "which one you need, ask for its schema with "
-                "load_tools(names=[...]) and then call it through "
-                "use_tool(name=..., arguments={...}). "
-                "Do NOT say you cannot do something if its tool is on "
-                "this list.\n  - "
+                f"TOOLS. These {len(hot)} have their parameters in your tools "
+                f"list: {', '.join(hot)}.\n"
+                f"There are {len(more)} more, named below by family. They exist "
+                "and work, but you do not have their parameters. To use one:\n"
+                "  1. load_tools(names=[\"<tool>\", ...]) returns their "
+                "parameters;\n"
+                "  2. use_tool(name=\"<tool>\", arguments={...}) runs it, "
+                "`name` the tool's exact name and `arguments` an object with "
+                "its parameters.\n"
+                "A call with wrong arguments, to any tool, is answered 'bad "
+                "arguments' with the tool's usage, and nothing runs. "
+                "Do NOT say you cannot do something if its tool is on this list."
+                "\n  - "
                 + "\n  - ".join(shelf)}
 
     goal = (goal or "").strip()
@@ -2620,12 +2657,12 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                          if isinstance(args, dict) else "")
                 _inner = ((args or {}).get("arguments", {})
                           if isinstance(args, dict) else {})
-                if not _real:
-                    result = json.dumps(
-                        {"error": "use_tool needs `name` (a tool from the "
-                                  "catalogue) and `arguments` (an object)",
-                         "you_sent": sorted(args) if isinstance(args, dict) else [],
-                         "it_came_as": json.dumps(args, ensure_ascii=False)[:200]},
+                if not _real or _real == "use_tool":
+                    result = json.dumps(bad_arguments(
+                        "use_tool", "`name` must be the exact name of the tool "
+                                    "to run, and `arguments` its arguments",
+                        args if isinstance(args, dict) else None,
+                        it_came_as=json.dumps(args, ensure_ascii=False)[:200]),
                         ensure_ascii=False)
                     emit({"event": "tool_result", "tool": name,
                           "delegated": False, "result_preview": result[:200],
@@ -2645,7 +2682,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 if not _err and _background is None:
                     _err = "background work is not available here."
                 if _err:
-                    result = json.dumps({"error": _err}, ensure_ascii=False)
+                    result = json.dumps(_err if isinstance(_err, dict) else {"error": _err},
+                                        ensure_ascii=False)
                     emit({"event": "tool_result", "tool": name,
                           "delegated": False, "result_preview": result[:200],
                           "duration_s": 0.0})

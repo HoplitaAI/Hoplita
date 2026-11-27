@@ -13850,8 +13850,9 @@ def call_tool(req: ToolCallReq):
             return {"tool": _real or req.tool, "duration_s": 0, "result": _bad}
         if not _real or _real == "use_tool":
             return {"tool": req.tool, "duration_s": 0,
-                    "result": {"error": "use_tool needs `name` (a tool from the catalogue) "
-                                        "and `arguments` (an object)"}}
+                    "result": _fa.bad_arguments(
+                        "use_tool", "`name` must be the exact name of the tool to run, "
+                                    "and `arguments` its arguments", _a)}
         req.tool = _real
         req.arguments = _inner if isinstance(_inner, dict) else {}
     if _is_off(req.tool):

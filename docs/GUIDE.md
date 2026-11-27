@@ -1612,6 +1612,9 @@ that moves at the bottom, and nothing above the newest message ever rewritten.
 - **Tools block built once per turn, never rebuilt.** Hot schemas + the catalogue
   by name; what `load_tools` brings arrives in its result, at the bottom; a
   catalogue tool is called through the static bridge `use_tool(name, arguments)`.
+  The prompt says which tools carry their schema, how many more there are and
+  how to load and call them. A call with wrong arguments, to any tool, is
+  answered `bad arguments` with the tool's usage, and nothing runs.
   The hot set is frozen per MCP process. A tool cut for a sterile streak stays
   listed and its call is refused with a result, never dropped in silence.
 - **The history is the transcript.** Tool calls, tool results, the reviewer's
