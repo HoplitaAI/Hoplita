@@ -91,6 +91,10 @@ _FALLBACK_STRINGS = {
         "this turn: same paths, no new data. You have its whole trace above. "
         "Do NOT repeat what already failed — say briefly what you think went "
         "wrong, choose a different approach, and carry on.",
+    "inject.escalated_down":
+        "[HANDED OVER — you are now {model}] The previous model stopped "
+        "answering on this turn. You have its whole trace above: carry on from "
+        "where it was.",
     "canvas.shot":
         "[CANVAS SCREENSHOT — what the canvas ACTUALLY shows right now, from "
         "canvas_see. Judge from THIS image: composition, positions, colours, "
@@ -684,7 +688,33 @@ def call_args_or_complaint(raw, name, cut=False):
     if not isinstance(raw, dict):
         return None, {"error": f"the arguments of this call to '{name}' must be a JSON "
                                f"object; they came as {_kind_of(raw)}. Nothing was done."}
+    if set(raw) == {"raw"} and isinstance(raw["raw"], str):
+        return None, _unread_call(raw["raw"], name)
     return raw, None
+
+
+def _unread_call(text, name):
+    out = {"error": f"this call to '{name}' could not be read as a tool call: the "
+                    "model server passed your text on under the key `raw`, which "
+                    "you did not write. Nothing was done.",
+           "you_wrote": text[:300]}
+    try:
+        got = json.loads(text)
+    except json.JSONDecodeError as e:
+        out["why"] = f"it is not valid JSON ({e.msg} at character {e.pos} of {len(text)})"
+        out["it_ended_with"] = text[-120:]
+        out["hint"] = ("send the call again with its arguments as one valid JSON "
+                       "object: quotes, backslashes and line breaks inside strings "
+                       "escaped")
+        return out
+    if isinstance(got, dict) and "name" in got and "arguments" not in got:
+        extra = sorted(k for k in got if k != "name")
+        out["why"] = (f"it names a tool ('{got.get('name')}') with its arguments under "
+                      f"{extra}; a call carries them under `arguments`")
+    out["hint"] = ("call the tool by its own name with its arguments object; through "
+                   "use_tool, `name` is the tool to run and `arguments` its object, "
+                   "never use_tool itself")
+    return out
 
 
 def _unwrap_background(args):
@@ -2033,6 +2063,12 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         _sterile_since_ask = 0
         _last_asked = False
 
+    def _sterile_one():
+        nonlocal _sterile_tools, _sterile_since_ask
+        _sterile_tools += 1
+        if _asked_since_progress:
+            _sterile_since_ask += 1
+
     iteration = 0
     while True:
         if _max_iter != iter_baseline:
@@ -2190,6 +2226,21 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                                     failed="cancelled")})
             return {"cancelled": True, "tool_trace": tool_trace,
                     "iterations": iteration}
+        if (_llm_err is not None and not getattr(_llm_err, "overflow", False)
+                and not _escalated and not _no_handover and escalate is not None):
+            try:
+                _new = escalate()
+            except Exception as _e:
+                _new = None
+                emit({"event": "escalate_failed", "why": str(_e)[:160]})
+            if _new:
+                chat, _label = _new
+                _escalated = True
+                messages.append(harness_msg(_t("inject.escalated_down", model=_label)))
+                emit({"event": "model_escalated", "to": _label, "n": iteration,
+                      "after": "down", "why": str(_llm_err)[:160]})
+                continue
+            _no_handover = True
         if _llm_err is not None:
             emit({"event": "error", "error": f"LLM failure: {_llm_err}",
                   "iterations": iteration,
@@ -2587,7 +2638,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                    "result": result})
                 messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
                                  "content": result})
-                _sterile_tools += 1
+                _sterile_one()
                 continue
 
             if name == "use_tool":
@@ -2610,7 +2661,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     messages.append({"role": "tool",
                                      "tool_call_id": tc.get("id", name),
                                      "content": result})
-                    _sterile_tools += 1
+                    _sterile_one()
                     continue
                 name = _real
                 args = _inner if isinstance(_inner, dict) else {}
@@ -2629,7 +2680,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     messages.append({"role": "tool",
                                      "tool_call_id": tc.get("id", name),
                                      "content": result})
-                    _sterile_tools += 1
+                    _sterile_one()
                     continue
                 name, args = _real, _inner
                 _bg = {"label": _label}
@@ -2642,7 +2693,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 if _changed:
                     _progress()
                 else:
-                    _sterile_tools += 1
+                    _sterile_one()
                 emit({"event": "intent",
                       "items": [dict(it) for it in intent_items]})
                 emit({"event": "tool_result", "tool": name,
@@ -2680,7 +2731,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     messages.append({"role": "tool",
                                      "tool_call_id": tc.get("id", name),
                                      "content": _rej})
-                    _sterile_tools += 1
+                    _sterile_one()
                     continue
             if name in _heavy_cut:
                 result = json.dumps(
@@ -2698,7 +2749,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 messages.append({"role": "tool",
                                  "tool_call_id": tc.get("id", name),
                                  "content": result})
-                _sterile_tools += 1
+                _sterile_one()
                 continue
             if not _is_allowed(name):
                 result = json.dumps(
@@ -2711,7 +2762,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 messages.append({"role": "tool",
                                  "tool_call_id": tc.get("id", name),
                                  "content": result})
-                _sterile_tools += 1
+                _sterile_one()
                 continue
             if delegated and callable(is_blocked) and is_blocked(name):
                 result = json.dumps(
@@ -2726,7 +2777,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 messages.append({"role": "tool",
                                  "tool_call_id": tc.get("id", name),
                                  "content": result})
-                _sterile_tools += 1
+                _sterile_one()
                 continue
             _refusal = None
             if _consent is not None:
@@ -2743,7 +2794,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 messages.append({"role": "tool",
                                  "tool_call_id": tc.get("id", name),
                                  "content": result})
-                _sterile_tools += 1
+                _sterile_one()
                 continue
             _fw_shut, _role_shut = [], []
             if name == "load_tools" and isinstance(args, dict):
@@ -2772,7 +2823,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     result = json.dumps(_job if isinstance(_job, dict)
                                         else {"error": "could not start it"},
                                         ensure_ascii=False)
-                    _sterile_tools += 1
+                    _sterile_one()
                 else:
                     if delegated:
                         emit({"event": "client_tool_call", "call_id": call_id,
@@ -3038,9 +3089,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             _calls_log.append((name, args, _result_was_complete(result)))
             _sterile = _is_sterile_result(result, _es_repe, _covered)
             if _sterile:
-                _sterile_tools += 1
-                if _asked_since_progress:
-                    _sterile_since_ask += 1
+                _sterile_one()
             else:
                 _progress()
             if name in _heavy_tools:

@@ -19466,7 +19466,8 @@ enabled = true
                                               tools=ev.get("sterile_tools", 0)) + _cou,
                                             "system")
                     elif et == "model_escalated":
-                        self.thread_msg(t("chat.escalated", model=ev.get("to", "?")), "system")
+                        self.thread_msg(t("chat.escalated_down" if ev.get("after") == "down"
+                                          else "chat.escalated", model=ev.get("to", "?")), "system")
                     elif et == "model_unavailable":
                         _fb = ev.get("fallback") or ""
                         self.thread_msg(t("chat.model_unavailable_" + str(ev.get("why") or "offline"),

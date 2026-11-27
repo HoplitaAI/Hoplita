@@ -380,7 +380,11 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 					int(num("sterile_tools")), council)
 			}
 		case "model_escalated":
-			fmt.Println(tr("chat.escalated", "model", str("to")))
+			if str("after") == "down" {
+				fmt.Println(tr("chat.escalated_down", "model", str("to")))
+			} else {
+				fmt.Println(tr("chat.escalated", "model", str("to")))
+			}
 		case "escalate_failed":
 			fmt.Println(tr("chat.escalate_failed", "why", str("why")))
 		case "metacog_close":
