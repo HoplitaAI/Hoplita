@@ -5095,6 +5095,16 @@ enabled = true
         except Exception as e:
             self.federation_panel = None
             print(f"[init] Federation tab unavailable: {e}", file=sys.stderr)
+        try:
+            from autoresearch_widget import AutoresearchWidget
+            self.research_panel = AutoresearchWidget(
+                lambda: self._mcp_url,
+                models_fn=lambda: list(self._model_pool().keys()))
+            _i = self.tabs.addTab(self.research_panel, t("tabs.research"))
+            self.tabs.setTabIcon(_i, self._svg_icon("tab_research", "#94a3b8", 18))
+        except Exception as e:
+            self.research_panel = None
+            print(f"[init] Research tab unavailable: {e}", file=sys.stderr)
 
     def _setup_shortcuts(self):
         def sc(seq, fn):

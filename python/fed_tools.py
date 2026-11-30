@@ -6995,3 +6995,29 @@ def tool_fed_quota():
     except fed.FedServerError as e:
         return dict(who, error=f"Quota fetch failed: {e}")
     return dict(out, **who) if isinstance(out, dict) else out
+
+
+
+def ar_call(method, path, payload=None, timeout=60):
+    _require_session()
+    return _with_relogin(lambda: fed.server_ar(
+        _store().data["server_url"], _store().data["token"], method, path,
+        payload, timeout=timeout))
+
+
+def ar_sign_pub(handle, server_hint=""):
+    st = _store()
+    h = _h(handle)
+    entry = (st.data.get("pinned_keys") or {}).get(h) or {}
+    payload = _open_contact_att(st, h, entry.get("att") or "")
+    if payload and payload.get("peer_sign_pub"):
+        return payload["peer_sign_pub"]
+    return server_hint or ""
+
+
+def ar_identity():
+    st = _store()
+    if not st.has_identity():
+        return None, None, None
+    priv, pub = _signing_keys(st)
+    return st.data.get("handle"), priv, pub

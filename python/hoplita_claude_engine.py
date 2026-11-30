@@ -46,7 +46,10 @@ def sdk_available():
 
 
 def cli_path():
-    return shutil.which("claude")
+    p = shutil.which("claude")
+    if p and os.path.splitext(p)[1].lower() in (".cmd", ".bat"):
+        return None
+    return p
 
 
 def status():

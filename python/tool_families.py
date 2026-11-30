@@ -40,6 +40,7 @@ _PREFIX = (
     ("code_", "code"), ("git_", "code"),
     ("canvas_", "canvas"),
     ("wb_", "whiteboard"),
+    ("ar_", "research"),
     ("hands_", "desktop"),
     ("background_", "background"),
     ("session_", "chat"),
@@ -95,7 +96,7 @@ def tool_category(name):
 
 
 _ORDER = ("system", "code", "web", "mail", "desktop", "notes", "memory", "tasks", "calendar",
-          "cron", "chat", "canvas", "whiteboard", "creds", "agents", "device",
+          "cron", "chat", "canvas", "whiteboard", "research", "creds", "agents", "device",
           "fedaccount", "fedcontacts", "fedshare", "fedcode", "fedsync")
 
 def group_tools(names):

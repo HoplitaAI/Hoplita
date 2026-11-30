@@ -258,6 +258,13 @@ except Exception as _e:
     _wb_store_mod = None
     print(f"[WB] whiteboard store unavailable: {_e}", file=sys.stderr)
 
+try:
+    import hoplita_autoresearch as _ar_mod
+    _ar_mod.set_key_provider(_whiteboards_key)
+except Exception as _e:
+    _ar_mod = None
+    print(f"[AR] autoresearch store unavailable: {_e}", file=sys.stderr)
+
 
 def _get_sql(password=None):
     global _SQL, _SQL_FAILED
@@ -11270,6 +11277,8 @@ def register_tools():
                                                scoped=_n.startswith("code_"))
     import wb_tools as _wbt
     TOOLS.update(_wbt.tools())
+    import hoplita_ar_jobs as _arj
+    TOOLS.update(_arj.tools())
     def _wb_journal(path, text, title=""):
         try:
             known = _project_category(path) in (notes_mgr.get_categories() or [])
@@ -12254,6 +12263,8 @@ def register_hands_tools():
     })
     import wb_tools as _wbt
     TOOL_PARAMS.update(_wbt.tool_params())
+    import hoplita_ar_jobs as _arj
+    TOOL_PARAMS.update(_arj.tool_params())
 
 
 
@@ -16803,6 +16814,201 @@ def engine_claude_install():
     return _ce.install()
 
 
+
+def _ar_wire():
+    import hoplita_ar_jobs as _arj
+    if _arj._cfg.get("run_turn"):
+        return _arj
+    import fed_agent
+
+    def _chat_for(alias):
+        _b, _k, _m = _orch_model_endpoint(alias or "base", OrchestrationCtx(endpoint={}))
+        if not _m:
+            raise _arj.ArError("No model configured for the loop.")
+
+        def _chat(msgs, tools, max_tokens=None):
+            return _llm_chat_with_tools(msgs, tools, base_url=_b, api_key=_k, model=_m,
+                                        max_tokens=max_tokens)
+        return _chat
+
+    def _handle():
+        try:
+            return fed_tools._store().data.get("handle") or ""
+        except Exception:
+            return ""
+
+    def _keys():
+        try:
+            return fed_tools._signing_keys(fed_tools._store())
+        except Exception:
+            return None, None
+    def _call(method, path, payload=None):
+        return fed_tools.ar_call(method, path, payload)
+
+    def _endpoint_for(name):
+        name = (name or "").strip()
+        if name.lower() in ("base", "default"):
+            b, k, m = _orch_base_endpoint(OrchestrationCtx(endpoint={}))
+            return {"base_url": b, "api_key": k, "model": m} if m else None
+        pool = {a: m for a, m in _model_pool().items() if not m.get("via")}
+        for a, m in pool.items():
+            if a.lower() == name.lower():
+                return dict(m)
+        for m in pool.values():
+            if (m.get("model") or "") == name:
+                return dict(m)
+        return None
+
+    _arj.configure(fed_agent.run_agentic_turn, _chat_for, fed_agent._execute_tool,
+                   lambda: _turn_tool_policy(), _handle, _keys,
+                   call=_call, key_for=fed_tools.ar_sign_pub, endpoint_for=_endpoint_for)
+    return _arj
+
+
+def _ar_call(fn):
+    import hoplita_ar_jobs as _arj
+    try:
+        return fn(_ar_wire())
+    except (_arj.ArError, _ar_mod.CardError, _ar_mod.StoreError) as e:
+        return {"error": str(e)}
+
+
+@app.get("/ar/cards")
+def ar_cards_list():
+    return _ar_call(lambda j: {"cards": j.cards(), "me": j._me()})
+
+
+@app.get("/ar/card")
+def ar_card_get(key: str, last: int = 20):
+    return _ar_call(lambda j: j.show(key, last))
+
+
+class ArPublishReq(BaseModel):
+    card: dict
+
+
+@app.post("/ar/card/publish")
+def ar_card_publish(req: ArPublishReq):
+    return _ar_call(lambda j: {"key": j.publish(req.card)})
+
+
+class ArLoopReq(BaseModel):
+    key: str
+    action: str
+    model: str = "base"
+
+
+@app.post("/ar/loop")
+def ar_loop(req: ArLoopReq):
+    if req.action == "start":
+        return _ar_call(lambda j: j.start(req.key, req.model))
+    if req.action == "stop":
+        return _ar_call(lambda j: j.stop(req.key))
+    return {"error": "action must be 'start' or 'stop'"}
+
+
+@app.get("/ar/explore")
+def ar_explore(q: str = ""):
+    return _ar_call(lambda j: {"cards": j.explore(q)})
+
+
+@app.get("/ar/peek")
+def ar_peek(key: str):
+    return _ar_call(lambda j: j.peek(key))
+
+
+class ArPinReq(BaseModel):
+    repo: str = ""
+    image: str = ""
+
+
+@app.post("/ar/pin")
+def ar_pin(req: ArPinReq):
+    return _ar_call(lambda j: j.pin(req.repo, req.image))
+
+
+class ArKeyReq(BaseModel):
+    key: str
+    handle: str = ""
+    allow: bool = False
+    note: str = ""
+
+
+@app.post("/ar/join")
+def ar_join(req: ArKeyReq):
+    return _ar_call(lambda j: j.join(req.key))
+
+
+@app.post("/ar/leave")
+def ar_leave(req: ArKeyReq):
+    return _ar_call(lambda j: j.leave(req.key))
+
+
+@app.get("/ar/members")
+def ar_members(key: str):
+    return _ar_call(lambda j: j.members(key))
+
+
+@app.post("/ar/decide")
+def ar_decide(req: ArKeyReq):
+    return _ar_call(lambda j: j.decide(req.key, req.handle, req.allow))
+
+
+@app.post("/ar/finish")
+def ar_finish(req: ArKeyReq):
+    return _ar_call(lambda j: j.finish(req.key, req.note))
+
+
+@app.get("/ar/attempt")
+def ar_attempt(key: str, id: int):
+    return _ar_call(lambda j: j.attempt(key, id))
+
+
+class ArDesignReq(BaseModel):
+    repo: str
+    goal: str
+    model: str = "base"
+
+
+@app.post("/ar/design")
+def ar_design(req: ArDesignReq):
+    return _ar_call(lambda j: j.design(req.repo, req.goal, req.model or "base"))
+
+
+class ArEvaluatorReq(BaseModel):
+    id: str
+    code: str
+
+
+@app.post("/ar/evaluator")
+def ar_evaluator_save(req: ArEvaluatorReq):
+    return _ar_call(lambda j: j.save_evaluator(req.id, req.code))
+
+
+@app.post("/ar/try")
+def ar_try(req: ArPublishReq):
+    return _ar_call(lambda j: j.try_evaluator(req.card))
+
+
+@app.post("/ar/export")
+def ar_export(req: ArKeyReq):
+    return _ar_call(lambda j: j.export(req.key))
+
+
+@app.post("/ar/sync")
+def ar_sync():
+    return _ar_call(lambda j: j.sync())
+
+
+@app.post("/ar/verify")
+def ar_verify(req: ArKeyReq):
+    def _go(j):
+        if j.status(req.key)["state"] == "running":
+            return {"error": "the card's loop is running and verifies between its attempts"}
+        return {"result": j.verify_once(req.key)}
+    return _ar_call(_go)
+
+
 class AgentToolResultReq(BaseModel):
     turn_id: str
     call_id: str
@@ -18207,7 +18413,8 @@ def change_vault_password(current, new):
                     sql.write_rows(cur, store, cur_rows, shadow.get(store, {}))
                     new_shadow[store] = dict(cur_rows)
             import contextlib as _cl
-            with (_wb_store_mod.rekeying() if _wb_store_mod else _cl.nullcontext()):
+            with (_wb_store_mod.rekeying() if _wb_store_mod else _cl.nullcontext()), \
+                    (_ar_mod.rekeying() if _ar_mod else _cl.nullcontext()):
                 sql.rekey(password, _rows)
             notes_mgr._sql_shadow = new_shadow
 
@@ -18971,6 +19178,12 @@ if __name__ == "__main__":
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()
+        def _ar_resume():
+            try:
+                _ar_wire().resume_all()
+            except Exception as _e:
+                print(f"[AR] loops not resumed: {_e}", file=sys.stderr)
+        threading.Thread(target=_ar_resume, daemon=True).start()
         threading.Thread(target=backfill_message_log, daemon=True).start()
 
         try:

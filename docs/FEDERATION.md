@@ -495,6 +495,10 @@ and its session never rides the federation.
 | «how is folder sync doing?» (also what it turned away lately, and why) | `fed_sync_status` |
 | «any notices from the server?» / «the server's message of the day» | `fed_notices`, `fed_motd` |
 
+### 5.9 Research cards
+
+A research card is a project that many nodes improve together, each one measuring changes on its own machine and reproducing the others' before they count. Cards are published, explored and joined in the **Research** tab; the owner of a card lets nodes in and finishes it there. A card's visibility is `public` (everyone on the server), `contacts` (your contacts) or a list of handles. A card published as yours alone (`solo`) never reaches the server. The README's section *Distributed autoresearch* tells how it works and what leaves your machine.
+
 ## 6. Ask a contact's agent, and tie a tab to one of your machines
 
 ### A one-off task, or a whole session

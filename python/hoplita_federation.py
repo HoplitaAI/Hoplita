@@ -1120,3 +1120,13 @@ def server_ack_envelopes(server_url, token, ids):
                     pass
     return resp
 
+
+
+
+def server_ar(server_url, token, method, path, payload=None, timeout=60):
+    if method == "GET":
+        from urllib.parse import urlencode
+        q = urlencode({k: v for k, v in (payload or {}).items() if v is not None})
+        return _get(server_url, f"ar/{path}" + (f"?{q}" if q else ""), token=token,
+                    timeout=timeout)
+    return _post(server_url, f"ar/{path}", payload or {}, token=token, timeout=timeout)
