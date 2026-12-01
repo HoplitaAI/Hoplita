@@ -1,22 +1,46 @@
-# HOPLITA
+<p align="center">
+  <img src="hoplita.png" width="128" alt="HOPLITA">
+</p>
 
-**A personal AI agent that lives on your machine, works with your models, keeps
-your data encrypted, and federates with the people you choose.**
+<h1 align="center">HOPLITA</h1>
+
+<p align="center">
+  <b>A personal AI agent that lives on your machine, works with your models,<br>
+  keeps your data encrypted, and federates with the people you choose.</b>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GPLv3"></a>
+  <img src="https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-0f172a" alt="Linux, macOS, Windows">
+  <img src="https://img.shields.io/badge/models-any%20OpenAI--compatible-10b981" alt="Any OpenAI-compatible model">
+  <img src="https://img.shields.io/badge/tools-200%2B-38bdf8" alt="Over 200 tools">
+  <img src="https://img.shields.io/badge/data-encrypted%20at%20rest-8b5cf6" alt="Encrypted at rest">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="docs/RESEARCH.md">Research</a> ·
+  <a href="docs/FIRST-STEPS.md">First steps</a> ·
+  <a href="docs/GUIDE.md">Guide</a> ·
+  <a href="docs/FEDERATION.md">Federation</a> ·
+  <a href="docs/TOOLS.md">Tools</a>
+</p>
+
+<p align="center">
+  <img src="docs/media/every-chore.png" alt="One agent, every chore: mail, office, PDF, web, calendar, jobs, canvas, pictures, code, memory, desktop, council" width="860">
+</p>
 
 HOPLITA runs against any OpenAI-compatible server — llama.cpp, Ollama, vLLM,
 LM Studio, llama-swap, or a cloud API — and turns it into an assistant with
 more than two hundred tools, a memory that curates itself, a real coding
-environment, a council of models that deliberate, and a federation in which
-your contacts share notes, projects and code without the server ever being able
-to read them.
+environment, a council of models that deliberate, a research loop that
+improves your projects while you sleep, and a federation in which your
+contacts share notes, projects and code without the server ever being able to
+read them.
 
-Everything that thinks lives in one place, **the MCP server**
-(`python/hoplita-mcp.py`): the agent loop, the planner, the reviewer, the model
-router, the memory and the tools. Two faces talk to it over HTTP — a desktop
-**GUI** (PyQt6) and a Unix-style **CLI** (Go) — and any third face can use the
-same API.
+## Install
 
-**Install in one line.** Linux and macOS:
+Linux and macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.sh | sh
@@ -28,10 +52,17 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.ps1 | iex
 ```
 
-That is the core: the agent, the window, the coding environment, the memory,
-the federation. **Everything in one go** — the web browsing stack, the desktop
-hands, the editor's language server and the structural diff; only the CLI stays
-apart, it needs Go — is the same line with `--full`:
+No Python needed first; the same line updates. Then add one model in
+**Configuration → Models** and a search key under **Search**:
+[First steps](docs/FIRST-STEPS.md).
+
+<details>
+<summary><b>Everything in one go, or in pieces</b></summary>
+
+That line is the core: the agent, the window, the coding environment, the
+memory, the federation. **Everything in one go** — the web browsing stack, the
+desktop hands, the editor's language server and the structural diff; only the
+CLI stays apart, it needs Go — is the same line with `--full`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.sh | sh -s -- --full
@@ -46,13 +77,87 @@ curl -fsSL https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.sh |
 is every part, the CLI and the system packages included. The installer ends by
 listing which parts are in.
 
-No Python needed first; the same line updates. Details and options: [Install](#install) ·
-[First steps: the model and the search key it needs](docs/FIRST-STEPS.md) ·
-[Every command](docs/COMMANDS.md)
+When the machine has no Python 3.11+ that can make a virtual environment, the
+installer fetches a standalone one into the install folder. It creates the app
+folder (`~/hoplita` on Linux and macOS, `%APPDATA%\hoplita` on Windows: your own
+folder, no root or sudo; `--prefix` picks another), a virtual environment with
+the core dependencies, `config.ini` and the desktop shortcuts.
+
+To remove it, `python install.py --uninstall` takes away the program, its
+virtual environment and its shortcuts and keeps your data (config, encrypted
+store, memory, notes); add `--purge` to delete those too. The manual install
+from a clone, every flag and what each system needs:
+**[docs/INSTALL.md](docs/INSTALL.md)**. Every command: [docs/COMMANDS.md](docs/COMMANDS.md).
+
+</details>
 
 ---
 
-## Highlights
+## 🧪 New: Research — your project gets better while you sleep
+
+> Say what you want better. A model tries one change at a time, your evaluator
+> measures it, and only what is better stays. You come back to a branch.
+
+<p align="center">
+  <a href="docs/RESEARCH.md"><img src="docs/media/research-challenge.png" alt="The Research tab: a small C inference engine made over sixty times faster, the measure, its curve and what got better" width="860"></a>
+</p>
+
+<table>
+<tr>
+<td width="33%" valign="top"><b>⚡ 60× faster, same tokens</b><br>A small inference engine in C: 41 → 2,638 tokens/s, every generated token unchanged.</td>
+<td width="33%" valign="top"><b>🎯 21% → 100% right</b><br>A buggy converter, its challenge designed in a conversation from one sentence.</td>
+<td width="33%" valign="top"><b>✍️ 0.08 → 0.89</b><br>Error messages, scored by a model against criteria in plain words.</td>
+</tr>
+</table>
+
+Real runs with a local model, each a test in this repository. On your machine
+alone, or with the federation: other machines reproduce a win and vote before it
+counts. **[How it works →](docs/RESEARCH.md)**
+
+---
+
+## What's inside
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<h3>🔐 Yours, encrypted</h3>
+<p>Notes, tasks, credentials, memory and sessions in one SQLCipher database, with
+a credential vault the model uses without seeing the passwords, and a tool
+firewall at every door.</p>
+</td>
+<td width="33%" valign="top">
+<h3>💬 Chat that does the work</h3>
+<p>Tabs that are each their own world, two hundred tools, web and browser,
+Office and PDF, a live canvas, and a definition of done the turn has to meet.</p>
+</td>
+<td width="33%" valign="top">
+<h3>🧠 Several models, one assistant</h3>
+<p>A pool of models with a router, a planner that splits a task into sub-agents,
+and a 🏛 council where models deliberate and vote.</p>
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<h3>💻 A real coding environment</h3>
+<p>A repository open in the 💻 Code tab, changes per hunk, commits that branch
+first, and a 🧭 whiteboard that explains code anchored to its lines.</p>
+</td>
+<td width="33%" valign="top">
+<h3>🌐 Federation</h3>
+<p>Share notes, projects and code with your contacts, signed by you and sealed to
+them: the server relays what it cannot read.</p>
+</td>
+<td width="33%" valign="top">
+<h3>🧪 Research</h3>
+<p>A loop that improves your project one measured change at a time, alone or with
+other machines. <a href="docs/RESEARCH.md">More →</a></p>
+</td>
+</tr>
+</table>
+
+<details>
+<summary><b>Everything, in detail</b></summary>
 
 ### Your data, encrypted and yours
 - **Everything in one SQLCipher database** — notes, tasks and appointments,
@@ -160,25 +265,9 @@ network.
   frozen per turn, so a local server reuses its cache across the conversation.
 - **English and Spanish** interface (`lang/*.json`).
 
+</details>
+
 ---
-
-## Install
-
-The lines at the top are the whole install. When the machine has no Python
-3.11+ that can make a virtual environment, the installer fetches a standalone
-one into the install folder; the same line run again updates.
-
-It creates the app folder (`~/hoplita` on Linux and macOS, `%APPDATA%\hoplita`
-on Windows: your own folder, no root or sudo; `--prefix` picks another), a
-virtual environment with the core dependencies, `config.ini` and the desktop
-shortcuts, and ends by listing which parts are in.
-
-To remove it, `python install.py --uninstall` takes away the program, its
-virtual environment and its shortcuts and keeps your data (config, encrypted
-store, memory, notes); add `--purge` to delete those too.
-
-The manual install from a clone (`python install.py`), every flag and what
-each system needs: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 ## Run
 
@@ -210,6 +299,8 @@ default. What the model must support and which search providers there are:
 - [User guide](docs/GUIDE.md) — install, configuration, every tab and page,
   models and roles, external MCP servers, memory, federation, the CLI and
   troubleshooting.
+- [Research](docs/RESEARCH.md) — a model improves a project one measured
+  change at a time; what can be improved, how better is told, the two doors.
 - [Federation, step by step](docs/FEDERATION.md) — your account, your own
   machines, contacts, sharing, co-working on code, and children: a pack that
   runs here or a node of its own on another machine.

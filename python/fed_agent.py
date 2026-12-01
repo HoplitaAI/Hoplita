@@ -4,7 +4,7 @@ import os
 import re
 import threading
 import time
-from hoplita_prompts import _JUDGE_SYSTEM, _QA_SYSTEM, _QA_SYSTEM_FULL
+from hoplita_prompts import _JUDGE_GROUP_SYSTEM, _JUDGE_SYSTEM, _QA_SYSTEM, _QA_SYSTEM_FULL
 
 
 _llm_chat = None
@@ -1650,6 +1650,143 @@ def judge_output(chat, expect, out, command=""):
         pass
     return None
 
+
+
+JUDGE_TEXT_CHARS = 6000
+
+
+def _judge_text(content):
+    if not isinstance(content, str):
+        content = json.dumps(content, ensure_ascii=False)
+    if len(content) > JUDGE_TEXT_CHARS:
+        content = "[...]\n" + content[-JUDGE_TEXT_CHARS:]
+    return content
+
+
+def judge_group(chat, criteria, items, context=""):
+    criteria = (criteria or "").strip()
+    items = [i for i in (items or []) if isinstance(i, dict)]
+    if not (criteria and items and callable(chat)):
+        return None
+    ids = [str(i.get("id", n + 1)) for n, i in enumerate(items)]
+    if len(set(ids)) != len(ids):
+        return None
+    body = []
+    if (context or "").strip():
+        body.append(f"CONTEXT (the same for every attempt):\n{_judge_text(context)}")
+    body.append(f"CRITERIA:\n{criteria}")
+    for i, item in zip(ids, items):
+        body.append(f'<attempt id="{i}">\n{_judge_text(item.get("content", ""))}\n</attempt>')
+    body.append("Score these ids: " + ", ".join(ids))
+    msgs = [{"role": "system", "content": _JUDGE_GROUP_SYSTEM},
+            {"role": "user", "content": "\n\n".join(body)}]
+
+    def _read(raw):
+        m_ = (raw or {}).get("message") if isinstance(raw, dict) \
+            and "message" in raw else (raw or {})
+        txt = (m_ or {}).get("content", "") or ""
+        reasoning = (m_ or {}).get("reasoning_content", "") \
+            or (m_ or {}).get("reasoning", "") or ""
+        for src in (txt, reasoning):
+            for data in _json_objects(src):
+                if isinstance(data, dict) and isinstance(data.get("scores"), list):
+                    return data["scores"], txt, reasoning
+        return None, txt, reasoning
+
+    def _sorted(scores):
+        got, extra = {}, []
+        for s in scores:
+            if not isinstance(s, dict):
+                continue
+            sid = str(s.get("id", s.get("trajectory_id", "")))
+            try:
+                v = float(s.get("score"))
+            except (TypeError, ValueError):
+                continue
+            if sid not in ids or sid in got or v != v:
+                extra.append(sid)
+                continue
+            got[sid] = {"id": sid, "score": min(1.0, max(0.0, v)),
+                        "why": str(s.get("why", s.get("explanation", "")))[:400]}
+        return got, extra
+
+    try:
+        scores, txt, reasoning = _read(chat(msgs, None))
+        if scores is None and not txt.strip() and reasoning.strip():
+            msgs = msgs + [{"role": "assistant", "content": reasoning[:6000]},
+                           {"role": "user", "content":
+                            "That was your reasoning, not the scores. Write ONLY "
+                            'the JSON object now: {"scores": [...]}.'}]
+            scores, txt, reasoning = _read(chat(msgs, None))
+        if scores is None:
+            return None
+        got, extra = _sorted(scores)
+        missing = [i for i in ids if i not in got]
+        if missing:
+            again, _t, _r = _read(chat(msgs + [
+                {"role": "assistant", "content": txt or json.dumps({"scores": scores})},
+                {"role": "user", "content":
+                 "Scores are missing for: " + ", ".join(missing)
+                 + (("; these ids do not exist or repeat: " + ", ".join(extra)) if extra else "")
+                 + ". Write the whole JSON object again, one score for each of: "
+                 + ", ".join(ids) + "."}], None))
+            if again is None:
+                return None
+            got, _x = _sorted(again)
+            if any(i not in got for i in ids):
+                return None
+        return [got[i] for i in ids]
+    except Exception:
+        return None
+
+
+def _json_objects(text):
+    text = text or ""
+    out = []
+    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
+    for cand in ([fence.group(1)] if fence else []) + [text.strip()]:
+        try:
+            out.append(json.loads(cand))
+        except Exception:
+            pass
+    depth, start = 0, None
+    for n, ch in enumerate(text):
+        if ch == "{":
+            if depth == 0:
+                start = n
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+            if depth == 0 and start is not None:
+                try:
+                    out.append(json.loads(text[start:n + 1]))
+                except Exception:
+                    pass
+    return out
+
+
+def judge_compare(chat, criteria, cases, repeat=2):
+    out = []
+    for n, c in enumerate(cases or []):
+        name = str(c.get("case", n + 1))
+        sides = {"standard": [], "candidate": []}
+        why = ""
+        for r in range(max(1, int(repeat))):
+            order = ("standard", "candidate") if r % 2 == 0 else ("candidate", "standard")
+            items = [{"id": "A", "content": c.get(order[0], "")},
+                     {"id": "B", "content": c.get(order[1], "")}]
+            got = judge_group(chat, criteria, items, context=c.get("input") or "")
+            if not got:
+                raise ValueError(f"the judge gave no score for case {name}")
+            for side, g in zip(order, got):
+                sides[side].append(g["score"])
+                if side == "candidate" and not why:
+                    why = g["why"]
+        out.append({"case": name,
+                     "standard": sum(sides["standard"]) / len(sides["standard"]),
+                     "candidate": sum(sides["candidate"]) / len(sides["candidate"]),
+                     "why": why})
+    return out
 
 def _run_verifier(command, run_tool, goal="", judge=None):
     raw = run_tool("run_command", {"command": command, "timeout": 300})

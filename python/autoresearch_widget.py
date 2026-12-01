@@ -3,7 +3,7 @@ import datetime
 import shlex
 import time
 
-from PyQt6.QtCore import QDate, QPointF, QRectF, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QDate, QPointF, QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QSyntaxHighlighter,
     QTextCharFormat,
@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDoubleSpinBox, QFileDialog, QFormLayout,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter,
-    QStackedWidget, QTabWidget, QToolTip, QVBoxLayout, QWidget,
+    QStackedWidget, QStyle, QStyledItemDelegate, QTabWidget, QToolTip, QVBoxLayout, QWidget,
 )
 
 from hoplita_i18n import t
@@ -83,7 +83,16 @@ _LIST = ("QListWidget { background:#0f172a; border:1px solid #1e293b; border-rad
 _FIELD = ("QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit { "
           "background:#0f172a; color:#f1f5f9; border:1px solid #334155; "
           "border-radius:6px; padding:5px 8px; font-size:12.5px; }"
-          "QLineEdit:focus, QPlainTextEdit:focus { border-color:#10b981; }")
+          "QLineEdit:focus, QPlainTextEdit:focus { border-color:#10b981; }"
+          "QComboBox { combobox-popup:0; }"
+          "QComboBox QAbstractItemView { background:#1e293b; color:#f1f5f9; "
+          "border:1px solid #334155; outline:none; "
+          "selection-background-color:#14324f; selection-color:#f8fafc; padding:3px; }"
+          "QComboBox QAbstractItemView::item { min-height:26px; padding:0 8px; }"
+          "QCheckBox { color:#f1f5f9; font-size:12.5px; }"
+          "QCheckBox::indicator { width:15px; height:15px; border:1px solid #475569; "
+          "border-radius:4px; background:#0f172a; }"
+          "QCheckBox::indicator:checked { background:#10b981; border-color:#10b981; }")
 _CARD = ("QFrame#{name} {{ background:#0f172a; border:1px solid #1e293b; "
          "border-radius:10px; }}")
 
@@ -228,7 +237,8 @@ def _scroll(inner):
     sc.setWidgetResizable(True)
     sc.setFrameShape(QFrame.Shape.NoFrame)
     sc.setStyleSheet("QScrollArea { background:transparent; border:none; }" + _SCROLL)
-    inner.setStyleSheet("background:transparent;")
+    inner.setObjectName("arScrollInner")
+    inner.setStyleSheet("QWidget#arScrollInner { background:transparent; }")
     sc.setWidget(inner)
     return sc
 
@@ -470,6 +480,331 @@ class _Samples(QWidget):
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, _num(m))
 
 
+_BLUE = "#60a5fa"
+_DOOR_COLOR = {"mine": _OK, "network": _BLUE}
+
+
+class _LoopArt(QWidget):
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(200)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._phase = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._step)
+
+    def showEvent(self, e):
+        self._timer.start()
+        super().showEvent(e)
+
+    def hideEvent(self, e):
+        self._timer.stop()
+        super().hideEvent(e)
+
+    def _step(self):
+        self._phase = (self._phase + 0.006) % 1.0
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        steps = [(t("ar.loop_1"), _BLUE), (t("ar.loop_2"), "#c084fc"), (t("ar.loop_3"), _OK)]
+        bw, bh = min(230, (w - 80) / 3), 62
+        gap = (w - 3 * bw) / 4
+        y = 26
+        boxes = [QRectF(gap + i * (bw + gap), y, bw, bh) for i in range(3)]
+        path = QPainterPath()
+        path.moveTo(boxes[0].right(), y + bh / 2)
+        path.lineTo(boxes[1].left(), y + bh / 2)
+        path.moveTo(boxes[1].right(), y + bh / 2)
+        path.lineTo(boxes[2].left(), y + bh / 2)
+        ring = QPainterPath()
+        ring.moveTo(boxes[2].center().x(), y + bh)
+        ring.cubicTo(boxes[2].center().x(), y + bh + 70, boxes[0].center().x(), y + bh + 70,
+                     boxes[0].center().x(), y + bh)
+        p.setPen(QPen(QColor(_LINE_STRONG), 2))
+        p.drawPath(path)
+        p.setPen(QPen(QColor(_LINE_STRONG), 2, Qt.PenStyle.DashLine))
+        p.drawPath(ring)
+        f = QFont(self.font())
+        f.setPixelSize(11)
+        p.setFont(f)
+        p.setPen(QColor(_INK_SOFT))
+        p.drawText(QRectF(0, y + bh + 60, w, 20), Qt.AlignmentFlag.AlignHCenter, t("ar.loop_again"))
+        for (text, col), r in zip(steps, boxes):
+            p.setPen(QPen(QColor(col), 1.5))
+            p.setBrush(QColor(_RAISED))
+            p.drawRoundedRect(r, 12, 12)
+            f.setPixelSize(13)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(_INK_STRONG))
+            p.drawText(r.adjusted(10, 4, -10, -4),
+                       Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, text)
+        ph = self._phase
+        if ph < 0.6:
+            x = boxes[0].center().x() + (boxes[2].center().x() - boxes[0].center().x()) * ph / 0.6
+            pt = QPointF(x, y - 9)
+            col = steps[min(2, int(ph / 0.2))][1]
+        else:
+            pt = ring.pointAtPercent((ph - 0.6) / 0.4)
+            col = _INK_SOFT
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(col))
+        p.drawEllipse(pt, 5, 5)
+        p.end()
+
+
+class _Door(QFrame):
+    clicked = pyqtSignal()
+
+    def __init__(self, door):
+        super().__init__()
+        self.setObjectName("arDoor")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        col = _DOOR_COLOR[door]
+        self.setStyleSheet(f"QFrame#arDoor {{ background:{_PANEL}; border:1px solid {_LINE_STRONG}; "
+                           f"border-radius:14px; }}"
+                           f"QFrame#arDoor:hover {{ border-color:{col}; background:#111c30; }}"
+                           f"QFrame#arDoor:disabled {{ border-color:{_LINE}; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 16, 20, 18)
+        lay.setSpacing(6)
+        self.title = _label(t("ar.door_" + door), 16, True, _INK_STRONG)
+        self.note = _label(t("ar.door_" + door + "_text"), 12.5, color=_INK_SOFT)
+        for lb in (self.title, self.note):
+            lb.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            lay.addWidget(lb)
+        lay.addStretch(1)
+        self.setMinimumHeight(112)
+
+    def mouseReleaseEvent(self, e):
+        if self.isEnabled() and e.button() == Qt.MouseButton.LeftButton \
+                and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
+
+    def click(self):
+        if self.isEnabled():
+            self.clicked.emit()
+
+
+class _StoryDelegate(QStyledItemDelegate):
+    H = 84
+
+    def sizeHint(self, option, index):
+        return QSize(260, self.H)
+
+    def paint(self, p, option, index):
+        c = index.data(Qt.ItemDataRole.UserRole + 1) or {}
+        r = QRectF(option.rect).adjusted(3, 3, -3, -3)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        sel = bool(option.state & QStyle.StateFlag.State_Selected)
+        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        door = "mine" if c.get("solo") else "network"
+        p.setPen(QPen(QColor(_DOOR_COLOR[door] if sel else _LINE), 1.2))
+        p.setBrush(QColor("#14233b" if sel else ("#111c30" if hover else _PANEL)))
+        p.drawRoundedRect(r, 10, 10)
+        dot = QRectF(r.left() + 12, r.top() + 14, 30, 30)
+        p.setPen(Qt.PenStyle.NoPen)
+        col = QColor(_DOOR_COLOR[door])
+        col.setAlpha(40)
+        p.setBrush(col)
+        p.drawEllipse(dot)
+        f = QFont(option.font)
+        f.setPixelSize(15)
+        p.setFont(f)
+        p.setPen(QColor(_INK_STRONG))
+        p.drawText(dot, Qt.AlignmentFlag.AlignCenter, "🏠" if door == "mine" else "🌐")
+        st = c.get("story") or {}
+        right = 104
+        f.setPixelSize(13)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(_INK_STRONG))
+        tx = r.left() + 52
+        tw = r.width() - 52 - right
+        title = p.fontMetrics().elidedText(c.get("objective") or "", Qt.TextElideMode.ElideRight,
+                                           int(tw))
+        p.drawText(QRectF(tx, r.top() + 10, tw, 20), Qt.AlignmentFlag.AlignLeft, title)
+        f.setBold(False)
+        f.setPixelSize(11)
+        p.setFont(f)
+        running = c.get("loop") == "running"
+        p.setPen(QColor(_OK_SOFT if running else _INK_SOFT))
+        p.drawText(QRectF(tx, r.top() + 32, tw, 18), Qt.AlignmentFlag.AlignLeft,
+                   p.fontMetrics().elidedText(_story_line(c), Qt.TextElideMode.ElideRight, int(tw)))
+        p.setPen(QColor(_DIM))
+        p.drawText(QRectF(tx, r.top() + 50, tw, 18), Qt.AlignmentFlag.AlignLeft,
+                   p.fontMetrics().elidedText(_how_judged_short(c), Qt.TextElideMode.ElideRight,
+                                              int(tw)))
+        g = st.get("gain_pct")
+        f.setPixelSize(17)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(_OK if g else _DIM))
+        p.drawText(QRectF(r.right() - right, r.top() + 8, right - 12, 24),
+                   Qt.AlignmentFlag.AlignRight, _gain_short(g) if g else "—")
+        spark = [v for v in (st.get("spark") or []) if isinstance(v, (int, float))]
+        if len(spark) > 1:
+            box = QRectF(r.right() - right + 6, r.top() + 40, right - 18, 30)
+            lo, hi = min(spark), max(spark)
+            span = (hi - lo) or 1.0
+            up = (c.get("metric") or {}).get("direction") != "min"
+            path = QPainterPath()
+            for n, v in enumerate(spark):
+                x = box.left() + box.width() * n / (len(spark) - 1)
+                fr = (v - lo) / span
+                y = box.bottom() - box.height() * (fr if up else 1 - fr)
+                if n == 0:
+                    path.moveTo(x, y)
+                else:
+                    path.lineTo(x, y)
+            p.setPen(QPen(QColor(_OK if g else _DIM), 1.6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
+        p.restore()
+
+
+def _gain_short(g):
+    try:
+        return f"{float(g):+.1f} %".replace("+", "+ ")
+    except (TypeError, ValueError):
+        return ""
+
+
+def _story_line(c):
+    st = c.get("story") or {}
+    n, k = _count(st.get("attempts", 0), "ar.n_tries_one", "ar.n_tries_many"), \
+        _count(st.get("kept", 0), "ar.n_better_one", "ar.n_better_many")
+    if c.get("finished"):
+        return t("ar.story_finished", n=n, k=k)
+    if c.get("loop") == "running":
+        ph = c.get("phase") or "starting"
+        word = t("ar.phase_" + ph)
+        return "● " + t("ar.story_running", n=st.get("attempts", 0) + 1,
+                        p=word if not word.startswith("ar.") else ph)
+    if not st.get("attempts"):
+        return t("ar.story_new")
+    return t("ar.story_paused", n=n, k=k, w=_when(st.get("last_ts")))
+
+
+def _count(n, one, many):
+    n = int(n or 0)
+    return t(one if n == 1 else many, n=n)
+
+
+def _how_judged_short(c):
+    m = c.get("metric") or {}
+    if c.get("judged"):
+        return t("ar.story_judged")
+    return _metric(m)
+
+
+def _alias(combo):
+    return combo.currentData() or combo.currentText() or "base"
+
+
+def _pick(combo, alias):
+    i = combo.findData(alias) if alias else -1
+    if i >= 0:
+        combo.setCurrentIndex(i)
+
+
+def _how_told(c):
+    m = c.get("metric") or {}
+    j = c.get("judge") or {}
+    if j and j.get("use", "metric") == "metric":
+        return t("ar.how_judged", m=j.get("model", ""), c=j.get("criteria", ""))
+    line = t("ar.how_measured", m=_metric(m))
+    if j:
+        line += " " + t("ar.how_guarded", m=j.get("model", ""), c=j.get("criteria", ""))
+    return line
+
+
+class _Chat(QScrollArea):
+
+    def __init__(self, min_h=220):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setMinimumHeight(min_h)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea { background:transparent; border:none; }" + _SCROLL)
+        inner = QWidget()
+        inner.setObjectName("arChatInner")
+        inner.setStyleSheet("QWidget#arChatInner { background:transparent; }")
+        self._lay = QVBoxLayout(inner)
+        self._lay.setContentsMargins(2, 4, 8, 4)
+        self._lay.setSpacing(8)
+        self._lay.addStretch(1)
+        self.setWidget(inner)
+        self._wait = None
+        self.bubbles = []
+
+    def add(self, role, text):
+        lb = QLabel(text)
+        lb.setWordWrap(True)
+        lb.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lb.setMaximumWidth(620)
+        want = lb.fontMetrics().horizontalAdvance(text.split("\n")[0] if text else "") + 34
+        room = max(160, int(self.viewport().width() * 0.86))
+        lb.setMinimumWidth(min(max(want, 60), 480, room))
+        lb.setMaximumWidth(min(620, room))
+        css = {"person": (f"background:#14324f; color:{_INK_STRONG}; border-radius:12px; "
+                          "padding:9px 13px;"),
+               "model": (f"background:{_RAISED}; color:{_INK_STRONG}; border:1px solid {_LINE}; "
+                         "border-radius:12px; padding:9px 13px;"),
+               "note": (f"background:transparent; color:{_INK_SOFT}; border:1px dashed "
+                        f"{_LINE_STRONG}; border-radius:10px; padding:7px 11px;")}[role]
+        lb.setStyleSheet(f"QLabel {{ {css} font-size:13px; }}")
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        if role == "person":
+            row.addStretch(1)
+            row.addWidget(lb)
+        elif role == "note":
+            row.addWidget(lb, 1)
+        else:
+            row.addWidget(lb)
+            row.addStretch(1)
+        holder = QWidget()
+        holder.setLayout(row)
+        holder.setStyleSheet("background:transparent;")
+        self._lay.insertWidget(self._lay.count() - 1, holder)
+        self.bubbles.append((role, text, holder))
+        QTimer.singleShot(30, lambda: self.verticalScrollBar().setValue(
+            self.verticalScrollBar().maximum()))
+        return lb
+
+    def waiting(self, on, text=""):
+        if self._wait is not None:
+            self._wait.parent().deleteLater() if self._wait.parent() else None
+            self.bubbles = [b for b in self.bubbles if b[0] != "wait"]
+            self._wait = None
+        if on:
+            self._wait = self.add("model", text)
+            self._wait.setStyleSheet(f"QLabel {{ background:transparent; color:{_INK_SOFT}; "
+                                     f"border:1px solid {_LINE}; border-radius:12px; "
+                                     "padding:9px 13px; font-size:13px; font-style:italic; }")
+            self.bubbles[-1] = ("wait",) + self.bubbles[-1][1:]
+
+    def clear(self):
+        while self._lay.count() > 1:
+            it = self._lay.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        self.bubbles = []
+        self._wait = None
+
+    def texts(self):
+        return [(r, tx) for r, tx, _h in self.bubbles if r != "wait"]
+
+
 class AutoresearchWidget(QWidget):
 
     def __init__(self, url_fn, models_fn=None):
@@ -486,7 +821,10 @@ class AutoresearchWidget(QWidget):
         self._peek_key = None
         self._ticks = 0
         self._live = None
-        self._eval_dirty = False
+        self._talk = []
+        self._door = "mine"
+        self._tried_ok = False
+        self._asked = {}
         self.setStyleSheet(_FIELD)
         self._build()
         self._auto = QTimer(self)
@@ -557,7 +895,61 @@ class AutoresearchWidget(QWidget):
             self._fill_form_models()
 
 
+    def _build_welcome(self):
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 18, 0, 0)
+        col = QWidget()
+        col.setMaximumWidth(900)
+        cl = QVBoxLayout(col)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(14)
+        cl.addWidget(_label(t("ar.welcome_title"), 22, True, _INK_STRONG))
+        cl.addWidget(_label(t("ar.welcome_text"), 13.5, color=_INK_SOFT))
+        self.loop_art = _LoopArt()
+        cl.addWidget(self.loop_art)
+        doors = QHBoxLayout()
+        doors.setSpacing(14)
+        self.door_mine = self._door_button("mine")
+        self.door_net = self._door_button("network")
+        doors.addWidget(self.door_mine)
+        doors.addWidget(self.door_net)
+        cl.addLayout(doors)
+        cl.addWidget(_label(t("ar.examples"), 12, True, _INK_SOFT))
+        ex = QGridLayout()
+        ex.setHorizontalSpacing(8)
+        ex.setVerticalSpacing(8)
+        self.example_buttons = []
+        for n, k in enumerate(("ar.example_1", "ar.example_2", "ar.example_3", "ar.example_4")):
+            b = _button(t(k), lambda _=False, k=k: self._start_new("mine", t(k)), _CHIP)
+            self.example_buttons.append(b)
+            ex.addWidget(b, n // 2, n % 2)
+        cl.addLayout(ex)
+        cl.addStretch(1)
+        h = QHBoxLayout()
+        h.addStretch(1)
+        h.addWidget(col, 8)
+        h.addStretch(1)
+        outer.addLayout(h)
+        outer.addStretch(1)
+        return _scroll(page)
+
+    def _door_button(self, door):
+        b = _Door(door)
+        b.clicked.connect(lambda: self._start_new(door))
+        return b
+
+    def _start_new(self, door, text=""):
+        self._set_door(door)
+        self.tabs.setCurrentIndex(2)
+        if text:
+            self.n_goal.setPlainText(text)
+        self.n_goal.setFocus()
+
+
     def _build_mine(self):
+        self.mine_stack = QStackedWidget()
+        self.mine_stack.addWidget(self._build_welcome())
         page = QWidget()
         lay = QHBoxLayout(page)
         lay.setContentsMargins(0, 10, 0, 0)
@@ -569,9 +961,15 @@ class AutoresearchWidget(QWidget):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(8)
-        self.b_new = _button("＋  " + t("ar.new"), lambda: self.tabs.setCurrentIndex(2))
+        self.b_new = _button("＋  " + t("ar.new"), lambda: self._start_new(self._door), _CHIP_GO)
         ll.addWidget(self.b_new)
-        self.cards_list = _list()
+        self.cards_list = QListWidget()
+        self.cards_list.setStyleSheet("QListWidget { background:transparent; border:none; "
+                                      "outline:none; }" + _SCROLL)
+        self.cards_list.setItemDelegate(_StoryDelegate(self.cards_list))
+        self.cards_list.setMouseTracking(True)
+        self.cards_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.cards_list.setSpacing(2)
         self.cards_list.currentItemChanged.connect(self._on_card)
         ll.addWidget(self.cards_list, 1)
         self.cards_empty = _label(t("ar.mine_empty"), color=_INK_SOFT)
@@ -586,10 +984,14 @@ class AutoresearchWidget(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
         tl = QVBoxLayout()
-        tl.setSpacing(3)
+        tl.setSpacing(4)
+        self.d_door = _label("", 12, True, _OK, wrap=False)
         self.d_title = _label("", 19, True, _INK_STRONG)
-        self.d_meta = _label("", 12, color=_INK_SOFT)
+        self.d_how = _label("", 12.5, color=_INK_SOFT)
+        self.d_meta = _label("", 11.5, color=_DIM)
+        tl.addWidget(self.d_door)
         tl.addWidget(self.d_title)
+        tl.addWidget(self.d_how)
         tl.addWidget(self.d_meta)
         top.addLayout(tl, 1)
         ctl = QVBoxLayout()
@@ -598,7 +1000,7 @@ class AutoresearchWidget(QWidget):
         row.setSpacing(8)
         row.addWidget(_label(t("ar.model"), 12, color=_INK_SOFT, wrap=False))
         self.d_model = QComboBox()
-        self.d_model.setMinimumWidth(150)
+        self.d_model.setMinimumWidth(170)
         self.d_model.setToolTip(t("ar.model_tip"))
         row.addWidget(self.d_model)
         self.b_go = _button("▶  " + t("ar.go"), self._go, _CHIP_GO)
@@ -645,6 +1047,62 @@ class AutoresearchWidget(QWidget):
         hero.addWidget(self.curve, 1)
         d.addLayout(hero)
 
+        mid = QHBoxLayout()
+        mid.setSpacing(12)
+        better = _card("betterCard")
+        bl = QVBoxLayout(better)
+        bl.setContentsMargins(16, 12, 16, 14)
+        bl.setSpacing(8)
+        bl.addWidget(_label(t("ar.better_title"), 14, True, _INK_STRONG))
+        self.better_list = _list()
+        self.better_list.setStyleSheet(_LIST.replace("border:1px solid #1e293b", "border:none"))
+        bl.addWidget(self.better_list, 1)
+        mid.addWidget(better, 1)
+        askc = _card("askAbout")
+        ql = QVBoxLayout(askc)
+        ql.setContentsMargins(16, 12, 16, 14)
+        ql.setSpacing(8)
+        ql.addWidget(_label(t("ar.ask_about_title"), 14, True, _INK_STRONG))
+        self.q_chat = _Chat(150)
+        ql.addWidget(self.q_chat, 1)
+        qr = QHBoxLayout()
+        qr.setSpacing(8)
+        self.q_input = QLineEdit()
+        self.q_input.setPlaceholderText(t("ar.ask_about_ph"))
+        self.q_input.returnPressed.connect(self._ask)
+        qr.addWidget(self.q_input, 1)
+        self.b_ask = _button(t("ar.send"), self._ask, _CHIP_GO)
+        qr.addWidget(self.b_ask)
+        ql.addLayout(qr)
+        mid.addWidget(askc, 1)
+        midw = QWidget()
+        midw.setLayout(mid)
+        midw.setMinimumHeight(260)
+        d.addWidget(midw)
+
+        acts = QHBoxLayout()
+        acts.setSpacing(8)
+        self.b_export = _button(t("ar.export"), self._export, _CHIP_GO)
+        self.b_export.setToolTip(t("ar.export_tip"))
+        self.b_dup = _button(t("ar.duplicate"), self._duplicate)
+        self.b_dup.setToolTip(t("ar.duplicate_tip"))
+        self.b_leave = _button(t("ar.leave"), self._leave, _CHIP_DANGER)
+        acts.addWidget(self.b_export)
+        acts.addWidget(self.b_dup)
+        acts.addStretch(1)
+        acts.addWidget(self.b_leave)
+        d.addLayout(acts)
+        self.d_say = _label("")
+        d.addWidget(self.d_say)
+
+        self.b_inside = _button("▸  " + t("ar.inside"), lambda: self._toggle_inside(), _LINK)
+        self.b_inside.setToolTip(t("ar.inside_tip"))
+        d.addWidget(self.b_inside)
+        self.inside_box = QWidget()
+        ib = QVBoxLayout(self.inside_box)
+        ib.setContentsMargins(0, 0, 0, 0)
+        ib.setSpacing(12)
+
         att = QSplitter(Qt.Orientation.Horizontal)
         att.setHandleWidth(10)
         al = QWidget()
@@ -680,6 +1138,8 @@ class AutoresearchWidget(QWidget):
         ml.addWidget(self.a_samples)
         self.a_rule = _label("", 12.5)
         ml.addWidget(self.a_rule)
+        self.a_judged = _label("", 12.5)
+        ml.addWidget(self.a_judged)
         ml.addStretch(1)
         self.a_tabs.addTab(mw, t("ar.a_measure"))
         self.a_log = _mono_box(200)
@@ -695,34 +1155,26 @@ class AutoresearchWidget(QWidget):
         att.setStretchFactor(1, 3)
         att.setSizes([380, 620])
         att.setMinimumHeight(380)
-        d.addWidget(att, 1)
+        ib.addWidget(att, 1)
 
-        acts = QHBoxLayout()
-        acts.setSpacing(8)
-        self.b_export = _button(t("ar.export"), self._export, _CHIP_GO)
-        self.b_export.setToolTip(t("ar.export_tip"))
-        self.b_dup = _button(t("ar.duplicate"), self._duplicate)
-        self.b_dup.setToolTip(t("ar.duplicate_tip"))
+        net = QHBoxLayout()
+        net.setSpacing(8)
         self.b_verify = _button(t("ar.verify"), self._verify)
         self.b_verify.setToolTip(t("ar.verify_tip"))
         self.b_sync = _button(t("ar.sync"), self._sync)
         self.b_sync.setToolTip(t("ar.sync_tip"))
-        self.b_leave = _button(t("ar.leave"), self._leave, _CHIP_DANGER)
-        for b in (self.b_export, self.b_dup, self.b_verify, self.b_sync):
-            acts.addWidget(b)
-        acts.addStretch(1)
-        acts.addWidget(self.b_leave)
-        d.addLayout(acts)
-        self.d_say = _label("")
-        d.addWidget(self.d_say)
+        net.addWidget(self.b_verify)
+        net.addWidget(self.b_sync)
+        net.addStretch(1)
+        ib.addLayout(net)
 
-        d.addWidget(_section(t("ar.standards")))
+        ib.addWidget(_section(t("ar.standards")))
         self.std_list = _list()
-        d.addWidget(self.std_list)
+        ib.addWidget(self.std_list)
         self.claims_head = _section(t("ar.claims"))
-        d.addWidget(self.claims_head)
+        ib.addWidget(self.claims_head)
         self.claims_list = _list()
-        d.addWidget(self.claims_list)
+        ib.addWidget(self.claims_list)
 
         self.owner_box = QFrame()
         self.owner_box.setObjectName("ownerBox")
@@ -748,7 +1200,10 @@ class AutoresearchWidget(QWidget):
         self.b_finish = _button(t("ar.finish"), self._finish, _CHIP_DANGER)
         mrow.addWidget(self.b_finish)
         ob.addLayout(mrow)
-        d.addWidget(self.owner_box)
+        ib.addWidget(self.owner_box)
+        self.inside_box.hide()
+        d.addWidget(self.inside_box)
+        d.addStretch(1)
 
         self.detail_box = inner
         self.detail_stack = QStackedWidget()
@@ -758,20 +1213,33 @@ class AutoresearchWidget(QWidget):
         self.detail_stack.addWidget(_scroll(self.detail_box))
         split.addWidget(self.detail_stack)
         split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 4)
-        split.setSizes([270, 1000])
+        split.setStretchFactor(1, 3)
+        split.setSizes([360, 1000])
         self._show_detail(None)
-        return page
+        self.mine_stack.addWidget(page)
+        return self.mine_stack
+
+    def _toggle_inside(self, on=None):
+        on = (not self.inside_box.isVisible()) if on is None else on
+        self.inside_box.setVisible(on)
+        self.b_inside.setText(("▾  " if on else "▸  ") + t("ar.inside"))
 
     def _got_cards(self, data):
         if not isinstance(data, dict) or data.get("error"):
             self.cards_empty.setText(t("ar.err", e=(data or {}).get("error", "?")))
             self.cards_empty.show()
+            self.mine_stack.setCurrentIndex(1)
             return
-        self._me = data.get("me") or self._me
+        self._me = data.get("me") or ""
         self.pub_owner.setText(self._me or t("ar.no_identity"))
+        self.door_net.setEnabled(bool(self._me))
+        self.door_net.note.setText(t("ar.door_network_text") if self._me
+                                   else t("ar.door_network_off"))
+        self.n_door_net.setEnabled(bool(self._me))
+        self.n_door_net.setToolTip("" if self._me else t("ar.door_network_off"))
         self._cards = data.get("cards") or []
         keys = [c["key"] for c in self._cards]
+        self.mine_stack.setCurrentIndex(1 if self._cards else 0)
         self.cards_list.blockSignals(True)
         if [self.cards_list.item(i).data(Qt.ItemDataRole.UserRole)
                 for i in range(self.cards_list.count())] != keys:
@@ -781,27 +1249,15 @@ class AutoresearchWidget(QWidget):
                 it.setData(Qt.ItemDataRole.UserRole, c["key"])
                 self.cards_list.addItem(it)
         for i, c in enumerate(self._cards):
-            dot = "●" if c.get("loop") == "running" else "○"
-            tags = []
-            if c.get("solo"):
-                tags.append(t("ar.tag_solo"))
-            elif c.get("mine"):
-                tags.append(t("ar.tag_mine"))
-            if c.get("finished"):
-                tags.append(t("ar.tag_finished"))
-            elif not c.get("joined"):
-                tags.append(t("ar.tag_left"))
             it = self.cards_list.item(i)
-            it.setText(f"{dot}  {c['objective']}\n     "
-                       + t("ar.n_standards", n=c.get("standards", 0))
-                       + (f" · {' · '.join(tags)}" if tags else ""))
+            it.setData(Qt.ItemDataRole.UserRole + 1, c)
+            it.setText(c.get("objective") or "")
             it.setToolTip(c["key"])
-            it.setForeground(QColor(_OK_SOFT if c.get("loop") == "running" else _INK))
             if c["key"] == self._key:
                 self.cards_list.setCurrentItem(it)
+        self.cards_list.viewport().update()
         self.cards_list.blockSignals(False)
-        self.cards_empty.setText(t("ar.mine_empty"))
-        self.cards_empty.setVisible(not self._cards)
+        self.cards_empty.hide()
         if self._key not in keys:
             self._key = None
             if self._cards:
@@ -813,6 +1269,7 @@ class AutoresearchWidget(QWidget):
 
     def _choose(self, key):
         self._key = key
+        self._paint_asked()
         self._att_id = None
         self._att_auto = True
         self.att_list.clear()
@@ -830,6 +1287,7 @@ class AutoresearchWidget(QWidget):
         self.att_list.clear()
         self.d_say.clear()
         self._clear_attempt()
+        self._paint_asked()
         if key:
             self._req("GET", "card", {"key": key, "last": 60}, self._got_detail, timeout=30)
             if self._is_mine(key):
@@ -854,12 +1312,15 @@ class AutoresearchWidget(QWidget):
         ev = c.get("evaluator") or {}
         m = c.get("metric") or {}
         self.d_title.setText(c.get("objective", ""))
-        meta = []
-        if not solo:
-            meta.append(t("ar.owner", h=c.get("owner", "")))
-        meta += [_metric(m), t("ar.min_gain", p=_num(c.get("min_improvement"))),
-                 t("ar.solo_meta") if solo else t("ar.votes", k=k, n=ver.get("n", max(3, k))),
-                 t("ar.on_host") if ev.get("runner") == "host" else t("ar.in_container")]
+        door = "mine" if solo else "network"
+        self.d_door.setText(t("ar.badge_mine") if solo else
+                            t("ar.badge_network", h=c.get("owner", "")))
+        self.d_door.setStyleSheet(f"QLabel {{ color:{_DOOR_COLOR[door]}; font-size:12px; "
+                                  f"font-weight:700; background:transparent; }}")
+        self.d_how.setText(_how_told(c))
+        meta = [t("ar.min_gain", p=_num(c.get("min_improvement"))),
+                t("ar.solo_meta") if solo else t("ar.votes", k=k, n=ver.get("n", max(3, k))),
+                t("ar.on_host") if ev.get("runner") == "host" else t("ar.in_container")]
         if ev.get("model"):
             meta.append(t("ar.measures_with", m=ev["model"]))
         if ev.get("gpu"):
@@ -896,6 +1357,7 @@ class AutoresearchWidget(QWidget):
         self.b_verify.setEnabled(bool(can_run) and not running)
         self.b_verify.setVisible(not solo)
         self.b_sync.setVisible(not solo)
+        self._fill_better(d)
         self.b_dup.setVisible(bool(d.get("mine")))
         self.b_export.setEnabled(any(s.get("seq") for s in d.get("standards") or []))
         self.b_leave.setVisible(not d.get("mine") and bool(d.get("joined")))
@@ -927,6 +1389,65 @@ class AutoresearchWidget(QWidget):
         self._fit(self.claims_list, 4)
         self._fill_attempts(d)
 
+    def _fill_better(self, d):
+        rows = []
+        for a in reversed(d.get("series") or []):
+            if a.get("status") != "keep":
+                continue
+            rows.append((a.get("id"), f"✓  {_gain(a.get('gain_pct'))}   "
+                         f"{a.get('description') or t('ar.a_no_words')}\n"
+                         f"     {_when(a.get('ts'))}"))
+        ids = [r[0] for r in rows]
+        if [self.better_list.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.better_list.count())] == ids and ids:
+            return
+        self.better_list.clear()
+        for aid, text in rows:
+            it = QListWidgetItem(text)
+            it.setData(Qt.ItemDataRole.UserRole, aid)
+            it.setForeground(QColor(_INK_STRONG))
+            self.better_list.addItem(it)
+        if not rows:
+            it = QListWidgetItem(t("ar.better_empty"))
+            it.setForeground(QColor(_INK_SOFT))
+            self.better_list.addItem(it)
+
+    def _paint_asked(self):
+        self.q_chat.clear()
+        for role, text in self._asked.get(self._key, []):
+            self.q_chat.add(role, text)
+        if not self._asked.get(self._key):
+            self.q_chat.add("note", t("ar.ask_about_hint"))
+
+    def _ask(self):
+        q = self.q_input.text().strip()
+        key = self._key
+        if not (q and key):
+            return
+        talk = self._asked.setdefault(key, [])
+        if not talk:
+            self.q_chat.clear()
+        history = [{"role": r, "text": x} for r, x in talk]
+        talk.append(("person", q))
+        self.q_chat.add("person", q)
+        self.q_input.clear()
+        self.b_ask.setEnabled(False)
+        self.q_chat.waiting(True, t("ar.thinking"))
+
+        def done(d):
+            self.b_ask.setEnabled(True)
+            if key != self._key:
+                return
+            self.q_chat.waiting(False)
+            if not isinstance(d, dict) or d.get("error") or not d.get("say"):
+                self.q_chat.add("note", t("ar.err", e=(d or {}).get("error", "?")))
+                return
+            talk.append(("model", d["say"]))
+            self.q_chat.add("model", d["say"])
+        self._req("POST", "ask", {"key": key, "question": q, "history": history,
+                                  "model": _alias(self.d_model)},
+                  done, timeout=600)
+
     def _paint_hero(self, d):
         c = d["card"]
         m = c.get("metric") or {}
@@ -947,9 +1468,12 @@ class AutoresearchWidget(QWidget):
                 f"<span style='font-size:22px; font-weight:600; color:{_INK_SOFT}'>{_num(start)}</span>"
                 f"<span style='font-size:20px; color:{_DIM}'>&nbsp;→&nbsp;</span>"
                 f"<span style='font-size:34px; font-weight:800; color:{col}'>{_num(now)}</span>")
-            if keeps and start:
+            j = c.get("judge") or {}
+            scale = (1.0 if j and j.get("use", "metric") == "metric" else
+                     next((a["scale"] for a in series if a.get("scale")), None) or abs(start))
+            if keeps and scale:
                 diff = (now - start) if m.get("direction") == "max" else (start - now)
-                self.h_gain.setText(t("ar.hero_gain", g=_gain(100.0 * diff / abs(start))))
+                self.h_gain.setText(t("ar.hero_gain", g=_gain(100.0 * diff / scale)))
             elif keeps:
                 self.h_gain.setText("")
             else:
@@ -1017,7 +1541,7 @@ class AutoresearchWidget(QWidget):
                   lambda a: self._got_attempt(key, aid, a), timeout=30)
 
     def _clear_attempt(self):
-        for w in (self.a_head, self.a_desc, self.a_facts, self.a_why, self.a_rule):
+        for w in (self.a_head, self.a_desc, self.a_facts, self.a_why, self.a_rule, self.a_judged):
             w.clear()
         for w in (self.a_diff, self.a_log, self.a_model):
             w.setPlainText("")
@@ -1066,6 +1590,10 @@ class AutoresearchWidget(QWidget):
             rule.append(t("ar.a_constraints", v=", ".join(
                 f"{'✓' if ok else '✕'} {name}" for name, ok in cons.items())))
         self.a_rule.setText("\n".join(rule))
+        jg = a.get("judged") or []
+        self.a_judged.setText((t("ar.a_judged") + "\n" + "\n".join(
+            t("ar.a_judged_case", c=j.get("case", ""), s=_num(j.get("standard")),
+              n=_num(j.get("candidate")), w=j.get("why") or "") for j in jg)) if jg else "")
         self.a_log.setPlainText(a.get("eval_log") or t("ar.a_no_log"))
         parts = []
         if a.get("reply"):
@@ -1130,15 +1658,27 @@ class AutoresearchWidget(QWidget):
         h = sum(max(lst.sizeHintForRow(i), 30) for i in range(n)) if lst.count() else 34
         lst.setFixedHeight(h + 6)
 
+    def _pool(self):
+        got = self._models_fn() or []
+        items = list(got.items()) if isinstance(got, dict) else [(n, "") for n in got]
+        served = dict(items)
+        return [("base", served.get("base") or "")] + [(a, m) for a, m in items if a and a != "base"]
+
+    @staticmethod
+    def _fill_combo(combo, pool, keep=None):
+        have = [(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())]
+        want = [(a, a + (f"  ·  {m}" if m and m != a else "")) for a, m in pool]
+        keep = keep or combo.currentData()
+        if have != want:
+            combo.blockSignals(True)
+            combo.clear()
+            for a, label in want:
+                combo.addItem(label, a)
+            combo.blockSignals(False)
+        _pick(combo, keep)
+
     def _fill_models(self, current):
-        names = ["base"] + [m for m in self._models_fn() if m and m != "base"]
-        have = [self.d_model.itemText(i) for i in range(self.d_model.count())]
-        keep = current or self.d_model.currentText() or "base"
-        if have != names:
-            self.d_model.clear()
-            self.d_model.addItems(names)
-        if keep in names:
-            self.d_model.setCurrentText(keep)
+        self._fill_combo(self.d_model, self._pool(), current)
 
     def _got_members(self, data):
         if not isinstance(data, dict) or data.get("key") != self._key:
@@ -1171,7 +1711,7 @@ class AutoresearchWidget(QWidget):
             return
         self.b_go.setEnabled(False)
         self._req("POST", "loop", {"key": self._key, "action": "start",
-                                   "model": self.d_model.currentText() or "base"},
+                                   "model": _alias(self.d_model)},
                   self._act_done)
 
     def _stop(self):
@@ -1442,46 +1982,72 @@ class AutoresearchWidget(QWidget):
         inner = QWidget()
         outer = QVBoxLayout(inner)
         outer.setContentsMargins(0, 12, 8, 12)
-        outer.setSpacing(14)
+        outer.setSpacing(12)
 
-        ask = _card("askCard")
-        al = QVBoxLayout(ask)
-        al.setContentsMargins(20, 16, 20, 18)
-        al.setSpacing(10)
-        al.addWidget(_label(t("ar.ask_title"), 17, True, _INK_STRONG))
-        al.addWidget(_label(t("ar.ask_intro"), 12.5, color=_INK_SOFT))
-        self.n_goal = QPlainTextEdit()
-        self.n_goal.setPlaceholderText(t("ar.ask_goal_ph"))
-        self.n_goal.setFixedHeight(76)
-        self.n_goal.setStyleSheet("QPlainTextEdit { font-size:14px; padding:8px 10px; }")
-        al.addWidget(self.n_goal)
-        fr = QHBoxLayout()
-        fr.setSpacing(8)
+        self.n_steps = QLabel("")
+        self.n_steps.setTextFormat(Qt.TextFormat.RichText)
+        self.n_steps.setStyleSheet("QLabel { background:transparent; font-size:13px; }")
+        outer.addWidget(self.n_steps)
+
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        self.n_door_mine = self._door_chip("mine")
+        self.n_door_net = self._door_chip("network")
+        top.addWidget(self.n_door_mine)
+        top.addWidget(self.n_door_net)
+        top.addSpacing(14)
         self.n_repo = QLineEdit()
         self.n_repo.setPlaceholderText(t("ar.ask_folder_ph"))
-        fr.addWidget(self.n_repo, 1)
-        fr.addWidget(_button(t("ar.ask_pick"), self._pick_folder))
-        al.addLayout(fr)
-        dr = QHBoxLayout()
-        dr.setSpacing(8)
-        dr.addWidget(_label(t("ar.ask_model"), 12, color=_INK_SOFT, wrap=False))
+        top.addWidget(self.n_repo, 1)
+        top.addWidget(_button(t("ar.ask_pick"), self._pick_folder))
+        top.addSpacing(14)
+        top.addWidget(_label(t("ar.ask_model"), 12, color=_INK_SOFT, wrap=False))
         self.n_model = QComboBox()
-        self.n_model.setMinimumWidth(150)
+        self.n_model.setMinimumWidth(190)
         self.n_model.setToolTip(t("ar.ask_model_tip"))
-        dr.addWidget(self.n_model)
-        dr.addStretch(1)
-        self.b_design = _button(t("ar.ask_design"), self._design, _CHIP_GO)
-        dr.addWidget(self.b_design)
-        al.addLayout(dr)
-        self.n_say = _label("")
-        al.addWidget(self.n_say)
-        outer.addWidget(ask)
+        top.addWidget(self.n_model)
+        outer.addLayout(top)
+
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        chat = _card("chatCard")
+        cl = QVBoxLayout(chat)
+        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setSpacing(10)
+        cl.addWidget(_label(t("ar.ask_title"), 17, True, _INK_STRONG))
+        self.n_chat = _Chat(300)
+        cl.addWidget(self.n_chat, 1)
+        self.n_examples = QWidget()
+        exl = QHBoxLayout(self.n_examples)
+        exl.setContentsMargins(0, 0, 0, 0)
+        exl.setSpacing(6)
+        for k in ("ar.example_1", "ar.example_2", "ar.example_3", "ar.example_4"):
+            exl.addWidget(_button(t(k), lambda _=False, k=k: self.n_goal.setPlainText(t(k))))
+        exl.addStretch(1)
+        cl.addWidget(self.n_examples)
+        ir = QHBoxLayout()
+        ir.setSpacing(8)
+        self.n_goal = QPlainTextEdit()
+        self.n_goal.setPlaceholderText(t("ar.ask_goal_ph"))
+        self.n_goal.setFixedHeight(64)
+        self.n_goal.setStyleSheet("QPlainTextEdit { font-size:13.5px; padding:6px 10px; }")
+        ir.addWidget(self.n_goal, 1)
+        self.b_design = _button(t("ar.send"), self._design, _CHIP_GO)
+        self.b_design.setMinimumHeight(40)
+        ir.addWidget(self.b_design)
+        cl.addLayout(ir)
+        self.n_say = _label("", 12)
+        cl.addWidget(self.n_say)
+        body.addWidget(chat, 3)
 
         self.draft = _card("draftCard")
+        self.draft.setMinimumWidth(380)
         dl = QVBoxLayout(self.draft)
-        dl.setContentsMargins(20, 16, 20, 18)
+        dl.setContentsMargins(18, 14, 18, 16)
         dl.setSpacing(10)
         dl.addWidget(_label(t("ar.draft_title"), 17, True, _INK_STRONG))
+        self.dr_empty = _label(t("ar.draft_empty"), 13, color=_INK_SOFT)
+        dl.addWidget(self.dr_empty)
         self.dr_expl = _label("", 13.5, color=_INK)
         dl.addWidget(self.dr_expl)
         self.dr_summary = QLabel("")
@@ -1496,7 +2062,6 @@ class AutoresearchWidget(QWidget):
         self.n_eval.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.n_eval.setMinimumHeight(260)
         self.n_eval.setStyleSheet(f"QPlainTextEdit {{ font-family:{_MONO}; font-size:12px; }}" + _SCROLL)
-        self.n_eval.textChanged.connect(self._eval_edited)
         self.n_eval.hide()
         dl.addWidget(self.n_eval)
         tr = QHBoxLayout()
@@ -1513,12 +2078,30 @@ class AutoresearchWidget(QWidget):
         self.try_log = _mono_box(160)
         self.try_log.hide()
         dl.addWidget(self.try_log)
-        self.draft.hide()
+        dl.addStretch(1)
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
+        self.run_label = _label(t("ar.run_model"), 12, color=_INK_SOFT, wrap=False)
+        bar.addWidget(self.run_label)
+        self.n_run_model = QComboBox()
+        self.n_run_model.setMinimumWidth(170)
+        self.n_run_model.setToolTip(t("ar.model_tip"))
+        bar.addWidget(self.n_run_model)
+        bar.addStretch(1)
+        self.b_publish = _button(t("ar.publish_solo"), self._publish, _CHIP_GO)
+        bar.addWidget(self.b_publish)
+        dl.addLayout(bar)
+        self.pub_say = _label("")
+        dl.addWidget(self.pub_say)
+        body.addWidget(self.draft, 2)
+        bw = QWidget()
+        bw.setLayout(body)
+        bw.setMinimumHeight(520)
+        outer.addWidget(bw)
 
         self.b_all = _button("▸  " + t("ar.all_fields"), lambda: self._show_all(None), _LINK)
         self.b_all.setToolTip(t("ar.pub_intro"))
         outer.addWidget(self.b_all)
-        outer.addWidget(self.draft)
         self.all_box = QWidget()
         grid = QGridLayout(self.all_box)
         grid.setContentsMargins(0, 0, 0, 0)
@@ -1613,7 +2196,7 @@ class AutoresearchWidget(QWidget):
         self.f_model = row(g, "ar.f_model", QComboBox(), "ar.f_model_tip")
         self.f_gpu = row(g, "ar.f_gpu", QCheckBox(), "ar.f_gpu_tip")
 
-        g = group("ar.g_network", 2, 0)
+        g = group("ar.g_network", 3, 0)
         self.f_k = row(g, "ar.f_k", QSpinBox(), "ar.f_k_tip")
         self.f_k.setRange(1, 50)
         self.f_k.setValue(2)
@@ -1639,6 +2222,14 @@ class AutoresearchWidget(QWidget):
         self.f_risk = row(g, "ar.f_risk", QPlainTextEdit(), "ar.f_risk_tip")
         self.f_risk.setFixedHeight(70)
 
+        g = group("ar.g_judge", 2, 0)
+        self.f_jcrit = row(g, "ar.f_jcriteria", QPlainTextEdit(), "ar.f_jcriteria_tip")
+        self.f_jcrit.setFixedHeight(70)
+        self.f_jmodel = row(g, "ar.f_jmodel", QComboBox(), "ar.f_jmodel_tip")
+        self.f_juse = row(g, "ar.f_juse", QComboBox(), "ar.f_juse_tip")
+        self.f_juse.addItem(t("ar.juse_metric"), "metric")
+        self.f_juse.addItem(t("ar.juse_constraint"), "constraint")
+
         g = group("ar.g_machine", 2, 1)
         self.f_os = row(g, "ar.f_os", QLineEdit(), "ar.f_platform_tip")
         self.f_arch = row(g, "ar.f_arch", QLineEdit(), "ar.f_platform_tip")
@@ -1651,7 +2242,7 @@ class AutoresearchWidget(QWidget):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         self.all_box.hide()
-        dl.addWidget(self.all_box)
+        outer.addWidget(self.all_box)
 
         for w in (self.f_objective, self.f_mname, self.f_unit, self.f_editable, self.f_command,
                   self.f_repo, self.f_commit, self.f_id):
@@ -1659,25 +2250,12 @@ class AutoresearchWidget(QWidget):
         for w in (self.f_dir, self.f_runner, self.f_model, self.f_scope):
             w.currentIndexChanged.connect(self._summary_later)
         self.f_min.valueChanged.connect(self._summary_later)
+        self.f_jcrit.textChanged.connect(self._summary_later)
+        self.f_jmodel.currentIndexChanged.connect(self._summary_later)
+        self.f_juse.currentIndexChanged.connect(self._summary_later)
         self.f_scope.currentIndexChanged.connect(self._form_shape)
         self.f_runner.currentIndexChanged.connect(self._form_shape)
         self.f_model.currentIndexChanged.connect(self._form_shape)
-
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
-        self.run_label = _label(t("ar.run_model"), 12, color=_INK_SOFT, wrap=False)
-        bar.addWidget(self.run_label)
-        self.n_run_model = QComboBox()
-        self.n_run_model.setMinimumWidth(150)
-        self.n_run_model.setToolTip(t("ar.model_tip"))
-        bar.addWidget(self.n_run_model)
-        bar.addStretch(1)
-        self.b_publish = _button(t("ar.publish_solo"), self._publish, _CHIP_GO)
-        bar.addWidget(self.b_publish)
-        dl.addSpacing(6)
-        dl.addLayout(bar)
-        self.pub_say = _label("")
-        dl.addWidget(self.pub_say)
         outer.addStretch(1)
         self._summary_timer = QTimer(self)
         self._summary_timer.setSingleShot(True)
@@ -1685,7 +2263,51 @@ class AutoresearchWidget(QWidget):
         self._summary_timer.timeout.connect(self._paint_summary)
         self._fill_form_models()
         self._form_shape()
+        self._set_door("mine")
+        self._paint_steps()
         return _scroll(inner)
+
+    def _door_chip(self, door):
+        b = QPushButton(t("ar.door_" + door))
+        b.setCheckable(True)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        col = _DOOR_COLOR[door]
+        b.setStyleSheet(f"QPushButton {{ background:{_PANEL}; color:{_INK_SOFT}; "
+                        f"border:1px solid {_LINE_STRONG}; border-radius:16px; padding:6px 14px; "
+                        f"font-size:12.5px; font-weight:600; }}"
+                        f"QPushButton:checked {{ color:{_INK_STRONG}; border-color:{col}; "
+                        f"background:#13233a; }}"
+                        f"QPushButton:disabled {{ color:{_DIM}; border-color:{_LINE}; }}")
+        b.clicked.connect(lambda: self._set_door(door))
+        return b
+
+    def _set_door(self, door):
+        if door == "network" and not self.n_door_net.isEnabled():
+            door = "mine"
+        self._door = door
+        self.n_door_mine.setChecked(door == "mine")
+        self.n_door_net.setChecked(door == "network")
+        self.f_scope.setCurrentIndex(self.f_scope.findData("solo" if door == "mine" else "federation"))
+        self.f_runner.setCurrentIndex(self.f_runner.findData("host" if door == "mine" else "container"))
+
+    def _paint_steps(self):
+        has = bool(self.f_id.text().strip() and self.n_eval.toPlainText().strip())
+        now = 3 if (has and self._tried_ok) else (2 if has else 1)
+        parts = []
+        for n, k in ((1, "ar.step_1"), (2, "ar.step_2"), (3, "ar.step_3")):
+            col = _OK if n == now else (_INK_SOFT if n < now else _DIM)
+            weight = 700 if n == now else 500
+            mark = "✓" if n < now else str(n)
+            parts.append(f"<span style='color:{col}; font-weight:{weight}'>{mark}&nbsp;&nbsp;{t(k)}</span>")
+        self.n_steps.setText(f"&nbsp;&nbsp;<span style='color:{_DIM}'>—</span>&nbsp;&nbsp;".join(parts))
+        self.dr_empty.setVisible(not has)
+        for w in (self.dr_summary, self.b_eval_show, self.b_try, self.try_say, self.run_label,
+                  self.n_run_model, self.b_publish):
+            w.setVisible(has)
+        if not has:
+            self.n_eval.hide()
+            self.dr_expl.hide()
+        self.n_examples.setVisible(not self._talk)
 
     def _set_row(self, w, visible):
         f = self._rows.get(id(w))
@@ -1710,37 +2332,33 @@ class AutoresearchWidget(QWidget):
         self.try_log.setVisible(on)
         self.b_try_log.setText(("▾  " if on else "▸  ") + t("ar.try_log"))
 
-    def _eval_edited(self):
-        self._eval_dirty = True
-
     def _pick_folder(self):
         d = QFileDialog.getExistingDirectory(self, t("ar.ask_pick"), self.n_repo.text().strip())
         if d:
             self.n_repo.setText(d)
 
     def _fill_form_models(self):
-        names = [m for m in self._models_fn() if m]
-        pool = ["base"] + [n for n in names if n != "base"]
+        full = self._pool()
         for combo in (self.n_model, self.n_run_model):
-            have = [combo.itemText(i) for i in range(combo.count())]
-            if have != pool:
-                cur = combo.currentText()
-                combo.clear()
-                combo.addItems(pool)
-                if cur in pool:
-                    combo.setCurrentText(cur)
-        have = [self.f_model.itemData(i) for i in range(self.f_model.count())]
-        if have == [""] + names:
-            return
-        cur = self.f_model.currentData()
-        self.f_model.blockSignals(True)
-        self.f_model.clear()
-        self.f_model.addItem(t("ar.model_none"), "")
-        for n in names:
-            self.f_model.addItem(n, n)
-        i = self.f_model.findData(cur)
-        self.f_model.setCurrentIndex(max(0, i))
-        self.f_model.blockSignals(False)
+            self._fill_combo(combo, full)
+        pool = [a for a, _m in full]
+        labels = {a: a + (f"  ·  {m}" if m and m != a else "") for a, m in full}
+        for combo, none in ((self.f_model, "ar.model_none"), (self.f_jmodel, "ar.judge_none")):
+            have = [combo.itemData(i) for i in range(combo.count())]
+            if have == [""] + pool:
+                continue
+            cur = combo.currentData()
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem(t(none), "")
+            for n in pool:
+                combo.addItem(labels[n], n)
+            i = combo.findData(cur)
+            if cur and i < 0:
+                combo.addItem(cur, cur)
+                i = combo.findData(cur)
+            combo.setCurrentIndex(max(0, i))
+            combo.blockSignals(False)
 
     def _form_shape(self, *_):
         solo = self.f_scope.currentData() == "solo"
@@ -1758,8 +2376,10 @@ class AutoresearchWidget(QWidget):
         self._set_row(self.pub_owner, not solo)
         self._groups["ar.g_network"].setVisible(not solo)
         self.b_publish.setText(t("ar.publish_solo" if solo else "ar.publish"))
-        self.run_label.setVisible(solo)
-        self.n_run_model.setVisible(solo)
+        if self._door != ("mine" if solo else "network"):
+            self._door = "mine" if solo else "network"
+            self.n_door_mine.setChecked(solo)
+            self.n_door_net.setChecked(not solo)
         self._summary_later()
 
     def _summary_later(self, *_):
@@ -1768,23 +2388,26 @@ class AutoresearchWidget(QWidget):
     def _paint_summary(self):
         if not self.draft.isVisible():
             return
+        self._paint_steps()
         c = self.card_from_form()
         ev = c.get("evaluator") or {}
         rows = [
             (t("ar.sum_objective"), c.get("objective") or "—"),
-            (t("ar.sum_metric"), _metric(c.get("metric")) if (c.get("metric") or {}).get("name") else "—"),
+            (t("ar.sum_how"), _how_told(c) if (c.get("metric") or {}).get("name") else "—"),
             (t("ar.sum_wins"), t("ar.min_gain", p=_num(c.get("min_improvement")))),
             (t("ar.sum_editable"), ", ".join(c.get("editable") or []) or "—"),
             (t("ar.sum_project"), f"{(c.get('baseline') or {}).get('repo') or '—'}"
              + (f" @ {c['baseline']['commit'][:10]}" if (c.get("baseline") or {}).get("commit") else "")),
             (t("ar.sum_runs"), t("ar.on_host") if ev.get("runner") == "host" else t("ar.in_container")),
-            (t("ar.sum_model"), ev.get("model") or t("ar.model_none")),
         ]
+        if ev.get("model"):
+            rows.append((t("ar.sum_model"), ev["model"]))
         import html
         self.dr_summary.setText(
             "<table cellspacing='0' cellpadding='3'>" + "".join(
-                f"<tr><td style='color:{_INK_SOFT}; padding-right:14px; white-space:nowrap'>"
-                f"{html.escape(k)}</td><td style='color:{_INK_STRONG}'>{html.escape(str(v))}</td></tr>"
+                f"<tr><td style='color:{_INK_SOFT}; padding-right:14px; white-space:nowrap' "
+                f"valign='top'>{html.escape(k)}</td><td style='color:{_INK_STRONG}'>"
+                f"{html.escape(str(v))}</td></tr>"
                 for k, v in rows) + "</table>")
 
     def form_from_card(self, c):
@@ -1805,6 +2428,10 @@ class AutoresearchWidget(QWidget):
         self.f_runner.setCurrentIndex(max(0, self.f_runner.findData(ev.get("runner") or "container")))
         self.f_image.setText(ev.get("image") or "")
         self.f_command.setText(shlex.join(ev.get("command") or []))
+        self.n_eval.setPlainText(ev.get("script") or "")
+        j = c.get("judge") or {}
+        self.f_jcrit.setPlainText(j.get("criteria") or "")
+        self.f_juse.setCurrentIndex(max(0, self.f_juse.findData(j.get("use") or "metric")))
         self.f_timeout.setValue(int(ev.get("timeout_s") or 600))
         self._fill_form_models()
         i = self.f_model.findData(ev.get("model") or "")
@@ -1812,6 +2439,11 @@ class AutoresearchWidget(QWidget):
             self.f_model.addItem(ev["model"], ev["model"])
             i = self.f_model.findData(ev["model"])
         self.f_model.setCurrentIndex(max(0, i))
+        i = self.f_jmodel.findData(j.get("model") or "")
+        if j.get("model") and i < 0:
+            self.f_jmodel.addItem(j["model"], j["model"])
+            i = self.f_jmodel.findData(j["model"])
+        self.f_jmodel.setCurrentIndex(max(0, i))
         self.f_gpu.setChecked(bool(ev.get("gpu")))
         if c.get("network"):
             self.f_network.setCurrentIndex(max(0, self.f_network.findData(c["network"])))
@@ -1837,56 +2469,60 @@ class AutoresearchWidget(QWidget):
         self.draft.show()
         self._paint_summary()
 
+    def _has_draft(self):
+        return bool(self.f_id.text().strip() and self.n_eval.toPlainText().strip())
+
     def _design(self):
-        goal = self.n_goal.toPlainText().strip()
+        text = self.n_goal.toPlainText().strip()
         repo = self.n_repo.text().strip()
-        if not goal or not repo:
+        if not text:
+            return
+        if not repo:
             self._say(self.n_say, t("ar.ask_need"), "warn")
             return
+        self._talk.append({"role": "person", "text": text})
+        self.n_chat.add("person", text)
+        self.n_goal.clear()
         self.b_design.setEnabled(False)
-        self._say(self.n_say, t("ar.designing"), "plain")
+        self.n_say.clear()
+        self.n_chat.waiting(True, t("ar.designing"))
+        self._paint_steps()
+        draft = None
+        if self._has_draft():
+            draft = dict(self.card_from_form(), evaluator_py=self.n_eval.toPlainText())
 
         def done(d):
             self.b_design.setEnabled(True)
-            if not isinstance(d, dict) or d.get("error") or not d.get("card"):
-                self._say(self.n_say, t("ar.err", e=(d or {}).get("error", "?")), "bad")
+            self.n_chat.waiting(False)
+            if not isinstance(d, dict) or d.get("error"):
+                self.n_chat.add("note", t("ar.err", e=(d or {}).get("error", "?")))
                 return
-            self._say(self.n_say, t("ar.designed"))
-            self.form_from_card(d["card"])
-            self.dr_expl.setText(d.get("explanation") or "")
-            self.dr_expl.setVisible(bool(d.get("explanation")))
-            self.n_eval.blockSignals(True)
-            self.n_eval.setPlainText(d.get("evaluator_py") or "")
-            self.n_eval.blockSignals(False)
-            self._eval_dirty = False
-            self.try_say.clear()
-            self.try_log.hide()
-            self.b_try_log.hide()
-            self.n_run_model.setCurrentText(self.n_model.currentText())
-        self._req("POST", "design", {"repo": repo, "goal": goal,
-                                     "model": self.n_model.currentText() or "base"},
+            say = d.get("say") or (t("ar.designed") if d.get("card") else "")
+            if say:
+                self._talk.append({"role": "model", "text": say})
+                self.n_chat.add("model", say)
+            if d.get("card"):
+                self.form_from_card(d["card"])
+                self.dr_expl.setText(d.get("explanation") or "")
+                self.dr_expl.setVisible(bool(d.get("explanation")))
+                self._tried_ok = False
+                self.try_say.clear()
+                self.try_log.hide()
+                self.b_try_log.hide()
+                _pick(self.n_run_model, _alias(self.n_model))
+            self._paint_steps()
+        self._req("POST", "design", {"repo": repo, "messages": list(self._talk),
+                                     "model": _alias(self.n_model),
+                                     "draft": draft, "door": self._door},
                   done, timeout=1800)
-
-    def _with_evaluator(self, then):
-        if not (self._eval_dirty and self.n_eval.toPlainText().strip()):
-            return then()
-
-        def saved(d):
-            if not isinstance(d, dict) or d.get("error") or not d.get("command"):
-                self._say(self.pub_say, t("ar.err", e=(d or {}).get("error", "?")), "bad")
-                return
-            self.f_command.setText(shlex.join(d["command"]))
-            self._eval_dirty = False
-            then()
-        self._req("POST", "evaluator", {"id": self.f_id.text().strip() or "challenge",
-                                        "code": self.n_eval.toPlainText()}, saved, timeout=30)
 
     def _try(self):
         self.b_try.setEnabled(False)
         self._say(self.try_say, t("ar.trying"), "plain")
 
-        def go():
-            self._req("POST", "try", {"card": self.card_from_form()}, done, timeout=3600)
+        def note(text):
+            self._talk.append({"role": "try", "text": text})
+            self.n_chat.add("note", text)
 
         def done(d):
             self.b_try.setEnabled(True)
@@ -1899,13 +2535,18 @@ class AutoresearchWidget(QWidget):
             self.try_log.setPlainText(log or t("ar.a_no_log"))
             self.b_try_log.setVisible(True)
             if not d.get("ok"):
+                self._tried_ok = False
                 self._say(self.try_say, t("ar.try_failed", e=d.get("error") or "?"), "bad")
                 self.try_log.show()
                 self.b_try_log.setText("▾  " + t("ar.try_log"))
+                note(t("ar.try_note_failed", e=(d.get("error") or "?")[:600]))
+                self._paint_steps()
                 return
             msg = t("ar.try_ok", v=f"{_num(d.get('value'))} {unit}".strip(),
                     a=f"{_num(d.get('value_again'))} {unit}".strip(), s=_dur(d.get("duration_s")))
             kind = "ok"
+            if d.get("judged"):
+                msg += "\n" + t("ar.try_judged", n=len(d["judged"]))
             if d.get("failed"):
                 msg += "\n" + t("ar.try_constraints", v=", ".join(d["failed"]))
                 kind = "bad"
@@ -1915,8 +2556,11 @@ class AutoresearchWidget(QWidget):
             elif d.get("noisy"):
                 msg += "\n" + t("ar.try_noisy", n=_num(d.get("spread_pct")), m=_num(self.f_min.value()))
                 kind = "warn" if kind == "ok" else kind
+            self._tried_ok = kind != "bad"
             self._say(self.try_say, msg, kind)
-        self._with_evaluator(go)
+            note(t("ar.try_note", m=msg))
+            self._paint_steps()
+        self._req("POST", "try", {"card": self.card_from_form()}, done, timeout=3600)
 
     def _pin_repo(self):
         repo = self.f_repo.text().strip()
@@ -1969,8 +2613,11 @@ class AutoresearchWidget(QWidget):
             joins["allow"] = words(self.f_allow.text())
         solo = self.f_scope.currentData() == "solo"
         host = self.f_runner.currentData() == "host"
-        ev = {"runner": self.f_runner.currentData(), "command": cmd,
-              "timeout_s": self.f_timeout.value()}
+        ev = {"runner": self.f_runner.currentData(), "timeout_s": self.f_timeout.value()}
+        if cmd:
+            ev["command"] = cmd
+        if self.n_eval.toPlainText().strip():
+            ev["script"] = self.n_eval.toPlainText()
         if not host:
             ev["image"] = self.f_image.text().strip()
         if self.f_model.currentData():
@@ -1990,6 +2637,10 @@ class AutoresearchWidget(QWidget):
         }
         if not host:
             card["network"] = self.f_network.currentData()
+        if self.f_jmodel.currentData() and self.f_jcrit.toPlainText().strip():
+            card["judge"] = {"criteria": self.f_jcrit.toPlainText().strip(),
+                             "model": self.f_jmodel.currentData(),
+                             "use": self.f_juse.currentData()}
         if solo:
             card["solo"] = True
         else:
@@ -2005,13 +2656,11 @@ class AutoresearchWidget(QWidget):
         solo = self.f_scope.currentData() == "solo"
         self.b_publish.setEnabled(False)
         self._say(self.pub_say, t("ar.publishing_solo" if solo else "ar.publishing"), "plain")
-        model = self.n_run_model.currentText() or "base"
-
-        def go():
-            self._req("POST", "card/publish", {"card": self.card_from_form()}, done, timeout=120)
+        model = _alias(self.n_run_model)
 
         def started(d, key):
             self.b_publish.setEnabled(True)
+            self._reset_new()
             if isinstance(d, dict) and d.get("error"):
                 self._say(self.pub_say, t("ar.published_not_started", name=key, e=d["error"]), "warn")
             else:
@@ -2022,16 +2671,26 @@ class AutoresearchWidget(QWidget):
         def done(d):
             if isinstance(d, dict) and d.get("key"):
                 key = d["key"]
-                if solo:
-                    self._req("POST", "loop", {"key": key, "action": "start", "model": model},
-                              lambda r: started(r, key))
-                    return
-                self.b_publish.setEnabled(True)
-                self._say(self.pub_say, t("ar.published", name=key))
-                self._choose(key)
-                self.tabs.setCurrentIndex(0)
-            else:
-                self.b_publish.setEnabled(True)
-                err = (d or {}).get("error", "?")
-                self._say(self.pub_say, t("ar.err", e="\n• " + err.replace("; ", "\n• ")), "bad")
-        self._with_evaluator(go)
+                self._req("POST", "loop", {"key": key, "action": "start", "model": model},
+                          lambda r: started(r, key))
+                return
+            self.b_publish.setEnabled(True)
+            err = (d or {}).get("error", "?")
+            self._say(self.pub_say, t("ar.err", e="\n• " + err.replace("; ", "\n• ")), "bad")
+        self._req("POST", "card/publish", {"card": self.card_from_form()}, done, timeout=120)
+
+    def _reset_new(self):
+        self._talk = []
+        self._tried_ok = False
+        self.n_chat.clear()
+        for w in (self.f_id, self.f_objective, self.f_mname, self.f_unit, self.f_editable,
+                  self.f_command, self.f_commit):
+            w.clear()
+        self.n_eval.clear()
+        self.f_jcrit.clear()
+        self.dr_expl.clear()
+        self.try_say.clear()
+        self.pub_say.clear()
+        self.try_log.hide()
+        self.b_try_log.hide()
+        self._paint_steps()

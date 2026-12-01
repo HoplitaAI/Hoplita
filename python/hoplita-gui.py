@@ -3553,6 +3553,19 @@ class ChatAssistantWindow(QMainWindow):
                   file=sys.stderr)
 
 
+    def _fit_tabs_width(self):
+        try:
+            bar = self.tabs.tabBar()
+            corner = self.tabs.cornerWidget(Qt.Corner.TopRightCorner)
+            need = bar.sizeHint().width() + (corner.sizeHint().width() if corner else 0) + 48
+            screen = self.screen().availableGeometry() if self.screen() else None
+            most = int(screen.width() * 0.96) if screen else need
+            w = min(max(self.width(), need), most)
+            if w > self.width():
+                self.resize(w, self.height())
+        except Exception as e:
+            print(f"[init] could not fit the window to its tabs: {e}", file=sys.stderr)
+
     def _init_ui(self):
         from PyQt6.QtCore import Qt as _Qt
         import mac_dialogs
@@ -3563,6 +3576,7 @@ class ChatAssistantWindow(QMainWindow):
         self.resize(1000, 750)
         self._setup_ui()
         self._apply_dark_theme()
+        self._fit_tabs_width()
         self._setup_tray()
         QApplication.instance().installEventFilter(self)
         self._setup_shortcuts()
@@ -5098,8 +5112,7 @@ enabled = true
         try:
             from autoresearch_widget import AutoresearchWidget
             self.research_panel = AutoresearchWidget(
-                lambda: self._mcp_url,
-                models_fn=lambda: list(self._model_pool().keys()))
+                lambda: self._mcp_url, models_fn=self._research_models)
             _i = self.tabs.addTab(self.research_panel, t("tabs.research"))
             self.tabs.setTabIcon(_i, self._svg_icon("tab_research", "#94a3b8", 18))
         except Exception as e:
@@ -14689,6 +14702,16 @@ enabled = true
 
     def _base_model_name(self):
         return self._resolve_endpoint("API")[2] or "?"
+
+    def _research_models(self):
+        out = {}
+        try:
+            out["base"] = self._resolve_endpoint("API")[2] or ""
+        except Exception:
+            out["base"] = ""
+        for name, m in self._model_pool().items():
+            out[name] = m.get("model") or ""
+        return out
 
     def _model_pool(self):
         pool = {}

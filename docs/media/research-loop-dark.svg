@@ -1,0 +1,44 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='980' height='330' viewBox='0 0 980 330'>
+<defs><marker id='adark' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#94a3b8'/></marker></defs>
+<rect width='980' height='330' rx='18' fill='#0f172a'/>
+<g>
+<rect x='20' y='40' width='290' height='112' rx='14' fill='#1e293b' stroke='#334155'/>
+<circle cx='48' cy='70' r='13' fill='none' stroke='#38bdf8' stroke-width='2'/>
+<text x='48' y='75' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' font-weight='700' fill='#38bdf8'>1</text>
+<text x='72' y='76' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='17' font-weight='700' fill='#f1f5f9'>A model proposes</text>
+<text x='42' y='110' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' fill='#94a3b8'>one change, only in the files</text>
+<text x='42' y='130' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' fill='#94a3b8'>you allow it to touch</text>
+</g>
+<g>
+<rect x='345' y='40' width='290' height='112' rx='14' fill='#1e293b' stroke='#334155'/>
+<circle cx='373' cy='70' r='13' fill='none' stroke='#38bdf8' stroke-width='2'/>
+<text x='373' y='75' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' font-weight='700' fill='#38bdf8'>2</text>
+<text x='397' y='76' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='17' font-weight='700' fill='#f1f5f9'>Your evaluator measures</text>
+<text x='367' y='110' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' fill='#94a3b8'>a number, or a model's scores</text>
+<text x='367' y='130' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' fill='#94a3b8'>against criteria you write</text>
+</g>
+<g>
+<rect x='670' y='40' width='290' height='112' rx='14' fill='#1e293b' stroke='#334155'/>
+<circle cx='698' cy='70' r='13' fill='none' stroke='#38bdf8' stroke-width='2'/>
+<text x='698' y='75' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' font-weight='700' fill='#38bdf8'>3</text>
+<text x='722' y='76' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='17' font-weight='700' fill='#f1f5f9'>Better by your margin?</text>
+<text x='692' y='110' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' fill='#94a3b8'>the rule asks for more than noise:</text>
+<text x='692' y='130' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' fill='#94a3b8'>rounds, pairs, an interval</text>
+</g>
+<line x1='312' y1='96' x2='343' y2='96' stroke='#94a3b8' stroke-width='2' marker-end='url(#adark)'/>
+<line x1='637' y1='96' x2='668' y2='96' stroke='#94a3b8' stroke-width='2' marker-end='url(#adark)'/>
+<rect x='670' y='196' width='290' height='54' rx='12' fill='none' stroke='#10b981' stroke-width='2'/>
+<text x='690' y='219' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='15' font-weight='700' fill='#10b981'>yes: kept</text>
+<text x='690' y='239' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#94a3b8'>it becomes the version to beat</text>
+<rect x='345' y='196' width='290' height='54' rx='12' fill='none' stroke='#f87171' stroke-width='2' stroke-dasharray='5 4'/>
+<text x='365' y='219' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='15' font-weight='700' fill='#f87171'>no: dropped</text>
+<text x='365' y='239' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#94a3b8'>with why, so the next idea knows</text>
+<line x1='815' y1='154' x2='815' y2='194' stroke='#94a3b8' stroke-width='2' marker-end='url(#adark)'/>
+<line x1='760' y1='154' x2='560' y2='194' stroke='#94a3b8' stroke-width='2' marker-end='url(#adark)'/>
+<path d='M345 223 L165 223 L165 156' fill='none' stroke='#94a3b8' stroke-width='2' marker-end='url(#adark)'/>
+<path d='M815 252 L815 285 L120 285 L120 156' fill='none' stroke='#94a3b8' stroke-width='2' marker-end='url(#adark)'/>
+<text x='190' y='212' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#94a3b8'>try another</text>
+<text x='140' y='306' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#94a3b8'>build on the better one, again and again, while you sleep</text>
+<text x='20' y='26' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' font-weight='700' letter-spacing='1.5' fill='#94a3b8'>THE LOOP</text>
+<text x='960' y='26' text-anchor='end' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#94a3b8'>when you are done: Bring to my repo makes a branch</text>
+</svg>

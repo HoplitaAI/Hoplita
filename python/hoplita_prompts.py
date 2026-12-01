@@ -225,6 +225,19 @@ _JUDGE_SYSTEM = (
     'the expectation is written in>"}')
 
 
+_JUDGE_GROUP_SYSTEM = (
+    "You are a strict judge. Every attempt below was made for the same goal. "
+    "Score each attempt from 0 to 1 against the CRITERIA, comparing the "
+    "attempts with each other: an attempt that meets the criteria scores well "
+    "above one that does not; a small difference in quality is a small "
+    "difference in score, a large one a large difference; partial progress "
+    "earns partial credit. Judge only what each attempt shows; what it does "
+    "not show it does not get credit for. The order of the attempts means "
+    "nothing. Reply ONLY with JSON: "
+    '{"scores": [{"id": "<attempt id>", "score": <0 to 1>, "why": "<one short '
+    'line, in the language the criteria are written in>"}]}, one object for '
+    "each attempt id, no more and no fewer.")
+
 _QA_SYSTEM = (
     "You are a strict QUALITY REVIEWER of another agent's answer. You are the "
     "last thing between a bad answer and the user.\n\n"

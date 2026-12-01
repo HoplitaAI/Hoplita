@@ -9,6 +9,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -22,6 +23,14 @@ DEFAULT_VERIFIERS = 3
 DEFAULT_VERIFY_HOURS = 2
 NETWORKS = ("loopback", "open")
 RUNNERS = ("container", "host")
+SIDES = ("both", "each")
+MAX_ROUNDS = 50
+JUDGE_USES = ("metric", "constraint")
+JUDGE_REPEAT = 2
+JUDGE_MAX_CASES = 40
+JUDGE_NO_WORSE = 0.05
+EVIDENCE_MAX_BYTES = 4_000_000
+SCRIPT_NAME = "evaluator.py"
 JOIN_MODES = ("open", "approval")
 PLATFORM_KEYS = {"cpu": str, "arch": str, "os": str,
                  "min_ram_gb": (int, float), "min_cores": int}
@@ -115,13 +124,56 @@ def validate_card(card):
             errs.append("'evaluator.gpu' must be true or false")
         if mod and runner == "container" and card.get("network", "loopback") == "loopback":
             errs.append("an evaluator that calls a model needs 'network' 'open' to reach it")
+        script = e.get("script")
+        if script is not None and (not isinstance(script, str) or not script.strip()):
+            errs.append("'evaluator.script' must be the evaluator's Python source, or absent")
         cmd = e.get("command")
-        if (not isinstance(cmd, list) or not cmd
+        if cmd is None and script:
+            pass
+        elif (not isinstance(cmd, list) or not cmd
                 or not all(isinstance(x, str) for x in cmd)):
-            errs.append("'evaluator.command' must be a list of strings")
+            errs.append("'evaluator.command' must be a list of strings, or absent "
+                        "with 'evaluator.script'")
         to = e.get("timeout_s")
         if not isinstance(to, int) or isinstance(to, bool) or to < 1:
             errs.append("'evaluator.timeout_s' must be a positive integer")
+        sides = e.get("sides", "both")
+        if sides not in SIDES:
+            errs.append("'evaluator.sides' must be 'both' or 'each'")
+        rn = e.get("rounds", 1)
+        if not isinstance(rn, int) or isinstance(rn, bool) or not 1 <= rn <= MAX_ROUNDS:
+            errs.append(f"'evaluator.rounds' must be an integer from 1 to {MAX_ROUNDS}")
+        tol = e.get("tolerance", 0)
+        if (not isinstance(tol, (int, float)) or isinstance(tol, bool)
+                or not math.isfinite(tol) or tol < 0):
+            errs.append("'evaluator.tolerance' must be a number from 0")
+        kw = e.get("keep_work", False)
+        if not isinstance(kw, bool):
+            errs.append("'evaluator.keep_work' must be true or false")
+        elif kw and runner != "host":
+            errs.append("'evaluator.keep_work' keeps builds between runs on this machine; "
+                        "it needs the 'host' runner")
+        if sides == "each" and card.get("judge") is not None:
+            errs.append("a judge reads both versions side by side; a judged card's "
+                        "evaluator has 'sides' 'both'")
+    jd = card.get("judge")
+    if jd is not None:
+        if not isinstance(jd, dict):
+            errs.append("'judge' must be an object with criteria, model and use, or absent")
+        else:
+            if not isinstance(jd.get("criteria"), str) or not jd["criteria"].strip():
+                errs.append("'judge.criteria' must say in words what makes a version better")
+            if not isinstance(jd.get("model"), str) or not jd["model"].strip():
+                errs.append("'judge.model' must name the model that judges")
+            if jd.get("use", "metric") not in JUDGE_USES:
+                errs.append("'judge.use' must be 'metric' or 'constraint'")
+            elif jd.get("use", "metric") == "metric" and m is not None \
+                    and m.get("direction") != "max":
+                errs.append("a judged metric is a score, better when higher: "
+                            "'metric.direction' must be 'max'")
+            r = jd.get("repeat", JUDGE_REPEAT)
+            if not isinstance(r, int) or isinstance(r, bool) or not 1 <= r <= 6:
+                errs.append("'judge.repeat' must be an integer from 1 to 6")
     if card.get("network", "loopback") not in NETWORKS:
         errs.append("'network' must be 'loopback' or 'open'")
     elif runner == "host" and card.get("network") == "loopback":
@@ -279,13 +331,22 @@ class ResultError(ValueError):
     pass
 
 
-def read_result(obj):
+def read_result(obj, need_metric=True):
     if not isinstance(obj, dict):
         raise ResultError("the result must be a JSON object")
     cons = obj.get("constraints", {})
     if not isinstance(cons, dict) or not all(isinstance(v, bool) for v in cons.values()):
         raise ResultError("'constraints' must map names to true or false")
+    if not isinstance(obj.get("paired", False), bool):
+        raise ResultError("'paired' must be true or false")
+    scale = obj.get("scale")
+    if scale is not None and (not isinstance(scale, (int, float)) or isinstance(scale, bool)
+                              or not math.isfinite(scale) or scale <= 0):
+        raise ResultError("'scale' must be a positive number: the measure's whole range")
     met = obj.get("metric")
+    if met is None and not need_metric:
+        return {"constraints": cons, "standard": [], "candidate": [],
+                "env": obj.get("env") or {}, "paired": False}
     if not isinstance(met, dict):
         raise ResultError("'metric' must hold 'standard' and 'candidate' sample lists")
     out = {}
@@ -296,8 +357,14 @@ def read_result(obj):
                            and math.isfinite(x) for x in xs)):
             raise ResultError(f"'metric.{side}' must be a non-empty list of numbers")
         out[side] = [float(x) for x in xs]
-    return {"constraints": cons, "standard": out["standard"],
-            "candidate": out["candidate"], "env": obj.get("env") or {}}
+    paired = bool(obj.get("paired"))
+    if paired and len(out["standard"]) != len(out["candidate"]):
+        raise ResultError("'paired' lists must hold the same number of samples")
+    res = {"constraints": cons, "standard": out["standard"],
+           "candidate": out["candidate"], "env": obj.get("env") or {}, "paired": paired}
+    if scale is not None:
+        res["scale"] = float(scale)
+    return res
 
 
 def verdict(result, direction, min_improvement):
@@ -308,20 +375,28 @@ def verdict(result, direction, min_improvement):
     ns, nc = len(r["standard"]), len(r["candidate"])
     out = {"constraints_failed": failed, "standard_mean": ms, "candidate_mean": mc,
            "n_standard": ns, "n_candidate": nc}
-    if ms == 0:
+    scale_of = r.get("scale")
+    if ms == 0 and not scale_of:
         out.update(improved=False, gain_pct=None, ci95_pct=None,
                    why="the standard measured 0, so a gain has no percentage")
         return out
     diff = (mc - ms) if direction == "max" else (ms - mc)
     a, b = vs / ns, vc / nc
     se = math.sqrt(a + b)
-    if se > 0:
+    if r.get("paired") and ns == nc:
+        ds = [(c - s) if direction == "max" else (s - c)
+              for s, c in zip(r["standard"], r["candidate"])]
+        _m, vd = _mean_var(ds)
+        se = math.sqrt(vd / ns)
+        half = _t975(ns - 1) * se if se > 0 else 0.0
+        out["paired"] = True
+    elif se > 0:
         df_den = ((a * a) / (ns - 1) if ns > 1 else 0) + ((b * b) / (nc - 1) if nc > 1 else 0)
         df = ((a + b) ** 2 / df_den) if df_den > 0 else 1
         half = _t975(df) * se
     else:
         half = 0.0
-    scale = 100.0 / abs(ms)
+    scale = 100.0 / (float(scale_of) if scale_of else abs(ms))
     gain = diff * scale
     lo, hi = (diff - half) * scale, (diff + half) * scale
     out.update(gain_pct=round(gain, 4), ci95_pct=[round(lo, 4), round(hi, 4)])
@@ -350,6 +425,7 @@ def container_runtime():
 
 _RUNNING = {}
 _RUNNING_LOCK = threading.Lock()
+_STOPPED = set()
 
 _HOST_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
              "SYSTEMROOT", "SYSTEMDRIVE", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
@@ -378,7 +454,50 @@ def _model_env(model, rt=""):
     return env, extra
 
 
-def _read_out(out_dir, returncode, log):
+def _needs_metric(card):
+    return (card.get("judge") or {}).get("use", "metric") != "metric" or not card.get("judge")
+
+
+def read_evidence(out_dir):
+    path = os.path.join(out_dir, "evidence.json")
+    if not os.path.exists(path):
+        return None
+    if os.path.getsize(path) > EVIDENCE_MAX_BYTES:
+        raise EvalError(f"evidence.json is over {EVIDENCE_MAX_BYTES // 1_000_000} MB")
+    try:
+        with open(path, encoding="utf-8") as f:
+            obj = json.load(f)
+    except Exception as e:
+        raise EvalError(f"evidence.json is not JSON: {e}")
+    cases = obj.get("cases") if isinstance(obj, dict) else obj
+    if not isinstance(cases, list) or not cases:
+        raise EvalError("evidence.json must hold a non-empty list of cases")
+    out = []
+    for n, case in enumerate(cases[:JUDGE_MAX_CASES]):
+        if not isinstance(case, dict) or "standard" not in case or "candidate" not in case:
+            raise EvalError(f"evidence case {n + 1} must hold what the standard and "
+                            "the candidate did")
+        out.append({"case": str(case.get("case", n + 1))[:200],
+                    "input": case.get("input") or "",
+                    "standard": case["standard"], "candidate": case["candidate"]})
+    return out
+
+
+def _read_out(out_dir, returncode, log, need_metric=True):
+    obj = _read_json_out(out_dir, returncode, log)
+    try:
+        res = read_result(obj, need_metric)
+    except ResultError as e:
+        raise EvalError(f"the evaluator's result is malformed: {e}")
+    res["log"] = log
+    res["exit"] = returncode
+    ev = read_evidence(out_dir)
+    if ev is not None:
+        res["evidence"] = ev
+    return res
+
+
+def _read_json_out(out_dir, returncode, log):
     path = os.path.join(out_dir, "result.json")
     if not os.path.exists(path):
         err = EvalError(f"the evaluator wrote no result.json in its output directory "
@@ -387,38 +506,105 @@ def _read_out(out_dir, returncode, log):
         raise err
     try:
         with open(path, encoding="utf-8") as f:
-            obj = json.load(f)
+            return json.load(f)
     except Exception as e:
-        raise EvalError(f"result.json is not JSON: {e}")
+        err = EvalError(f"result.json is not JSON: {e}")
+        err.log = log
+        raise err
+
+
+def _sync_tree(src, dst):
+    os.makedirs(dst, exist_ok=True)
+    manifest = dst.rstrip(os.sep) + ".files.json"
     try:
-        res = read_result(obj)
-    except ResultError as e:
-        raise EvalError(f"the evaluator's result is malformed: {e}")
-    res["log"] = log
-    res["exit"] = returncode
-    return res
+        with open(manifest, encoding="utf-8") as f:
+            before = set(json.load(f))
+    except (OSError, ValueError):
+        before = None
+    fresh = before is None
+    before = before or set()
+    now = set()
+    changed = []
+    for root, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        rel_root = os.path.relpath(root, src)
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
+            rel = os.path.normpath(os.path.join(rel_root, name))
+            now.add(rel)
+            s, d = os.path.join(src, rel), os.path.join(dst, rel)
+            if os.path.islink(s):
+                target = os.readlink(s)
+                if os.path.islink(d) and os.readlink(d) == target:
+                    continue
+                changed.append(rel)
+                if os.path.lexists(d):
+                    shutil.rmtree(d) if os.path.isdir(d) and not os.path.islink(d) else os.remove(d)
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                os.symlink(target, d)
+                continue
+            if (os.path.isfile(d) and not os.path.islink(d)
+                    and os.path.getsize(d) == os.path.getsize(s)
+                    and _same_bytes(s, d)):
+                continue
+            changed.append(rel)
+            if os.path.lexists(d):
+                shutil.rmtree(d) if os.path.isdir(d) and not os.path.islink(d) else os.remove(d)
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copyfile(s, d)
+            shutil.copymode(s, d)
+        dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(root, x))]
+    for rel in before - now:
+        p = os.path.join(dst, rel)
+        changed.append(rel)
+        with contextlib.suppress(OSError):
+            os.remove(p)
+    with open(manifest, "w", encoding="utf-8") as f:
+        json.dump(sorted(now), f)
+    return None if fresh else sorted(changed)
 
 
-def run_evaluator(card, standard_dir, candidate_dir, name=None, runtime=None, model=None):
+def _same_bytes(a, b):
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            x, y = fa.read(1 << 20), fb.read(1 << 20)
+            if x != y:
+                return False
+            if not x:
+                return True
+
+
+def _exec(card, trees, name, model, runtime=None, work=None):
     ev = card["evaluator"]
     if ev.get("model") and not model:
         raise EvalError(f"the card's evaluator measures with the model '{ev['model']}' "
                         "and none was given")
-    name = name or f"hoplita-ar-{uuid.uuid4().hex[:12]}"
     if ev.get("runner", "container") == "host":
-        return _run_host(card, standard_dir, candidate_dir, name, model)
+        return _exec_host(card, trees, name, model, work)
+    return _exec_container(card, trees, name, model, runtime)
+
+
+@contextlib.contextmanager
+def _exec_container(card, trees, name, model, runtime):
+    ev = card["evaluator"]
     rt = runtime or container_runtime()
     if not rt:
         raise EvalError("Neither docker nor podman is installed on this machine; "
                         "the card's evaluator runs in a container.")
     out_dir = tempfile.mkdtemp(prefix="hoplita-ar-out-")
-    cmd = [rt, "run", "--rm", "--name", name,
-           "-v", f"{os.path.abspath(standard_dir)}:/ar/standard:ro",
-           "-v", f"{os.path.abspath(candidate_dir)}:/ar/candidate:ro",
-           "-v", f"{out_dir}:/ar/out", "-w", "/ar",
-           "-e", "AR_STANDARD=/ar/standard", "-e", "AR_CANDIDATE=/ar/candidate",
-           "-e", "AR_OUT=/ar/out",
-           "--security-opt", "label=disable"]
+    script_dir = None
+    command = list(ev.get("command") or [])
+    if ev.get("script"):
+        script_dir = tempfile.mkdtemp(prefix="hoplita-ar-script-")
+        with open(os.path.join(script_dir, SCRIPT_NAME), "w", encoding="utf-8") as f:
+            f.write(ev["script"])
+        command = command or ["python3", f"/ar/eval/{SCRIPT_NAME}"]
+    cmd = [rt, "run", "--rm", "--name", name]
+    for k, d in trees.items():
+        cmd += ["-v", f"{os.path.abspath(d)}:/ar/{k}:ro", "-e", f"AR_{k.upper()}=/ar/{k}"]
+    cmd += ["-v", f"{out_dir}:/ar/out", "-w", "/ar",
+            *(["-v", f"{script_dir}:/ar/eval:ro"] if script_dir else []),
+            "-e", "AR_OUT=/ar/out",
+            "--security-opt", "label=disable"]
     if card.get("network", "loopback") == "loopback":
         cmd += ["--network", "none"]
     if ev.get("gpu"):
@@ -427,7 +613,7 @@ def run_evaluator(card, standard_dir, candidate_dir, name=None, runtime=None, mo
     cmd += extra
     for k in menv:
         cmd += ["-e", k]
-    cmd += [ev["image"]] + list(ev["command"])
+    cmd += [ev["image"]] + command
     with _RUNNING_LOCK:
         _RUNNING[name] = rt
     try:
@@ -438,31 +624,55 @@ def run_evaluator(card, standard_dir, candidate_dir, name=None, runtime=None, mo
         except subprocess.TimeoutExpired:
             stop(name)
             raise EvalError(f"the evaluator ran past the card's {ev['timeout_s']} s")
-        return _read_out(out_dir, p.returncode, ((p.stdout or "") + (p.stderr or ""))[-4000:])
+        yield out_dir, p.returncode, ((p.stdout or "") + (p.stderr or ""))[-4000:]
     finally:
         with _RUNNING_LOCK:
             _RUNNING.pop(name, None)
         shutil.rmtree(out_dir, ignore_errors=True)
+        if script_dir:
+            shutil.rmtree(script_dir, ignore_errors=True)
 
 
-def _run_host(card, standard_dir, candidate_dir, name, model):
+@contextlib.contextmanager
+def _exec_host(card, trees, name, model, work=None):
     ev = card["evaluator"]
-    work = tempfile.mkdtemp(prefix="hoplita-ar-host-")
+    kept = bool(work)
+    if kept:
+        os.makedirs(work, exist_ok=True)
+    else:
+        work = tempfile.mkdtemp(prefix="hoplita-ar-host-")
     try:
         skip = shutil.ignore_patterns(".git")
-        shutil.copytree(standard_dir, os.path.join(work, "standard"), symlinks=True, ignore=skip)
-        shutil.copytree(candidate_dir, os.path.join(work, "candidate"), symlinks=True, ignore=skip)
-        out_dir = os.path.join(work, "out")
-        os.makedirs(out_dir)
         env = {k: os.environ[k] for k in _HOST_ENV if k in os.environ}
-        env.update(AR_STANDARD=os.path.join(work, "standard"),
-                   AR_CANDIDATE=os.path.join(work, "candidate"), AR_OUT=out_dir)
+        for k, d in trees.items():
+            dst = os.path.join(work, k)
+            if kept:
+                changed = _sync_tree(d, dst)
+                listing = os.path.join(work, f"changed-{k}.txt")
+                with contextlib.suppress(OSError):
+                    os.remove(listing)
+                if changed is not None:
+                    with open(listing, "w", encoding="utf-8") as f:
+                        f.write("".join(c.replace(os.sep, "/") + "\n" for c in changed))
+                    env[f"AR_{k.upper()}_CHANGED"] = listing
+            else:
+                shutil.copytree(d, dst, symlinks=True, ignore=skip)
+            env[f"AR_{k.upper()}"] = dst
+        out_dir = os.path.join(work, "out")
+        shutil.rmtree(out_dir, ignore_errors=True)
+        os.makedirs(out_dir)
+        env["AR_OUT"] = out_dir
         env.update(_model_env(model)[0])
+        command = list(ev.get("command") or [])
+        if ev.get("script"):
+            with open(os.path.join(work, SCRIPT_NAME), "w", encoding="utf-8") as f:
+                f.write(ev["script"])
+            command = command or [sys.executable, os.path.join(work, SCRIPT_NAME)]
         group = {"start_new_session": True} if os.name != "nt" else \
             {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
              | getattr(subprocess, "CREATE_NO_WINDOW", 0)}
         try:
-            proc = subprocess.Popen(list(ev["command"]), cwd=work, env=env, text=True,
+            proc = subprocess.Popen(command, cwd=work, env=env, text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **group)
         except OSError as e:
             raise EvalError(f"the evaluator's command could not start: {e}")
@@ -473,14 +683,188 @@ def _run_host(card, standard_dir, candidate_dir, name, model):
         except subprocess.TimeoutExpired:
             stop(name)
             raise EvalError(f"the evaluator ran past the card's {ev['timeout_s']} s")
-        return _read_out(out_dir, proc.returncode, (out or "")[-4000:])
+        yield out_dir, proc.returncode, (out or "")[-4000:]
     finally:
         with _RUNNING_LOCK:
             _RUNNING.pop(name, None)
-        shutil.rmtree(work, ignore_errors=True)
+        if not kept:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def run_evaluator(card, standard_dir, candidate_dir, name=None, runtime=None, model=None,
+                  work=None, cache=None, base_key=None, ref_key=None):
+    ev = card["evaluator"]
+    name = name or f"hoplita-ar-{uuid.uuid4().hex[:12]}"
+    work = work if ev.get("keep_work") else None
+    try:
+        if ev.get("sides", "both") == "each":
+            return measure_each(card, standard_dir, candidate_dir, name, runtime, model,
+                                work, cache, base_key, ref_key)
+        with _exec(card, {"standard": standard_dir, "candidate": candidate_dir},
+                   name, model, runtime, work) as (out_dir, rc, log):
+            return _read_out(out_dir, rc, log, _needs_metric(card))
+    finally:
+        with _RUNNING_LOCK:
+            _STOPPED.discard(name)
+
+
+
+def read_side(obj):
+    if not isinstance(obj, dict):
+        raise ResultError("the result must be a JSON object")
+    cons = obj.get("constraints", {})
+    if not isinstance(cons, dict) or not all(isinstance(v, bool) for v in cons.values()):
+        raise ResultError("'constraints' must map names to true or false")
+    same = obj.get("same", {})
+    if not isinstance(same, dict):
+        raise ResultError("'same' must map names to what must stay the same")
+    met = obj.get("metric")
+    xs = met if isinstance(met, list) else [met]
+    if (not xs or not all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                          and math.isfinite(x) for x in xs)):
+        raise ResultError("'metric' must be a number or a non-empty list of numbers")
+    scale = obj.get("scale")
+    if scale is not None and (not isinstance(scale, (int, float)) or isinstance(scale, bool)
+                              or not math.isfinite(scale) or scale <= 0):
+        raise ResultError("'scale' must be a positive number: the measure's whole range")
+    out = {"samples": [float(x) for x in xs], "constraints": cons, "same": same}
+    if scale is not None:
+        out["scale"] = float(scale)
+    return out
+
+
+def _alike(a, b, tol):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) <= tol
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_alike(x, y, tol) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_alike(a[k], b[k], tol) for k in a)
+    return a == b
+
+
+def _worse_or_equal(cand, std_mean, direction):
+    m = sum(cand) / len(cand)
+    return m <= std_mean if direction == "max" else m >= std_mean
+
+
+def measure_key(card, content):
+    how = json.dumps({"evaluator": card["evaluator"], "metric": card["metric"]},
+                     sort_keys=True)
+    return f"{content}:{hashlib.sha256(how.encode('utf-8')).hexdigest()[:16]}"
+
+
+def measure_each(card, base_dir, cand_dir, name, runtime=None, model=None, work=None,
+                 cache=None, base_key=None, ref_key=None):
+    return _measure_each(card, base_dir, cand_dir, name, runtime, model, work,
+                         cache, base_key, ref_key)
+
+
+def _measure_each(card, base_dir, cand_dir, name, runtime, model, work, cache, base_key,
+                  ref_key):
+    ev = card["evaluator"]
+    direction = card["metric"]["direction"]
+    rounds = int(ev.get("rounds", 1))
+    tol = float(ev.get("tolerance", 0))
+    logs = []
+    n_run = [0]
+
+    def run(tree_dir, slot):
+        with _RUNNING_LOCK:
+            if name in _STOPPED:
+                raise EvalError("stopped")
+        n_run[0] += 1
+        with _exec(card, {"tree": tree_dir}, f"{name}-{n_run[0]}", model, runtime,
+                   os.path.join(work, slot) if work else None) as (out_dir, rc, log):
+            obj = _read_json_out(out_dir, rc, log)
+        try:
+            got = read_side(obj)
+        except ResultError as e:
+            err = EvalError(f"the evaluator's result is malformed: {e}")
+            err.log = log
+            raise err
+        logs.append(f"[{slot} {n_run[0]}]\n{log[-1500:]}")
+        return got
+
+    def merge(runs):
+        out = {"samples": [x for r in runs for x in r["samples"]], "constraints": {},
+               "same": runs[0]["same"]}
+        for r in runs:
+            for k, v in r["constraints"].items():
+                out["constraints"][k] = out["constraints"].get(k, True) and v
+        for r in runs:
+            if r.get("scale"):
+                out["scale"] = r["scale"]
+        return out
+
+    ref = cache.get(ref_key) if (cache is not None and ref_key) else None
+
+    def same_checks(std, c):
+        held = (ref or std)["same"]
+        return {f"same as the standard: {k}": (k in c["same"] and _alike(v, c["same"][k], tol))
+                for k, v in held.items()}
+
+    def mean(r):
+        return sum(r["samples"]) / len(r["samples"])
+
+    def result(std, s, c, paired, cand, rounds_said):
+        cons = dict(cand["constraints"])
+        cons.update(same_checks(std, cand))
+        res = {"constraints": cons, "standard": s, "candidate": c, "paired": paired,
+               "env": {}, "log": "\n".join(logs)[-4000:], "exit": 0, "rounds": rounds_said}
+        sc = cand.get("scale") or std.get("scale")
+        if sc:
+            res["scale"] = sc
+        res["measure"] = dict(cand, same=(ref or std)["same"])
+        return res
+
+    def side_by_side(because):
+        a_runs, b_runs = [], []
+        for _ in range(rounds):
+            a_runs.append(run(base_dir, "standard"))
+            b_runs.append(run(cand_dir, "candidate"))
+        std, cand = merge(a_runs), merge(b_runs)
+        if cache is not None and base_key:
+            cache.put(base_key, std)
+        said = {"standard": rounds, "candidate": rounds, "side_by_side": because}
+        if rounds > 1:
+            return result(std, [mean(r) for r in a_runs], [mean(r) for r in b_runs],
+                          True, cand, said)
+        return result(std, std["samples"], cand["samples"], False, cand, said)
+
+    std = cache.get(base_key) if (cache is not None and base_key) else None
+    if std is None:
+        return side_by_side("new")
+    std_mean = mean(std)
+    cand_runs = []
+    for i in range(rounds):
+        r = run(cand_dir, "candidate")
+        cand_runs.append(r)
+        if i == 0 and rounds > 1 and (
+                not all(r["constraints"].values()) or not all(same_checks(std, r).values())
+                or _worse_or_equal(r["samples"], std_mean, direction)):
+            break
+    cand = merge(cand_runs)
+    res = result(std, std["samples"], cand["samples"], False, cand,
+                 {"standard": "kept", "candidate": len(cand_runs)})
+    if rounds > 1 and len(cand_runs) == rounds and \
+            verdict(res, direction, card["min_improvement"])["improved"]:
+        return side_by_side("won")
+    return res
 
 
 def stop(name):
+    with _RUNNING_LOCK:
+        _STOPPED.add(name)
+        runs = [n for n in _RUNNING if n.startswith(name + "-")]
+    for n in runs:
+        _stop_one(n)
+    _stop_one(name)
+
+
+def _stop_one(name):
     with _RUNNING_LOCK:
         rt = _RUNNING.get(name) or container_runtime()
     if isinstance(rt, subprocess.Popen):
@@ -560,6 +944,9 @@ class Tree:
 
     def head(self, ref="ar/work"):
         return _git(self.repo, "rev-parse", ref).strip()
+
+    def content(self, ref="ar/work"):
+        return _git(self.repo, "rev-parse", ref + "^{tree}").strip()
 
     def changed_paths(self):
         out = _git(self.repo, "status", "--porcelain", "--untracked-files=all")
@@ -673,12 +1060,17 @@ def measured_fields(res, v):
     return {"value": v.get("candidate_mean"), "base_value": v.get("standard_mean"),
             "samples": {"standard": res["standard"][:200], "candidate": res["candidate"][:200]},
             "constraints": res.get("constraints") or {},
-            "eval_log": str(res.get("log") or "")[-6000:]}
+            "eval_log": str(res.get("log") or "")[-6000:],
+            **({"scale": res["scale"]} if res.get("scale") else {}),
+            **({"rounds": res["rounds"]} if res.get("rounds") else {}),
+            **({"judged": res["judged"][:JUDGE_MAX_CASES]} if res.get("judged") else {})}
 
 
 def _measured(res, v):
     return {"constraints": res.get("constraints") or {},
             "standard": list(res["standard"]), "candidate": list(res["candidate"]),
+            "paired": bool(res.get("paired")),
+            **({"scale": float(res["scale"])} if res.get("scale") else {}),
             "gain_pct": v["gain_pct"], "ci95_pct": v["ci95_pct"]}
 
 
@@ -737,7 +1129,9 @@ def open_standard(card, std, key_for):
         try:
             v = verdict({"constraints": p.get("constraints") or {},
                          "standard": [float(x) for x in p["standard"]],
-                         "candidate": [float(x) for x in p["candidate"]]},
+                         "candidate": [float(x) for x in p["candidate"]],
+                         "paired": bool(p.get("paired")),
+                         **({"scale": float(p["scale"])} if p.get("scale") else {})},
                         m["direction"], card["min_improvement"])
         except (KeyError, TypeError, ValueError):
             continue
@@ -806,7 +1200,7 @@ def rekeying():
                 st._lock.release()
 
 
-HEAVY_ATTEMPT_FIELDS = ("diff", "samples", "eval_log", "trace", "reply")
+HEAVY_ATTEMPT_FIELDS = ("diff", "samples", "eval_log", "trace", "reply", "judged")
 
 
 class Store:
@@ -829,6 +1223,8 @@ class Store:
                                                record TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ar_loops(card TEXT PRIMARY KEY, state TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ar_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ar_measures(card TEXT, k TEXT, record TEXT NOT NULL,
+                                               PRIMARY KEY(card, k));
         """)
 
     def meta(self, k, default=None):
@@ -858,7 +1254,8 @@ class Store:
         return [json.loads(r[0]) for r in self._q("SELECT record FROM ar_cards ORDER BY key")]
 
     def drop_card(self, key):
-        for t in ("ar_cards", "ar_standards", "ar_claims", "ar_attempts", "ar_loops"):
+        for t in ("ar_cards", "ar_standards", "ar_claims", "ar_attempts", "ar_loops",
+                  "ar_measures"):
             col = "key" if t == "ar_cards" else "card"
             self._q(f"DELETE FROM {t} WHERE {col}=?", (key,))
 
@@ -904,6 +1301,19 @@ class Store:
         r["id"] = rows[0][0]
         return r
 
+    def measures(self, card):
+        st = self
+
+        class _Kept:
+            def get(self, k):
+                r = st._q("SELECT record FROM ar_measures WHERE card=? AND k=?", (card, k))
+                return json.loads(r[0][0]) if r else None
+
+            def put(self, k, rec):
+                st._q("INSERT OR REPLACE INTO ar_measures(card, k, record) VALUES(?, ?, ?)",
+                      (card, k, json.dumps(rec)))
+        return _Kept()
+
     def set_loop(self, card, state, model=None):
         self._q("INSERT OR REPLACE INTO ar_loops(card, state) VALUES(?, ?)",
                 (card, json.dumps({"state": state, "model": model})))
@@ -926,7 +1336,8 @@ KEEP, DISCARD, CRASH, REFUSED = "keep", "discard", "crash", "refused"
 class Loop:
 
     def __init__(self, card, tree, propose, log, on_claim=None,
-                 evaluate=run_evaluator, on_event=None):
+                 evaluate=run_evaluator, on_event=None, measures=None):
+        self.measures = measures
         self.card = card
         self.tree = tree
         self.propose = propose
@@ -949,18 +1360,27 @@ class Loop:
     def stopped(self):
         return self._stop.is_set()
 
-    def _measure(self, base_dir, candidate_dir=None):
+    def _measure(self, base_dir, candidate_dir=None, base_ref="ar/work"):
         self._run_name = f"hoplita-ar-{uuid.uuid4().hex[:12]}"
+        ev = self.card["evaluator"]
+        kw = {}
+        if ev.get("keep_work"):
+            kw["work"] = os.path.join(self.tree.root, "work")
+        if ev.get("sides", "both") == "each" and self.measures is not None:
+            kw.update(cache=self.measures,
+                      base_key=measure_key(self.card, self.tree.content(base_ref)),
+                      ref_key=measure_key(self.card,
+                                          self.tree.content(self.card["baseline"]["commit"])))
         try:
             return self.evaluate(self.card, base_dir, candidate_dir or self.tree.repo,
-                                 self._run_name)
+                                 self._run_name, **kw)
         finally:
             self._run_name = None
 
     def reproduce(self, patch):
         m = self.card["metric"]
         with self.tree.candidate(patch, self.card["editable"]) as cand:
-            res = self._measure(self.tree.standard, cand)
+            res = self._measure(self.tree.standard, cand, "ar/standard")
         return verdict(res, m["direction"], self.card["min_improvement"]), res
 
     def step(self, context=None):
@@ -1029,13 +1449,16 @@ class Loop:
         self.tree.keep(entry["description"] or "attempt")
         entry["status"] = KEEP
         entry["commit"] = self.tree.head("ar/work")
+        if self.measures is not None and res.get("measure"):
+            self.measures.put(measure_key(self.card, self.tree.content(entry["commit"])),
+                              res["measure"])
         self._maybe_claim(entry)
         return done(entry)
 
     def _maybe_claim(self, entry):
         m = self.card["metric"]
         try:
-            res = self._measure(self.tree.standard)
+            res = self._measure(self.tree.standard, base_ref="ar/standard")
         except Exception as e:
             entry["claim"] = f"not measured against the standard: {e}"
             return
@@ -1049,6 +1472,8 @@ class Loop:
                            "gain_pct": v["gain_pct"], "ci95_pct": v["ci95_pct"],
                            "constraints": res.get("constraints") or {},
                            "standard": res["standard"], "candidate": res["candidate"],
+                           "paired": bool(res.get("paired")),
+                           **({"scale": res["scale"]} if res.get("scale") else {}),
                            "env": res.get("env") or {}, "fingerprint": fingerprint(),
                            "verdict": v})
 

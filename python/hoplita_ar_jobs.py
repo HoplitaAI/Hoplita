@@ -26,7 +26,7 @@ SYNC_S = 30
 
 _cfg = {"run_turn": None, "chat_for": None, "execute": None, "policy": None,
         "my_handle": None, "sign_keys": None, "call": None, "key_for": None,
-        "endpoint_for": None}
+        "endpoint_for": None, "chat_with": None}
 _loops = {}
 _lock = threading.RLock()
 _tree_locks = {}
@@ -35,10 +35,11 @@ _sync = {"thread": None, "stop": threading.Event()}
 
 
 def configure(run_turn, chat_for, execute, policy, my_handle, sign_keys,
-              call=None, key_for=None, endpoint_for=None):
+              call=None, key_for=None, endpoint_for=None, chat_with=None):
     _cfg.update(run_turn=run_turn, chat_for=chat_for, execute=execute,
                 policy=policy, my_handle=my_handle, sign_keys=sign_keys,
-                call=call, key_for=key_for, endpoint_for=endpoint_for)
+                call=call, key_for=key_for, endpoint_for=endpoint_for,
+                chat_with=chat_with)
 
 
 def _me():
@@ -108,12 +109,24 @@ def _endpoint(card):
     return ep
 
 
+def _judge_endpoint(card):
+    name = (card.get("judge") or {}).get("model")
+    if not name:
+        return None
+    ep = (_cfg["endpoint_for"] or (lambda n: None))(name)
+    if not ep or not ep.get("base_url"):
+        raise ArError(f"the card is judged by the model '{name}', "
+                      "and this node has no model by that name")
+    return ep
+
+
 def misses(card):
     out = A.platform_misses(card)
-    try:
-        _endpoint(card)
-    except ArError as e:
-        out.append(str(e))
+    for fn in (_endpoint, _judge_endpoint):
+        try:
+            fn(card)
+        except ArError as e:
+            out.append(str(e))
     if (card.get("evaluator") or {}).get("runner", "container") == "container" \
             and not A.container_runtime():
         out.append("needs docker or podman, the card's evaluator runs in a container")
@@ -122,7 +135,58 @@ def misses(card):
 
 def _evaluate_for(card):
     ep = _endpoint(card)
-    return lambda c, s, k, name=None: A.run_evaluator(c, s, k, name, model=ep)
+    jep = _judge_endpoint(card)
+
+    def run(c, s, k, name=None, **kw):
+        res = A.run_evaluator(c, s, k, name, model=ep, **kw)
+        if jep:
+            _judge_result(c, res, jep)
+        return res
+    return run
+
+
+def _judge_chat(endpoint):
+    fn = _cfg["chat_with"]
+    if not fn:
+        raise ArError("this node has no way to call a judge")
+    return fn(endpoint)
+
+
+def _judge_result(card, res, endpoint):
+    import fed_agent
+    jd = card["judge"]
+    ev = res.get("evidence")
+    if not ev:
+        raise A.EvalError("the card is judged and its evaluator wrote no evidence.json "
+                          "of what each version did")
+    try:
+        got = fed_agent.judge_compare(_judge_chat(endpoint), jd["criteria"], ev,
+                                      repeat=int(jd.get("repeat", A.JUDGE_REPEAT)))
+    except ValueError as e:
+        err = A.EvalError(str(e))
+        err.log = res.get("log") or ""
+        raise err
+    res["judged"] = [{"case": g["case"], "standard": round(g["standard"], 4),
+                      "candidate": round(g["candidate"], 4), "why": g["why"]} for g in got]
+    s = [g["standard"] for g in got]
+    c = [g["candidate"] for g in got]
+    if jd.get("use", "metric") == "metric":
+        res["standard"], res["candidate"], res["paired"], res["scale"] = s, c, True, 1.0
+    else:
+        loss = sum(a - b for a, b in zip(s, c)) / len(got)
+        res.setdefault("constraints", {})["judged no worse"] = loss <= A.JUDGE_NO_WORSE
+    res.pop("evidence", None)
+
+
+def judge(criteria, items, model="base", context=""):
+    ep = (_cfg["endpoint_for"] or (lambda n: None))(model or "base")
+    if not ep or not ep.get("base_url"):
+        raise ArError(f"no model '{model}' in this node's pool")
+    import fed_agent
+    got = fed_agent.judge_group(_judge_chat(ep), criteria, items, context=context)
+    if got is None:
+        raise ArError("the judge gave no score for every attempt")
+    return {"scores": got, "model": ep.get("model") or model}
 
 
 
@@ -385,7 +449,8 @@ def verify_once(key, loop=None):
     cf = _call("GET", "claim", {"id": item["id"]})
     claim = A.open_claim(card, cf, _key_for)
     tree = _ensure_tree(key)
-    lp = loop or A.Loop(card, tree, None, lambda e: None, evaluate=_evaluate_for(card))
+    lp = loop or A.Loop(card, tree, None, lambda e: None, evaluate=_evaluate_for(card),
+                        measures=_store().measures(key))
     with _tree_lock(key):
         try:
             v, res = lp.reproduce(cf["patch"])
@@ -496,18 +561,53 @@ def start_sync():
         _sync["thread"].start()
 
 
+SPARK_POINTS = 40
+
+
+def _story(key, card):
+    series = _store().attempts(key, last=SERIES_POINTS, light=True)
+    better_max = card["metric"]["direction"] == "max"
+    start = next((a.get("base_value") for a in series
+                  if isinstance(a.get("base_value"), (int, float))), None)
+    best, line, kept = start, [], 0
+    for a in series:
+        if a.get("status") == "keep" and isinstance(a.get("value"), (int, float)):
+            kept += 1
+            best = a["value"]
+        if best is not None:
+            line.append(best)
+    step = max(1, len(line) // SPARK_POINTS)
+    gain = None
+    scale = _scale_of(card, series) or (abs(start) if start else None)
+    if scale and kept:
+        gain = round(100.0 * ((best - start) if better_max else (start - best)) / scale, 2)
+    return {"start": start, "best": best, "gain_pct": gain, "spark": line[::step][-SPARK_POINTS:],
+            "attempts": len(series), "kept": kept,
+            "last_ts": series[-1].get("ts") if series else None}
+
+
+def _scale_of(card, series):
+    jd = card.get("judge") or {}
+    if jd and jd.get("use", "metric") == "metric":
+        return 1.0
+    return next((a["scale"] for a in series if a.get("scale")), None)
+
+
 def cards():
     out = []
     for rec in _store().cards():
         key = rec["key"]
         c = rec["card"]
         st = _store().standards(key)
+        lp = status(key)
         out.append({"key": key, "objective": c["objective"], "owner": c["owner"],
-                    "solo": _solo(c),
+                    "solo": _solo(c), "judged": bool(c.get("judge")),
                     "metric": c["metric"], "platform": c.get("platform") or {},
                     "standards": max(0, len(st) - 1), "joined": rec.get("joined", False),
-                    "mine": rec.get("mine", False), "loop": status(key)["state"],
+                    "mine": rec.get("mine", False), "loop": lp["state"],
+                    "phase": (lp.get("live") or {}).get("phase"),
                     "finished": rec.get("finished", False),
+                    "story": _story(key, c),
                     "platform_misses": misses(c)})
     return out
 
@@ -533,64 +633,128 @@ def show(key, last=10):
 
 
 
-def evaluator_path(card_id):
-    d = os.path.join(hoplita_paths.hoplita_base(), "autoresearch", "evaluators")
-    os.makedirs(d, exist_ok=True)
-    safe = re.sub(r"[^A-Za-z0-9._-]", "-", card_id or "card")[:80] or "card"
-    return os.path.join(d, f"{safe}.py")
-
-
-def save_evaluator(card_id, code):
-    if not (code or "").strip():
-        raise ArError("the evaluator script is empty")
-    path = evaluator_path(card_id)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(code if code.endswith("\n") else code + "\n")
-    return {"path": path, "command": [sys.executable, path]}
-
+DESIGN_IMAGE = "docker.io/library/python:3.12-slim"
+DESIGN_HISTORY = 40
+NETWORK_DAYS = 90
 
 _DESIGN_CONTRACT = """\
-An evaluator is a Python 3 script that measures one version of the project
-against another. It finds them in two directories given in its environment:
-AR_STANDARD (the current version) and AR_CANDIDATE (the version with a change),
-and writes AR_OUT/result.json:
+An evaluator is a Python 3 script, standard library only, that compares two
+versions of the project. It finds them in two directories named by its
+environment: AR_STANDARD (the current version) and AR_CANDIDATE (the version
+with a change). It must not write inside either; it has a working directory
+of its own, and AR_OUT, where it writes its answer:
+
+AR_OUT/result.json
   {"metric": {"standard": [numbers], "candidate": [numbers]},
-   "constraints": {"name": true or false, ...}}
-Each list holds the samples of the metric measured on that version, the same
-way on both; several samples when the measure varies from run to run, one when
-it does not. A constraint is something the candidate must keep true (it still
-runs, its tests still pass); a false constraint refuses the change whatever
-its metric. It runs on this machine with Python's standard library only, with
-a working directory of its own; it must not write inside either version.
-When it needs a language model to measure (a prompt's answers, an agent's
-work), it calls the OpenAI-compatible endpoint in OPENAI_BASE_URL with the key
-in OPENAI_API_KEY and the model in AR_MODEL, through urllib, with a timeout."""
+   "constraints": {"name": true or false, ...}, "paired": true or false}
+The lists hold the metric's samples on each version, measured the same way on
+both: several when the measure varies from run to run or is taken case by
+case, one when it is a single exact number. "paired": true when the two lists
+are the same cases in the same order. "scale": the measure's whole range when
+it has one (1 for a share from 0 to 1, 10 for a mark out of 10): gains are then
+counted on that range, and the measure may start at zero. A constraint is something the candidate
+must keep true (it still runs, its tests still pass); a false one refuses the
+change whatever its metric.
+
+AR_OUT/evidence.json, when the card has a judge:
+  {"cases": [{"case": "name", "input": "what was asked, if anything",
+              "standard": "what the current version did",
+              "candidate": "what the changed version did"}]}
+Each side is what a person would look at to tell which version did better:
+an answer, an output, a message, a page of text. A judge model reads both,
+case by case, against criteria written in words, and its scores become the
+metric (judge use "metric": result.json may then leave "metric" out) or a
+constraint that the candidate is not worse (judge use "constraint", next to a
+measured metric). The evaluator of a judged card does not judge or call a model to
+score: it only shows what each version did; the judge does the rest. Use a
+judge when what makes a version better is a matter of reading: clearer, more
+helpful, more correct in a way no exact check sees.
+Use a measured metric when a number says it: a size, a time, a count, a share
+of tests passed. Both, when the number must improve without the result
+getting worse to read.
+
+When what is measured is slow to get (a build, a long run), or the person
+wants something faster or smaller without changing what it does, the
+evaluator may measure one version per run instead ("sides": "each"): it finds
+that version in AR_TREE, may build inside it (the loop keeps the directory,
+so a build redoes only what a change reaches, when "keep_work" is true: the
+file named by AR_TREE_CHANGED then lists the paths changed since the last run
+there, one per line, and an evaluator whose build would not notice a change
+(a build file such as a Makefile, flags, a header the rules miss) starts
+that build afresh), and writes:
+
+AR_OUT/result.json
+  {"metric": number or [numbers], "constraints": {"name": true or false},
+   "same": {"name": what this version produced}}
+"same" holds what must not change between versions: outputs on fixed inputs,
+answers, checksums, numbers (compared within "tolerance"). The loop compares
+the candidate's with the current version's and refuses a change that alters
+them. The loop keeps the current version's measure and runs only the
+candidate, "rounds" times (1 for an exact measure such as a size; 3 to 5 for
+one that varies, such as a speed), and confirms a win by running both again,
+turn and turn about. A measure that varies should keep each run short and
+steady: a fixed amount of work, timed, after a warm-up.
+
+When the evaluator itself needs a model to produce what is measured (a
+prompt's answers, an agent's work), it calls the OpenAI-compatible endpoint in
+OPENAI_BASE_URL with the key in OPENAI_API_KEY and the model in AR_MODEL,
+through urllib, with a timeout."""
+
+_DESIGN_REPLY = (
+    'Reply with ONE JSON object and nothing else: {"say": "your message to the '
+    'person", "card": null or {"id": "short-slug", "objective": "one sentence", '
+    '"metric": {"name": "...", "unit": "...", "direction": "min or max"}, '
+    '"min_improvement": percent, "editable": ["paths or globs relative to the '
+    'project"], "uses_model": true or false, "judge": null or {"criteria": '
+    '"what makes a version better, in the person\'s words", "use": "metric or '
+    'constraint"}, "sides": "both or each", "rounds": runs per version, '
+    '"tolerance": number, "keep_work": true or false, "timeout_s": seconds, "explanation": "two plain sentences for '
+    'the person: what is measured and how", "risk_notice": "what runs on a '
+    'machine that joins, in plain words", "evaluator_py": "the whole script"}}')
 
 
-def _design_prompt(repo, goal):
-    return "\n".join([
-        "A person wants a project improved by an automatic loop: a model makes one "
-        "change at a time in a few files, an evaluator measures it, and the change is "
-        "kept only when the measure improves. Design that loop for them.",
-        f"What they want, in their words: {goal}",
+def _design_prompt(repo, messages, draft, door):
+    lines = [
+        "You help a person set up an automatic improvement loop for their project: "
+        "a model makes one change at a time in a few files, an evaluator compares the "
+        "changed version with the current one, and the change is kept only when it "
+        "is better. You talk with the person and you carry the whole design: they say "
+        "what they want in their own words, you work out how it is measured, what may "
+        "change and the evaluator, and you explain it simply. Never ask them for "
+        "something you can find out by reading the project.",
         f"The project is at {repo}. Read what you need to understand what it does and "
-        "where the thing to improve lives. You cannot run anything here.",
+        "where the thing to improve lives. You cannot run anything here; the person "
+        "tries the evaluator with a button, and its result comes back to you below.",
+        ("The loop runs on the person's machine, for them alone."
+         if door != "network" else
+         "The loop runs on the machines of other people who join it: the evaluator "
+         "runs in a container on each of them, so it must not depend on anything "
+         "outside the two versions and the standard library."),
         "",
         _DESIGN_CONTRACT,
         "",
-        "Choose a metric the evaluator can compute reliably, whose value on the project "
-        "as it is now is not zero (a count of failures, a time, a size, a share of "
-        "cases passed), and the files a change may touch: only those that hold what is "
-        "improved, never the evaluator's own data or tests the metric relies on.",
-        "Write the objective and the explanation in the language of the person's words above.",
-        "Reply with ONE JSON object and nothing else:",
-        '{"id": "short-slug", "objective": "one sentence", '
-        '"metric": {"name": "...", "unit": "...", "direction": "min or max"}, '
-        '"min_improvement": percent, "editable": ["paths or globs relative to the project"], '
-        '"uses_model": true or false, "timeout_s": seconds, '
-        '"explanation": "two plain sentences for the person: what is measured and how", '
-        '"evaluator_py": "the whole script"}',
-    ])
+        "Choose what is measured so that its value on the project as it is now is not "
+        "zero, unless it has a scale (a judge's score always has one), and the files a "
+        "change may touch: only those that hold what is improved, never the evaluator's "
+        "own data or the tests the measure relies on.",
+        "When what they want is still unclear, ask one short question and give no card. "
+        "When you can, give the whole card; when they ask for a change, give the whole "
+        "card again with it. When a try failed, fix the evaluator and say what you fixed.",
+        "Write the message, the objective, the explanation, the criteria and the risk notice "
+        "in the language the person writes in. Keep the message short and plain: no field "
+        "names, no JSON, no jargon.",
+    ]
+    if draft:
+        shown = {k: v for k, v in draft.items() if k != "evaluator_py"}
+        lines += ["", "The card as it stands:", json.dumps(shown, ensure_ascii=False),
+                  "Its evaluator:", str(draft.get("evaluator_py") or "")[:20000]]
+    lines += ["", "The conversation so far, oldest first:"]
+    for m in (messages or [])[-DESIGN_HISTORY:]:
+        who = {"person": "Person", "model": "You", "try": "Try of the evaluator"}.get(
+            m.get("role"), "Person")
+        lines.append(f"{who}: {str(m.get('text') or '')[:6000]}")
+    lines += ["", _DESIGN_REPLY]
+    return "\n".join(lines)
 
 
 def _json_reply(text):
@@ -611,12 +775,25 @@ def _json_reply(text):
     return None
 
 
-def design(repo, goal, alias="base", cancelled=None):
+def _num(v, default, kind=float):
+    try:
+        return kind(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def design(repo, messages, alias="base", draft=None, door="mine", cancelled=None):
     repo = os.path.abspath(os.path.expanduser((repo or "").strip()))
-    if not (goal or "").strip():
+    if not any((m.get("role") == "person" and str(m.get("text") or "").strip())
+               for m in (messages or [])):
         raise ArError("say what you want improved")
     if not os.path.isdir(repo):
         raise ArError(f"no folder {repo}")
+    if door not in ("mine", "network"):
+        raise ArError("the door is 'mine' or 'network'")
+    if door == "network" and not _me():
+        raise ArError("a card for the network needs this node in the federation; "
+                      "join it first, or make it yours alone")
     p = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True,
                        text=True, timeout=60, **hoplita_paths.no_console())
     commit = p.stdout.strip()
@@ -628,43 +805,116 @@ def design(repo, goal, alias="base", cancelled=None):
     is_blocked, allowed = _cfg["policy"]()
     tools = set(DESIGN_TOOLS) & (set(allowed) if allowed is not None else set(DESIGN_TOOLS))
     res = _cfg["run_turn"](
-        user_message=_design_prompt(repo, goal), on_event=lambda e: None,
+        user_message=_design_prompt(repo, messages, draft, door), on_event=lambda e: None,
         llm_chat=_cfg["chat_for"](alias), cancel=cancelled or (lambda: False),
         turn_id=f"ar-design-{int(time.time())}", max_iterations=DESIGN_MAX_ITER,
         is_blocked=is_blocked, allowed_tools=tools, qa=False, delegate=execute,
         delegate_names=("*",))
     got = _json_reply(res.get("reply"))
-    if not isinstance(got, dict):
-        raise ArError("the model did not answer with a card: "
+    if not isinstance(got, dict) or not ("say" in got or "card" in got):
+        raise ArError("the model did not answer: "
                       + str(res.get("error") or res.get("reply") or "")[:300])
-    m = got.get("metric") if isinstance(got.get("metric"), dict) else {}
+    say = str(got.get("say") or "").strip()[:4000]
+    c = got.get("card")
+    if not isinstance(c, dict):
+        if not say:
+            raise ArError("the model answered with neither a message nor a card")
+        return {"say": say, "card": None, "explanation": "", "evaluator_py": ""}
+    m = c.get("metric") if isinstance(c.get("metric"), dict) else {}
+    jd = c.get("judge") if isinstance(c.get("judge"), dict) else None
+    if jd and not str(jd.get("criteria") or "").strip():
+        jd = None
     direction = m.get("direction") if m.get("direction") in ("min", "max") else "min"
-    editable = [str(x).strip() for x in (got.get("editable") or []) if str(x).strip()]
-    code = str(got.get("evaluator_py") or "")
+    use = (jd or {}).get("use") if (jd or {}).get("use") in A.JUDGE_USES else "metric"
+    if jd and use == "metric":
+        direction = "max"
+        m = dict(m, unit="0-1")
+    editable = [str(x).strip() for x in (c.get("editable") or []) if str(x).strip()]
+    code = str(c.get("evaluator_py") or "")
     if not editable or not code.strip():
         raise ArError("the model's card has no editable paths or no evaluator")
-    cid = re.sub(r"[^a-z0-9-]+", "-", str(got.get("id") or "").lower()).strip("-")[:40] or "challenge"
-    ev = save_evaluator(cid, code)
-    try:
-        mi = float(got.get("min_improvement") or 1)
-    except (TypeError, ValueError):
-        mi = 1.0
-    try:
-        tmo = int(got.get("timeout_s") or 600)
-    except (TypeError, ValueError):
-        tmo = 600
-    card = {"id": cid, "version": 1, "owner": _me() or "local", "solo": True,
-            "objective": str(got.get("objective") or goal).strip()[:300],
-            "metric": {"name": str(m.get("name") or "metric")[:80],
+    cid = re.sub(r"[^a-z0-9-]+", "-", str(c.get("id") or "").lower()).strip("-")[:40] or "challenge"
+    card = {"id": cid, "version": 1, "owner": _me() or "local",
+            "objective": str(c.get("objective") or say).strip()[:300],
+            "metric": {"name": str(m.get("name") or ("judged score" if jd else "metric"))[:80],
                        "unit": str(m.get("unit") or "")[:40], "direction": direction},
-            "min_improvement": max(0.01, mi), "platform": {},
-            "baseline": {"repo": repo, "commit": commit}, "editable": editable,
-            "evaluator": {"runner": "host", "command": ev["command"],
-                          "timeout_s": max(10, min(tmo, 86400))}}
-    if got.get("uses_model"):
-        card["evaluator"]["model"] = alias
-    return {"card": card, "explanation": str(got.get("explanation") or "").strip()[:1200],
-            "evaluator_py": code, "evaluator_path": ev["path"]}
+            "min_improvement": max(0.01, _num(c.get("min_improvement"), 1.0)),
+            "platform": {}, "baseline": {"repo": repo, "commit": commit},
+            "editable": editable,
+            "evaluator": {"script": code if code.endswith("\n") else code + "\n",
+                          "timeout_s": max(10, min(_num(c.get("timeout_s"), 600, int), 86400))}}
+    if c.get("sides") == "each" and not jd:
+        card["evaluator"].update(
+            sides="each", rounds=max(1, min(_num(c.get("rounds"), 1, int), A.MAX_ROUNDS)),
+            tolerance=max(0.0, _num(c.get("tolerance"), 0.0)))
+    run_model = alias
+    if door == "network":
+        ep = (_cfg["endpoint_for"] or (lambda n: None))(alias) or {}
+        run_model = ep.get("model") or alias
+        card["evaluator"].update(runner="container",
+                                 image=pin(image=DESIGN_IMAGE)["image"])
+        card["network"] = "open" if c.get("uses_model") else "loopback"
+        card.update(risk_notice=str(c.get("risk_notice") or "").strip()[:600]
+                    or "The card's evaluator runs in a container on your machine.",
+                    verification={"k": 2}, joins={"mode": "open"}, visibility="contacts",
+                    expires=time.strftime("%Y-%m-%d",
+                                          time.gmtime(time.time() + NETWORK_DAYS * 86400)))
+    else:
+        card["solo"] = True
+        card["evaluator"]["runner"] = "host"
+        if c.get("keep_work") is True:
+            card["evaluator"]["keep_work"] = True
+    if c.get("uses_model"):
+        card["evaluator"]["model"] = run_model
+    if jd:
+        card["judge"] = {"criteria": str(jd["criteria"]).strip()[:2000],
+                         "model": run_model, "use": use}
+    return {"say": say, "card": card,
+            "explanation": str(c.get("explanation") or "").strip()[:1200],
+            "evaluator_py": card["evaluator"]["script"]}
+
+
+def ask(key, question, history=None, alias="base"):
+    question = (question or "").strip()
+    if not question:
+        raise ArError("ask something")
+    rec = _record(key)
+    card = rec["card"]
+    shown = {k: v for k, v in card.items() if k != "evaluator"}
+    shown["evaluator"] = {k: v for k, v in card["evaluator"].items() if k != "script"}
+    lines = [
+        "A person asks about one of their improvement loops: a model makes one change "
+        "at a time to a project, an evaluator compares it with the current version, and "
+        "the change stays only when it is better. Answer from what is below, simply, "
+        "in the person's language, without field names or jargon; say plainly when "
+        "something below does not tell.",
+        "The card:", json.dumps(shown, ensure_ascii=False)[:8000],
+        "The loop now:", json.dumps(status(key), ensure_ascii=False)[:2000],
+    ]
+    stds = _store().standards(key)
+    if stds:
+        lines.append("Versions that became the best one, oldest first:")
+        for st in stds[-30:]:
+            lines.append(f"  {st.get('seq')}. {st.get('explanation') or ''} "
+                         f"({st.get('gain_pct')}%)")
+    atts = _store().attempts(key, last=60, light=True)
+    if atts:
+        lines.append("The last attempts, oldest first:")
+        for a in atts:
+            lines.append(f"  - {a.get('status')}: {a.get('description') or '-'}"
+                         f" | value {a.get('value')} vs {a.get('base_value')}"
+                         f" | {a.get('why') or ''}")
+    msgs = [{"role": "system", "content": "\n".join(lines)}]
+    for m in (history or [])[-DESIGN_HISTORY:]:
+        msgs.append({"role": "assistant" if m.get("role") == "model" else "user",
+                     "content": str(m.get("text") or "")[:4000]})
+    msgs.append({"role": "user", "content": question})
+    raw = _cfg["chat_for"](alias)(msgs, None)
+    msg = (raw or {}).get("message") if isinstance(raw, dict) and "message" in raw else (raw or {})
+    text = ((msg or {}).get("content") or "").strip()
+    if not text:
+        raise ArError("the model did not answer")
+    return {"say": text}
 
 
 def try_evaluator(card):
@@ -704,7 +954,9 @@ def try_evaluator(card):
             "samples": {"standard": res["standard"], "candidate": res["candidate"]},
             "constraints": res.get("constraints") or {},
             "failed": v.get("constraints_failed") or [],
-            "spread_pct": round(spread, 3), "zero": v["standard_mean"] == 0,
+            "judged": res.get("judged") or [],
+            "spread_pct": round(spread, 3),
+            "zero": v["standard_mean"] == 0 and not res.get("scale"),
             "noisy": spread >= card["min_improvement"],
             "log": str(res.get("log") or "")[-6000:],
             "duration_s": round(time.time() - t0, 1)}
@@ -873,7 +1125,8 @@ def start(key, alias="base"):
 
         loop = A.Loop(card, tree, _make_propose(key, alias, cancelled, live),
                       lambda e: _store().log_attempt(key, e), on_claim=on_claim,
-                      evaluate=evaluate, on_event=on_event)
+                      evaluate=evaluate, on_event=on_event,
+                      measures=_store().measures(key))
         stopper["loop"] = loop
 
         def context():

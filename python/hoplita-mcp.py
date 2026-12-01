@@ -16859,9 +16859,17 @@ def _ar_wire():
                 return dict(m)
         return None
 
+    def _chat_with(ep):
+        def _chat(msgs, tools, max_tokens=None):
+            return _llm_chat_with_tools(msgs, tools, base_url=ep["base_url"],
+                                        api_key=ep.get("api_key") or "", model=ep.get("model"),
+                                        max_tokens=max_tokens, temperature=0.0)
+        return _chat
+
     _arj.configure(fed_agent.run_agentic_turn, _chat_for, fed_agent._execute_tool,
                    lambda: _turn_tool_policy(), _handle, _keys,
-                   call=_call, key_for=fed_tools.ar_sign_pub, endpoint_for=_endpoint_for)
+                   call=_call, key_for=fed_tools.ar_sign_pub, endpoint_for=_endpoint_for,
+                   chat_with=_chat_with)
     return _arj
 
 
@@ -16966,23 +16974,41 @@ def ar_attempt(key: str, id: int):
 
 class ArDesignReq(BaseModel):
     repo: str
-    goal: str
+    messages: list
     model: str = "base"
+    draft: dict | None = None
+    door: str = "mine"
 
 
 @app.post("/ar/design")
 def ar_design(req: ArDesignReq):
-    return _ar_call(lambda j: j.design(req.repo, req.goal, req.model or "base"))
+    return _ar_call(lambda j: j.design(req.repo, req.messages, req.model or "base",
+                                       draft=req.draft, door=req.door or "mine"))
 
 
-class ArEvaluatorReq(BaseModel):
-    id: str
-    code: str
+class ArAskReq(BaseModel):
+    key: str
+    question: str
+    history: list = []
+    model: str = "base"
 
 
-@app.post("/ar/evaluator")
-def ar_evaluator_save(req: ArEvaluatorReq):
-    return _ar_call(lambda j: j.save_evaluator(req.id, req.code))
+@app.post("/ar/ask")
+def ar_ask(req: ArAskReq):
+    return _ar_call(lambda j: j.ask(req.key, req.question, req.history, req.model or "base"))
+
+
+class ArJudgeReq(BaseModel):
+    criteria: str
+    items: list
+    model: str = "base"
+    context: str = ""
+
+
+@app.post("/ar/judge")
+def ar_judge(req: ArJudgeReq):
+    return _ar_call(lambda j: j.judge(req.criteria, req.items, req.model or "base",
+                                      context=req.context))
 
 
 @app.post("/ar/try")
