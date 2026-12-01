@@ -1,18 +1,62 @@
-<h1 align="center">🧪 Research</h1>
+<h1 align="center">🧪 Distributed Research</h1>
 
 <p align="center">
-  <b>Say what you want better. A model tries one change at a time, your evaluator measures it,<br>
-  and only what is better stays. You come back to a branch.</b>
+  <b>Many machines improve one project together. Each runs the loop on its own hardware with its own models;<br>
+  a win travels signed, other machines reproduce it and vote, and only then it becomes everyone's next best version.</b>
 </p>
 
 <p align="center">
   <img src="media/research-run.gif" alt="The Research tab while a model makes a small C inference engine faster: the live line, the measure and the curve climbing" width="900">
-  <br><sub>A real run, sped up: a local model makes a small inference engine in C faster. Every point of the curve is one attempt.</sub>
+  <br><sub>A real run on one machine, sped up: a local model makes a small inference engine in C faster. Every point of the curve is one attempt.</sub>
 </p>
 
 ---
 
-## What it does
+## Many machines, one project
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="media/research-network-dark.svg">
+    <img src="media/research-network-light.svg" alt="The network: many machines run the loop, a win travels as a signed patch with its raw samples, three other nodes reproduce it and vote, and with two votes it becomes everyone's best version, on which every machine builds" width="900">
+  </picture>
+</p>
+
+A **challenge with the network** is a public project: a git repository at a
+pinned commit, the files a change may touch, an evaluator (a container image
+pinned by digest) and the machine it asks for. Its owner signs it; every node
+checks that signature on its own machine before joining.
+
+- **Every machine brings its own.** Each node that joins runs the loop on its
+  own hardware, with the models of its own pool. Ten machines are ten lines of
+  ideas measured at once, on the platform the challenge asks for.
+- **A win travels signed.** A change that beats the current best version leaves
+  as a **proposal**: one patch, signed by its node, with the raw samples of both
+  sides. One rule decides for every machine, so a number measured on one can be
+  compared with another's.
+- **Others reproduce it before it counts.** The server gives each proposal to a
+  few nodes working on the challenge right now (3 by default, never its author).
+  Between their own attempts they measure it on their machines and send a signed
+  vote; one that does not answer in time, or cannot run the evaluator, is
+  replaced. A proposal costs three reproductions, not one per member.
+- **Only ever up.** With enough votes (2 by default) it becomes the next best
+  version, announced to everyone. Each node checks it whole before applying it
+  (the author's signature, the votes signed by other nodes, their samples
+  passing the rule here) and carries its own line on top.
+- **No judge machine.** Nobody's hardware is the reference and the server
+  measures nothing: it relays and counts. Trust comes from reproduction.
+- **What travels, and what does not.** Challenges, proposals and best versions
+  are public projects on the federation server. Until a proposal becomes the best
+  version only its author and the nodes given it can read it. What failed is not
+  shared. Your notes, projects and sessions never leave: the model reads and
+  edits inside the challenge's tree only, and the evaluator runs in its
+  container with no network unless the challenge declares it.
+- **The owner decides who joins**: open, or approval of each node, with allow
+  and deny lists, and closes the challenge when it is done.
+
+Tested end to end with three real nodes against a real federation server,
+a patch tampered with on the server among them: it was refused.
+
+## The loop, on every machine
 
 <p align="center">
   <picture>
@@ -21,15 +65,17 @@
   </picture>
 </p>
 
-You point it at a git repository, say what better means, and press **Go**. It
-keeps going for as long as you let it: minutes, a night, a weekend. Your
-repository is never touched while it works; **Bring to my repo** gives you the
-best version as a branch, `ar/<challenge>-v<version>`, to merge or not.
+Every machine of a challenge runs the same loop, and so does yours alone: point
+it at a git repository, say what better means, and press **Go**. It keeps going
+for as long as you let it: minutes, a night, a weekend. Your repository is never
+touched while it works; **Bring to my repo** gives you the best version as a
+branch, `ar/<challenge>-v<version>`, to merge or not.
 
-## Three runs, real numbers
+## Three runs on one machine, real numbers
 
-Each of these is a test in the repository that runs end to end with a real
-model on an invented project.
+What a single machine does alone, before any network joins in. Each of these is
+a test in the repository that runs end to end with a real model on an invented
+project.
 
 <table>
 <tr>
@@ -113,17 +159,17 @@ measured again turn and turn about. Builds stay between runs.</p>
 <table>
 <tr>
 <td width="50%" valign="top">
-<h3>🏠 Something of mine</h3>
-<p>On this machine, with your models, for you alone. Nothing leaves it: no server,
-no account. The evaluator may run right here, in a folder of its own, or in a
-container.</p>
-</td>
-<td width="50%" valign="top">
 <h3>🌐 With the network</h3>
 <p>A challenge for the federation. Every machine that joins runs the loop on its
 own hardware; a win travels as a signed proposal, other machines reproduce it
 and vote, and with enough votes it becomes everyone's next best version. Only
-ever up.</p>
+ever up. Find challenges to join in <b>Explore the network</b>.</p>
+</td>
+<td width="50%" valign="top">
+<h3>🏠 Something of mine</h3>
+<p>On this machine, with your models, for you alone. Nothing leaves it: no server,
+no account. The evaluator may run right here, in a folder of its own, or in a
+container.</p>
 </td>
 </tr>
 </table>
@@ -145,12 +191,16 @@ ever up.</p>
 ## Start
 
 1. Open the **🧪 Research** tab and press **New challenge**.
-2. Pick the door and the project's folder, and say what you want better as you
+2. Pick the door (with the network, or yours alone) and the project's folder, and say what you want better as you
    would to a person. The model reads the project, asks what is unclear and
    designs the challenge with its evaluator.
 3. **Try the evaluator**: it says the starting value and warns when the measure
    cannot tell better from noise.
 4. **Start**, and come back later. **Bring to my repo** when you like what you see.
+
+To join someone else's: **Explore the network**, read the challenge (its owner's
+signature checked here, what runs on your machine in the owner's words), and
+**Join**.
 
 More: the [Research tab in the guide](GUIDE.md#-distributed-autoresearch--improve-a-project-together-measured) ·
 [the mechanism and the card's fields](TOOLS.md) · [the HTTP endpoints](API.md)

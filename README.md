@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="docs/RESEARCH.md">Research</a> ·
+  <a href="docs/RESEARCH.md">Distributed Research</a> ·
   <a href="docs/FIRST-STEPS.md">First steps</a> ·
   <a href="docs/GUIDE.md">Guide</a> ·
   <a href="docs/FEDERATION.md">Federation</a> ·
@@ -33,10 +33,10 @@
 HOPLITA runs against any OpenAI-compatible server — llama.cpp, Ollama, vLLM,
 LM Studio, llama-swap, or a cloud API — and turns it into an assistant with
 more than two hundred tools, a memory that curates itself, a real coding
-environment, a council of models that deliberate, a research loop that
-improves your projects while you sleep, and a federation in which your
-contacts share notes, projects and code without the server ever being able to
-read them.
+environment, a council of models that deliberate, distributed research in
+which many machines improve one project together, measured, and a federation
+in which your contacts share notes, projects and code without the server ever
+being able to read them.
 
 ## Install
 
@@ -93,10 +93,24 @@ from a clone, every flag and what each system needs:
 
 ---
 
-## 🧪 New: Research — your project gets better while you sleep
+## 🧪 New: Distributed Research — many machines improve one project
 
-> Say what you want better. A model tries one change at a time, your evaluator
-> measures it, and only what is better stays. You come back to a branch.
+> Say what better means. Every machine that joins runs the loop on its own
+> hardware with its own models; a win travels signed, other machines reproduce
+> it and vote, and only then it becomes everyone's next best version. Or keep it
+> on your machine, for you alone, while you sleep.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/research-network-dark.svg">
+    <img src="docs/media/research-network-light.svg" alt="The network: many machines run the loop, a win travels signed, three other nodes reproduce it and vote, and with two votes it becomes everyone's best version" width="860">
+  </picture>
+</p>
+
+No judge machine and no trust in the server: it relays and counts, and a win
+counts only when other machines have reproduced it on their own hardware.
+
+**What one machine does alone**, before any network joins in:
 
 <p align="center">
   <a href="docs/RESEARCH.md"><img src="docs/media/research-challenge.png" alt="The Research tab: a small C inference engine made over sixty times faster, the measure, its curve and what got better" width="860"></a>
@@ -110,9 +124,8 @@ from a clone, every flag and what each system needs:
 </tr>
 </table>
 
-Real runs with a local model, each a test in this repository. On your machine
-alone, or with the federation: other machines reproduce a win and vote before it
-counts. **[How it works →](docs/RESEARCH.md)**
+Real runs with a local model, each a test in this repository.
+**[How it works →](docs/RESEARCH.md)**
 
 ---
 
@@ -149,9 +162,10 @@ first, and a 🧭 whiteboard that explains code anchored to its lines.</p>
 them: the server relays what it cannot read.</p>
 </td>
 <td width="33%" valign="top">
-<h3>🧪 Research</h3>
-<p>A loop that improves your project one measured change at a time, alone or with
-other machines. <a href="docs/RESEARCH.md">More →</a></p>
+<h3>🧪 Distributed Research</h3>
+<p>Many machines improve one project: each measures changes on its own hardware,
+and a win counts once others reproduce it. Or alone, on yours.
+<a href="docs/RESEARCH.md">More →</a></p>
 </td>
 </tr>
 </table>
@@ -299,8 +313,9 @@ default. What the model must support and which search providers there are:
 - [User guide](docs/GUIDE.md) — install, configuration, every tab and page,
   models and roles, external MCP servers, memory, federation, the CLI and
   troubleshooting.
-- [Research](docs/RESEARCH.md) — a model improves a project one measured
-  change at a time; what can be improved, how better is told, the two doors.
+- [Distributed Research](docs/RESEARCH.md) — many machines improve one
+  project, each win reproduced by others before it counts, or a loop of your
+  own; what can be improved, how better is told, the two doors.
 - [Federation, step by step](docs/FEDERATION.md) — your account, your own
   machines, contacts, sharing, co-working on code, and children: a pack that
   runs here or a node of its own on another machine.

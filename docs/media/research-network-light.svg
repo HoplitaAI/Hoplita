@@ -1,0 +1,43 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='980' height='250' viewBox='0 0 980 250'>
+<defs><marker id='nlight' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#475569'/></marker></defs>
+<rect width='980' height='250' rx='18' fill='#ffffff'/>
+<text x='20' y='26' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' font-weight='700' letter-spacing='1.5' fill='#475569'>THE NETWORK</text>
+<text x='960' y='26' text-anchor='end' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>the server relays and counts votes; it never measures</text>
+<g>
+<rect x='20' y='40' width='214' height='112' rx='14' fill='#f1f5f9' stroke='#cbd5e1'/>
+<circle cx='48' cy='70' r='13' fill='none' stroke='#0369a1' stroke-width='2'/>
+<text x='48' y='75' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' font-weight='700' fill='#0369a1'>1</text>
+<text x='72' y='76' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='17' font-weight='700' fill='#0f172a'>Many machines</text>
+<text x='40' y='110' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>each runs the loop on its</text>
+<text x='40' y='130' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>own hardware and models</text>
+</g>
+<g>
+<rect x='262' y='40' width='214' height='112' rx='14' fill='#f1f5f9' stroke='#cbd5e1'/>
+<circle cx='290' cy='70' r='13' fill='none' stroke='#0369a1' stroke-width='2'/>
+<text x='290' y='75' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' font-weight='700' fill='#0369a1'>2</text>
+<text x='314' y='76' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='17' font-weight='700' fill='#0f172a'>A win, signed</text>
+<text x='282' y='110' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>one patch, signed, with</text>
+<text x='282' y='130' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>both sides' raw samples</text>
+</g>
+<g>
+<rect x='504' y='40' width='214' height='112' rx='14' fill='#f1f5f9' stroke='#cbd5e1'/>
+<circle cx='532' cy='70' r='13' fill='none' stroke='#0369a1' stroke-width='2'/>
+<text x='532' y='75' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' font-weight='700' fill='#0369a1'>3</text>
+<text x='556' y='76' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='17' font-weight='700' fill='#0f172a'>Others reproduce</text>
+<text x='524' y='110' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>3 nodes working on it now,</text>
+<text x='524' y='130' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>never the author, and vote</text>
+</g>
+<g>
+<rect x='746' y='40' width='214' height='112' rx='14' fill='#f1f5f9' stroke='#cbd5e1'/>
+<circle cx='774' cy='70' r='13' fill='none' stroke='#047857' stroke-width='2'/>
+<text x='774' y='75' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='14' font-weight='700' fill='#047857'>4</text>
+<text x='798' y='76' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='17' font-weight='700' fill='#0f172a'>Everyone's best</text>
+<text x='766' y='110' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>2 votes: the new best,</text>
+<text x='766' y='130' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>checked whole by every node</text>
+</g>
+<line x1='236' y1='96' x2='260' y2='96' stroke='#475569' stroke-width='2' marker-end='url(#nlight)'/>
+<line x1='478' y1='96' x2='502' y2='96' stroke='#475569' stroke-width='2' marker-end='url(#nlight)'/>
+<line x1='720' y1='96' x2='744' y2='96' stroke='#475569' stroke-width='2' marker-end='url(#nlight)'/>
+<path d='M853 154 L853 200 L127 200 L127 156' fill='none' stroke='#047857' stroke-width='2' marker-end='url(#nlight)'/>
+<text x='490' y='224' text-anchor='middle' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif' font-size='13' fill='#475569'>every machine builds on the new best version: it only ever goes up · what failed is not shared</text>
+</svg>
