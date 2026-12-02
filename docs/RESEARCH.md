@@ -85,8 +85,13 @@ once as a **child** of yours, a HOPLITA of yours with no window, and pick it in
 its GPU (NVIDIA's in a container, or Apple silicon's run directly) do the work,
 and you start, watch and stop it from your own window. Each request travels
 sealed through the federation, and a child answers its owner's research and
-nothing else. A child hangs from your federated identity: set that up first,
-then the child ([how](FEDERATION.md#7b-a-federated-child-a-headless-node-on-another-machine)).
+nothing else. On the machine with the GPU itself, a child in a container is
+one screen away: **Contacts → Emancipated child**, tick **Give it this
+machine's GPU** and **Start here, in a container**. In that container it
+measures challenges of its own; for a challenge with the network, whose
+evaluator runs in a container of its own, install the child directly on the
+machine. A child hangs from your
+federated identity: set that up first, then the child ([how](FEDERATION.md#7b-a-federated-child-a-headless-node-on-another-machine)).
 
 ## Three runs on one machine, real numbers
 

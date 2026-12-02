@@ -17787,6 +17787,12 @@ _CHILD_DESIGN_SYSTEM = (
     "Answer with the JSON object only.")
 
 
+@app.get("/child/gpu")
+def child_gpu():
+    import hoplita_child_image
+    return hoplita_child_image.gpu_state()
+
+
 @app.post("/child/design")
 def child_design(req: ChildDesignReq):
     desc = (req.description or "").strip()

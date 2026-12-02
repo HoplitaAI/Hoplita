@@ -1,5 +1,6 @@
 
 import json
+import os
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
@@ -90,7 +91,8 @@ class _PostWorker(QThread):
     def run(self):
         try:
             import requests as _rq
-            r = _rq.post(self.url, json=self.body, timeout=self.timeout)
+            r = (_rq.get(self.url, timeout=self.timeout) if self.body is None
+                 else _rq.post(self.url, json=self.body, timeout=self.timeout))
             self.done.emit(r.json())
         except Exception as e:
             self.done.emit({"error": str(e)})
@@ -566,12 +568,13 @@ class _BoxChildDialog(QDialog):
     _FIELD = ("QLineEdit, QComboBox { background:#0f172a; color:#e2e8f0; "
               "border:1px solid #334155; border-radius:6px; padding:7px; }")
 
-    def __init__(self, parent, models):
+    def __init__(self, parent, models, gpu=None):
         super().__init__(parent)
         self.setWindowTitle(t("child.box_title"))
         self.setMinimumWidth(560)
         self.setStyleSheet("QDialog { background:#1e293b; } "
-                           "QLabel, QCheckBox { color:#e2e8f0; } " + self._FIELD)
+                           "QLabel, QCheckBox { color:#e2e8f0; } "
+                           "QCheckBox:disabled { color:#64748b; } " + self._FIELD)
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
         intro = QLabel(t("child.box_intro"))
@@ -615,6 +618,23 @@ class _BoxChildDialog(QDialog):
         self.search = QCheckBox(t("child.box_search"))
         lay.addWidget(self.search)
 
+        gpu = gpu or {}
+        self.gpu = QCheckBox(t("child.box_gpu", gpu=", ".join(
+            g.split(": ", 1)[-1] for g in gpu.get("gpus") or [])))
+        self.gpu.setToolTip(t("child.box_gpu_tip"))
+        self.gpu.setVisible(bool(gpu.get("has")))
+        self.gpu.setEnabled(bool(gpu.get("ready")))
+        lay.addWidget(self.gpu)
+        rt = os.path.basename(gpu.get("runtime") or "")
+        self.gpu_need = QLabel(t("child.box_gpu_need_podman") if rt == "podman"
+                               else t("child.box_gpu_need_docker") if rt == "docker"
+                               else t("child.box_gpu_need_runtime"))
+        self.gpu_need.setWordWrap(True)
+        self.gpu_need.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.gpu_need.setStyleSheet("QLabel { color:#94a3b8; }")
+        self.gpu_need.setVisible(bool(gpu.get("has")) and not gpu.get("ready"))
+        lay.addWidget(self.gpu_need)
+
         bb = QDialogButtonBox()
         self.btn_launch = bb.addButton(t("child.box_launch"),
                                        QDialogButtonBox.ButtonRole.AcceptRole)
@@ -636,7 +656,8 @@ class _BoxChildDialog(QDialog):
 
     def values(self):
         v = {"label": self.name.text().strip(), "search": self.search.isChecked(),
-             "launch": self.launch}
+             "launch": self.launch,
+             "gpu": self.gpu.isEnabled() and self.gpu.isChecked()}
         if self.model.currentData() == "__own__":
             v.update(base_url=self.url.text().strip(),
                      model_id=self.model_id.text().strip(),
@@ -1401,7 +1422,15 @@ class FederationWidget(QWidget):
         self.edit_local_child({"handle": data["child"]["name"], "local": True})
 
     def _on_add_box_child(self):
-        dlg = _BoxChildDialog(self, self._pool_models())
+        w = _PostWorker(f"{self._mcp_url}/child/gpu", None, 30)
+        w.done.connect(self._open_box_child)
+        w.done.connect(lambda *_: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _open_box_child(self, gpu):
+        gpu = gpu if isinstance(gpu, dict) and not gpu.get("error") else {}
+        dlg = _BoxChildDialog(self, self._pool_models(), gpu)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         v = dlg.values()

@@ -148,21 +148,103 @@ def build(rt=None, code=None, timeout=1800):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def run_args(rt, handle, server_url, token, network=None):
+CDI_DIRS = ("/etc/cdi", "/var/run/cdi")
+
+
+def _nvidia_gpu():
+    if not shutil.which("nvidia-smi"):
+        return []
+    try:
+        r = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True,
+                           timeout=15, **__import__("hoplita_paths").no_console())
+    except Exception:
+        return []
+    if r.returncode != 0:
+        return []
+    return [ln.split(" (UUID")[0].strip() for ln in (r.stdout or "").splitlines()
+            if ln.startswith("GPU ")]
+
+
+def _cdi_has_nvidia(dirs=None):
+    for d in dirs or CDI_DIRS:
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            if not n.endswith((".yaml", ".yml", ".json")):
+                continue
+            try:
+                with open(os.path.join(d, n), encoding="utf-8", errors="replace") as fh:
+                    if "nvidia.com/gpu" in fh.read():
+                        return True
+            except OSError:
+                continue
+    return False
+
+
+def _docker_has_nvidia(rt):
+    try:
+        r = subprocess.run([rt, "info", "--format", "{{json .Runtimes}}"],
+                           capture_output=True, text=True, timeout=30,
+                           **__import__("hoplita_paths").no_console())
+    except Exception:
+        return False
+    return r.returncode == 0 and "nvidia" in (r.stdout or "")
+
+
+def gpu_state(rt=None):
+    rt = rt or runtime()
+    gpus = _nvidia_gpu()
+    out = {"has": bool(gpus), "ready": False, "gpus": gpus, "runtime": rt, "why": ""}
+    if not gpus:
+        out["why"] = "This machine has no NVIDIA GPU that nvidia-smi can see."
+    elif not rt:
+        out["why"] = "Neither docker nor podman is installed on this machine."
+    elif os.path.basename(rt) == "podman":
+        out["ready"] = _cdi_has_nvidia()
+        if not out["ready"]:
+            out["why"] = ("podman passes an NVIDIA GPU in through a CDI spec, and this "
+                          "machine has none. As root: dnf install nvidia-container-"
+                          "toolkit-base (or the package of your system), then "
+                          "nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml")
+    else:
+        out["ready"] = _docker_has_nvidia(rt)
+        if not out["ready"]:
+            out["why"] = ("docker passes an NVIDIA GPU in through the NVIDIA Container "
+                          "Toolkit, which it does not have. As root: install "
+                          "nvidia-container-toolkit, run nvidia-ctk runtime configure "
+                          "--runtime=docker and restart docker")
+    return out
+
+
+def gpu_args(rt):
+    if os.path.basename(rt) == "docker":
+        return ["--gpus", "all"]
+    return ["--device", "nvidia.com/gpu=all", "--security-opt", "label=disable"]
+
+
+def run_args(rt, handle, server_url, token, network=None, gpu=False):
     net = network if network is not None else os.environ.get("HOPLITA_CHILD_NETWORK", "")
     args = [rt, "run", "-d", "--name", handle, "--restart", "unless-stopped",
             "-v", f"{handle}:/data"]
     if net:
         args += ["--network", net]
+    if gpu:
+        args += gpu_args(rt)
     return args + ["-e", f"HOPLITA_SPAWN_SERVER={server_url}",
                    "-e", f"HOPLITA_SPAWN_HANDLE={handle}",
                    "-e", f"HOPLITA_SPAWN_TOKEN={token}", IMAGE]
 
 
-def launch(handle, server_url, token, rt=None):
+def launch(handle, server_url, token, rt=None, gpu=False):
     rt = rt or runtime()
     if not rt:
         return {"error": "Neither docker nor podman is installed on this machine."}
+    if gpu:
+        st = gpu_state(rt)
+        if not st["ready"]:
+            return {"error": "The child cannot be given this machine's GPU: " + st["why"]}
     built = False
     if not image_exists(rt):
         ok, tail = build(rt)
@@ -170,14 +252,14 @@ def launch(handle, server_url, token, rt=None):
             return {"error": f"Building the {IMAGE} image failed:\n{tail}"}
         built = True
     try:
-        r = subprocess.run(run_args(rt, handle, server_url, token),
+        r = subprocess.run(run_args(rt, handle, server_url, token, gpu=gpu),
                            capture_output=True, text=True, timeout=120,
                            **__import__("hoplita_paths").no_console())
     except subprocess.TimeoutExpired:
         return {"error": f"{rt} run did not answer in 120 s."}
     if r.returncode != 0:
         return {"error": f"{rt} run failed: {(r.stderr or r.stdout).strip()[-600:]}"}
-    return {"ok": True, "container": handle, "built": built, "runtime": rt}
+    return {"ok": True, "container": handle, "built": built, "runtime": rt, "gpu": bool(gpu)}
 
 
 if __name__ == "__main__":

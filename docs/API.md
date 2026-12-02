@@ -516,6 +516,13 @@ of the mapping.
 description: the model writes its pack (name, role, capabilities, folders and
 projects, chosen from what exists) and it is created.
 
+## `GET /child/gpu`
+→ `{has, ready, gpus, runtime, why}`. Whether a child's container started on
+this machine can be given its NVIDIA GPUs: `has` when nvidia-smi sees one,
+`ready` when the container runtime can pass it in (podman: a CDI spec for
+NVIDIA; docker: NVIDIA's runtime), `why` what is missing. The screen that
+creates an emancipated child offers the GPU from this answer.
+
 ## Federated sessions
 `/agent/session-send`, `/agent/session-inject`, `/agent/session-stop`,
 `/agent/session-close-inbound`, `/agent/session-events`,
@@ -670,7 +677,7 @@ above lists the calls of this machine's own lent models in flight
 | `POST /reload-config` | `{}` → `{reloaded, api_model, api_url, warnings[]}`. Re-reads `config.ini` (see CONFIG.md); `warnings` says when a change needs a restart (`[MCP_SERVERS]`). |
 | `POST /shutdown` | Closes the vault and exits cleanly. From localhost only (403 otherwise). |
 | `POST /vault/password` | `{current, new}` → `{ok, backup, notes, unreadable}`. Changes this machine's vault password with the server running, all or nothing: a copy of the database and of the identity file goes to `backups/` first (it opens with the old password); the identity file sealed under the new password is written beside the old one and read back; the database is re-keyed in one transaction with its note bodies; the identity file takes its new seal in one rename. A step that fails leaves everything under the old password (500 with the reason). Another machine carrying the same identity keeps its own password. Refused with 400 and a code (`wrong_current`, `same`, `empty`, `open_vault`, `busy`, `no_store`); from localhost only (403 otherwise), never across machines, never a tool. The window (Configuration → App) and `python/hoplita_passwd.py` call it. |
-| `POST /child/tools_for` · `POST /child/design` | See above. |
+| `POST /child/tools_for` · `POST /child/design` · `GET /child/gpu` | See above. |
 | `POST /spawn/enroll` | `{server_url, token, handle}`: enrolls THIS instance as a child (a headless agent of its owner) with a spawn token generated in the owner's GUI. The CLI calls it at start with `--spawn`. |
 
 **Memory: facts**

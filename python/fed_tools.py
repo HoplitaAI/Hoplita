@@ -1895,7 +1895,7 @@ def host_command_windows(handle, server_url, token):
 
 def tool_fed_spawn_child(label="", handle="", model="", base_url="",
                          model_id="", api_key="", search=False,
-                         launch=False):
+                         launch=False, gpu=False):
     try:
         store, server_url, token = _require_session()
     except Exception as e:
@@ -1908,6 +1908,11 @@ def tool_fed_spawn_child(label="", handle="", model="", base_url="",
         return {"error": "This federation server is too old to hand a child its "
                          "starter kit (no spawn_kit): it must be updated before "
                          "a container child can boot by itself."}
+    if gpu and launch:
+        import hoplita_child_image as _img
+        st = _img.gpu_state()
+        if not st["ready"]:
+            return {"error": "The child cannot be given this machine's GPU: " + st["why"]}
     handle = (handle or "").strip().lower() or _child_handle(label)
     try:
         resp = fed.server_create_spawn_token(server_url, token, label=label)
@@ -1935,7 +1940,7 @@ def tool_fed_spawn_child(label="", handle="", model="", base_url="",
                          f"be attached: {e}"}
     import hoplita_child_image as img
     rt = img.runtime() or "docker"
-    cmd = " ".join(img.run_args(rt, handle, server_url, raw))
+    cmd = " ".join(img.run_args(rt, handle, server_url, raw, gpu=gpu))
     host = host_command(handle, server_url, raw)
     host_win = host_command_windows(handle, server_url, raw)
     out.update({
@@ -1959,7 +1964,7 @@ def tool_fed_spawn_child(label="", handle="", model="", base_url="",
                     + "\n\nOn Windows, in PowerShell:\n  " + host_win),
     })
     if launch:
-        r = img.launch(handle, server_url, raw)
+        r = img.launch(handle, server_url, raw, gpu=gpu)
         if r.get("error"):
             out["launch_error"] = r["error"]
             out["message"] += "\n\nLaunching it here failed: " + r["error"]
@@ -1969,6 +1974,7 @@ def tool_fed_spawn_child(label="", handle="", model="", base_url="",
                               f"container"
                               + (f" (the {img.IMAGE} image was built first)"
                                  if r.get("built") else "")
+                              + (" with this machine's GPU" if r.get("gpu") else "")
                               + f". It thinks with {kit['api']['model']}"
                               + (f" and searches with {kit['search']['provider']}"
                                  if kit.get("search") else "")
@@ -5555,7 +5561,7 @@ FED_TOOLS = {
         "fn": lambda a: tool_fed_spawn_child(
             a.get("label", ""), a.get("handle", ""), a.get("model", ""),
             a.get("base_url", ""), a.get("model_id", ""), a.get("api_key", ""),
-            bool(a.get("search")), bool(a.get("launch")))},
+            bool(a.get("search")), bool(a.get("launch")), bool(a.get("gpu")))},
     "fed_list_children": {
         "desc": "List your FEDERATED children (headless agents you have "
                 "enrolled on other machines) with their online/offline presence. "
@@ -6077,6 +6083,9 @@ FED_TOOL_PARAMS = {
             "launch": {"type": "boolean", "description": "Build the image if "
                        "missing and start the child in a container on this "
                        "machine. Default false."},
+            "gpu": {"type": "boolean", "description": "Give the child's "
+                    "container this machine's NVIDIA GPUs (docker's toolkit or "
+                    "podman's CDI must be set up). Default false."},
         },
         "required": []},
     "fed_list_children": {"properties": {}, "required": []},

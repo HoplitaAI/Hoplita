@@ -890,6 +890,14 @@ except what you send it.
    - **A model of its own…**: URL, model id and key.
 3. **Hand over my web search too**: optional. It needs a `[SEARCH]` provider
    with an `api_key` on this machine.
+   **Give it this machine's GPU**: shown when this machine has an NVIDIA GPU.
+   The container gets every one of them, for work that needs one (research on
+   a GPU, see [RESEARCH.md](RESEARCH.md)), and the command of **Token and
+   commands** carries it too. podman passes it in through NVIDIA's CDI spec
+   (as root: install `nvidia-container-toolkit-base`, then
+   `nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`), docker through the
+   NVIDIA Container Toolkit; until then the box cannot be ticked and the screen
+   says what is missing.
 4. Pick one:
    - **Start here, in a container** builds the `hoplita-child`
      image if this machine lacks it, then starts the container. The first
