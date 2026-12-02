@@ -3553,6 +3553,27 @@ class ChatAssistantWindow(QMainWindow):
                   file=sys.stderr)
 
 
+    def _fit_brand_to_tabs(self):
+        steps = getattr(self, "_brand_steps", None)
+        if not steps:
+            return
+        bar = self.tabs.tabBar()
+        room = self.tabs.width() - 8
+        for group in steps:
+            for w in group:
+                w.setVisible(True)
+        self._brand.setVisible(True)
+        lay = self._brand.layout()
+        for group in steps:
+            lay.invalidate()
+            if bar.sizeHint().width() + self._brand.sizeHint().width() <= room:
+                return
+            for w in group:
+                w.setVisible(False)
+        lay.invalidate()
+        if bar.sizeHint().width() + self._brand.sizeHint().width() > room:
+            self._brand.setVisible(False)
+
     def _fit_tabs_width(self):
         try:
             bar = self.tabs.tabBar()
@@ -4964,6 +4985,9 @@ enabled = true
             _lb.setToolTip("HOPLITA")
             _bl.addWidget(_lb)
         self.tabs.setCornerWidget(_brand, Qt.Corner.TopRightCorner)
+        self._brand = _brand
+        self._brand_steps = [[_sep, _gen], [_wm]] + ([[_lb]] if _logo is not None else [])
+        self.tabs.installEventFilter(self)
         main_layout.addWidget(self.tabs)
 
         chat_widget = QWidget()
@@ -14604,6 +14628,9 @@ enabled = true
         if obj is getattr(self, "_chat_views", None):
             if event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
                 self._curtains_place()
+            return False
+        if obj is getattr(self, "tabs", None) and event.type() == QEvent.Type.Resize:
+            self._fit_brand_to_tabs()
             return False
         if (event.type() == QEvent.Type.Wheel
                 and event.modifiers() & _Qt.KeyboardModifier.ControlModifier):
