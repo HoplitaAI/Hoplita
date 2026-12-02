@@ -497,7 +497,7 @@ and its session never rides the federation.
 
 ### 5.9 Research cards
 
-A research card is a project that many nodes improve together, each one measuring changes on its own machine and reproducing the others' before they count. Cards are published, explored and joined in the **Research** tab; the owner of a card lets nodes in and finishes it there. A card's visibility is `public` (everyone on the server), `contacts` (your contacts) or a list of handles. A card published as yours alone (`solo`) never reaches the server. A federated child of yours (7b) can run research for you: **Runs on**, at the top of the tab, switches it to the child, and its challenges, models, evaluator and hardware are the child's; the child serves its owner's `/ar/` requests and nothing else. The README's section *Distributed autoresearch* tells how it works and what leaves your machine.
+A research card is a project that many nodes improve together, each one measuring changes on its own machine and reproducing the others' before they count. Cards are published, explored and joined in the **Research** tab; the owner of a card lets nodes in and finishes it there. A card's visibility is `public` (everyone on the server), `contacts` (your contacts) or a list of handles. A card published as yours alone (`solo`) never reaches the server. A federated child of yours (7b) can run research for you: **Runs on**, at the top of the tab, switches it to the child, and its challenges, models, evaluator and hardware are the child's; the child serves its owner's `/ar/` requests and nothing else. [Distributed Research](RESEARCH.md) tells how it works and what leaves your machine.
 
 ## 6. Ask a contact's agent, and tie a tab to one of your machines
 

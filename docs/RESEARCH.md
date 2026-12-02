@@ -56,6 +56,12 @@ checks that signature on its own machine before joining.
 Tested end to end with three real nodes against a real federation server,
 a patch tampered with on the server among them: it was refused.
 
+**First, an identity on a federation server.** Challenges, proposals and votes
+travel through a federation server, so to publish, explore or join one your
+HOPLITA needs a federated identity: on `hoplita.net` or on a server of your
+own, created from the chat. [Federation, step by step →](FEDERATION.md#1-choose-a-federation-server)
+A challenge of your own, on this machine alone, needs none.
+
 ## The loop, on every machine
 
 <p align="center">
@@ -79,7 +85,8 @@ once as a **child** of yours, a HOPLITA of yours with no window, and pick it in
 its GPU (NVIDIA's in a container, or Apple silicon's run directly) do the work,
 and you start, watch and stop it from your own window. Each request travels
 sealed through the federation, and a child answers its owner's research and
-nothing else.
+nothing else. A child hangs from your federated identity: set that up first,
+then the child ([how](FEDERATION.md#7b-a-federated-child-a-headless-node-on-another-machine)).
 
 ## Three runs on one machine, real numbers
 
@@ -174,6 +181,7 @@ measured again turn and turn about. Builds stay between runs.</p>
 own hardware; a win travels as a signed proposal, other machines reproduce it
 and vote, and with enough votes it becomes everyone's next best version. Only
 ever up. Find challenges to join in <b>Explore the network</b>.</p>
+<p>Needs a federated identity first: <a href="FEDERATION.md#1-choose-a-federation-server">Federation, step by step</a>.</p>
 </td>
 <td width="50%" valign="top">
 <h3>🏠 Something of mine</h3>
@@ -208,7 +216,7 @@ container.</p>
    cannot tell better from noise.
 4. **Start**, and come back later. **Bring to my repo** when you like what you see.
 
-To join someone else's: **Explore the network**, read the challenge (its owner's
+To join someone else's, with your federated identity set up: **Explore the network**, read the challenge (its owner's
 signature checked here, what runs on your machine in the owner's words), and
 **Join**.
 

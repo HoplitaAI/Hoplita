@@ -109,6 +109,8 @@ from a clone, every flag and what each system needs:
 
 No judge machine and no trust in the server: it relays and counts, and a win
 counts only when other machines have reproduced it on their own hardware.
+Joining the network takes a federated identity first, on `hoplita.net` or a
+server of your own: [Federation, step by step](docs/FEDERATION.md#1-choose-a-federation-server).
 
 **What one machine does alone**, before any network joins in:
 
