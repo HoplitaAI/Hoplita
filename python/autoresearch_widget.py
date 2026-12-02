@@ -825,6 +825,9 @@ class AutoresearchWidget(QWidget):
         self._door = "mine"
         self._tried_ok = False
         self._asked = {}
+        self._where = ""
+        self._where_models = []
+        self._gen = 0
         self.setStyleSheet(_FIELD)
         self._build()
         self._auto = QTimer(self)
@@ -838,9 +841,16 @@ class AutoresearchWidget(QWidget):
         QTimer.singleShot(0, self.refresh)
 
 
-    def _req(self, method, path, data, cb, timeout=60):
-        w = _Http(method, f"{self._url_fn().rstrip('/')}/ar/{path}", data, timeout)
-        w.done.connect(cb)
+    def _base(self):
+        base = self._url_fn().rstrip('/')
+        return f"{base}/child/{self._where}" if self._where else base
+
+    def _req(self, method, path, data, cb, timeout=60, here=False):
+        base = self._url_fn().rstrip('/') if here else self._base()
+        gen = self._gen
+        w = _Http(method, f"{base}/ar/{path}", data,
+                  timeout if here or not self._where else max(timeout, 120))
+        w.done.connect(lambda d, cb=cb: cb(d) if gen == self._gen or here else None)
         w.done.connect(lambda *_: self._workers.remove(w) if w in self._workers else None)
         self._workers.append(w)
         w.start()
@@ -859,6 +869,8 @@ class AutoresearchWidget(QWidget):
         self.refresh(members=self._ticks % MEMBERS_EVERY == 0)
 
     def refresh(self, members=True):
+        if members:
+            self._req("GET", "children", None, self._got_children, timeout=30, here=True)
         self._req("GET", "cards", None, self._got_cards, timeout=30)
         if self._key:
             self._req("GET", "card", {"key": self._key, "last": 60}, self._got_detail, timeout=30)
@@ -879,7 +891,20 @@ class AutoresearchWidget(QWidget):
         head.setWordWrap(True)
         head.setStyleSheet("QLabel { background:transparent; padding:2px 2px 4px 2px; "
                            "font-size:12.5px; }")
-        root.addWidget(head)
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
+        bar.addWidget(head, 1)
+        self.where_label = _label(t("ar.where"), 12, color=_INK_SOFT, wrap=False)
+        self.where = QComboBox()
+        self.where.setMinimumWidth(200)
+        self.where.setToolTip(t("ar.where_tip"))
+        self.where.addItem(t("ar.where_here"), "")
+        self.where.currentIndexChanged.connect(self._on_where)
+        bar.addWidget(self.where_label)
+        bar.addWidget(self.where)
+        self.where_label.hide()
+        self.where.hide()
+        root.addLayout(bar)
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet(_TABS)
         root.addWidget(self.tabs, 1)
@@ -1659,6 +1684,8 @@ class AutoresearchWidget(QWidget):
         lst.setFixedHeight(h + 6)
 
     def _pool(self):
+        if self._where:
+            return self._where_models or [("base", "")]
         got = self._models_fn() or []
         items = list(got.items()) if isinstance(got, dict) else [(n, "") for n in got]
         served = dict(items)
@@ -1999,7 +2026,8 @@ class AutoresearchWidget(QWidget):
         self.n_repo = QLineEdit()
         self.n_repo.setPlaceholderText(t("ar.ask_folder_ph"))
         top.addWidget(self.n_repo, 1)
-        top.addWidget(_button(t("ar.ask_pick"), self._pick_folder))
+        self.b_pick = _button(t("ar.ask_pick"), self._pick_folder)
+        top.addWidget(self.b_pick)
         top.addSpacing(14)
         top.addWidget(_label(t("ar.ask_model"), 12, color=_INK_SOFT, wrap=False))
         self.n_model = QComboBox()
@@ -2331,6 +2359,54 @@ class AutoresearchWidget(QWidget):
         on = not self.try_log.isVisible()
         self.try_log.setVisible(on)
         self.b_try_log.setText(("▾  " if on else "▸  ") + t("ar.try_log"))
+
+
+    def _got_children(self, data):
+        kids = [k for k in (data or {}).get("children") or [] if k.get("handle")]
+        want = [("", t("ar.where_here"))] + [
+            (k["handle"], t("ar.where_child", h=k["handle"]) if k.get("online")
+             else t("ar.where_child_off", h=k["handle"])) for k in kids]
+        if self._where and self._where not in [h for h, _ in want]:
+            want.append((self._where, t("ar.where_child_off", h=self._where)))
+        have = [(self.where.itemData(i), self.where.itemText(i))
+                for i in range(self.where.count())]
+        if have != want:
+            self.where.blockSignals(True)
+            self.where.clear()
+            for h, label in want:
+                self.where.addItem(label, h)
+            self.where.setCurrentIndex(max(0, [h for h, _ in want].index(self._where)))
+            self.where.blockSignals(False)
+        shown = len(want) > 1
+        self.where.setVisible(shown)
+        self.where_label.setVisible(shown)
+
+    def _on_where(self, _i):
+        h = self.where.currentData() or ""
+        if h == self._where:
+            return
+        self._where = h
+        self._gen += 1
+        self._where_models = []
+        self._key = None
+        self._detail = None
+        self._att_id = None
+        self._cards = []
+        self.cards_list.clear()
+        self.n_repo.setPlaceholderText(t("ar.ask_folder_child_ph", h=h) if h
+                                       else t("ar.ask_folder_ph"))
+        self.b_pick.setEnabled(not h)
+        self.b_pick.setToolTip(t("ar.ask_pick_child", h=h) if h else "")
+        if h:
+            self._req("GET", "models", None, self._got_where_models, timeout=60)
+        self.refresh(members=False)
+
+    def _got_where_models(self, data):
+        rows = (data or {}).get("models") or []
+        self._where_models = [(r.get("alias") or "", r.get("model") or "")
+                              for r in rows if r.get("alias")] or [("base", "")]
+        self._fill_models(self.d_model.currentData())
+        self._fill_form_models()
 
     def _pick_folder(self):
         d = QFileDialog.getExistingDirectory(self, t("ar.ask_pick"), self.n_repo.text().strip())

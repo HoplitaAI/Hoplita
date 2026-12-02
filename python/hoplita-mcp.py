@@ -16886,6 +16886,31 @@ def ar_cards_list():
     return _ar_call(lambda j: {"cards": j.cards(), "me": j._me()})
 
 
+@app.get("/ar/models")
+def ar_models():
+    out = []
+    try:
+        b, _k, m = _orch_base_endpoint(OrchestrationCtx(endpoint={}))
+        out.append({"alias": "base", "model": m or ""})
+    except Exception:
+        out.append({"alias": "base", "model": ""})
+    for a, m in _model_pool().items():
+        if a and a.lower() != "base":
+            out.append({"alias": a, "model": m.get("model") or ""})
+    return {"models": out}
+
+
+@app.get("/ar/children")
+def ar_children():
+    got = fed_tools.tool_fed_list_children()
+    kids = [{"handle": c.get("handle") or "", "online": bool(c.get("online"))}
+            for c in (got.get("children") or []) if c.get("handle")]
+    if got.get("ok"):
+        _MY_CHILDREN["handles"] = {k["handle"].lower() for k in kids}
+        _MY_CHILDREN["at"] = time.time()
+    return {"children": kids}
+
+
 @app.get("/ar/card")
 def ar_card_get(key: str, last: int = 20):
     return _ar_call(lambda j: j.show(key, last))
@@ -18203,6 +18228,49 @@ except Exception as _e:
 @app.api_route("/tied/{device}/{path:path}",
                methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def tied_proxy(device: str, path: str, request: Request):
+    from fastapi.responses import Response
+    try:
+        me = fed_tools._store().data.get("handle", "")
+    except Exception:
+        me = ""
+    if not me:
+        return Response(json.dumps({"error": "no federated identity here: a tab can only be "
+                                             "tied between machines of one identity"}),
+                        status_code=409, media_type="application/json")
+    return await _proxy_over_federation(me, device, path, request)
+
+
+_MY_CHILDREN = {"at": 0.0, "handles": set()}
+
+
+def _is_my_child(handle):
+    now = time.time()
+    if now - _MY_CHILDREN["at"] > 60 or handle.lower() not in _MY_CHILDREN["handles"]:
+        got = fed_tools.tool_fed_list_children()
+        if got.get("ok"):
+            _MY_CHILDREN["handles"] = {str(c.get("handle") or "").lower()
+                                       for c in got.get("children") or []}
+            _MY_CHILDREN["at"] = now
+    return handle.lower() in _MY_CHILDREN["handles"]
+
+
+@app.api_route("/child/{handle}/{path:path}", methods=["GET", "POST"])
+async def child_proxy(handle: str, path: str, request: Request):
+    import fed_session
+    from starlette.concurrency import run_in_threadpool
+    from fastapi.responses import Response
+
+    def _json(status, msg):
+        return Response(json.dumps({"error": msg}, ensure_ascii=False), status_code=status,
+                        media_type="application/json")
+    if not fed_session._child_may_serve(path):
+        return _json(403, f"/{path.lstrip('/')} is not asked of a child: only its research is")
+    if not await run_in_threadpool(_is_my_child, handle):
+        return _json(404, f"'{handle}' is not a child of mine")
+    return await _proxy_over_federation(handle, "", path, request, answer_only=True)
+
+
+async def _proxy_over_federation(target, device, path, request, answer_only=False):
     import base64 as _b64
     import fed_session
     from starlette.concurrency import run_in_threadpool
@@ -18222,13 +18290,6 @@ async def tied_proxy(device: str, path: str, request: Request):
     def _json(status, msg):
         return Response(json.dumps({"error": msg}, ensure_ascii=False), status_code=status,
                         media_type="application/json")
-    try:
-        me = fed_tools._store().data.get("handle", "")
-    except Exception:
-        me = ""
-    if not me:
-        return _json(409, "no federated identity here: a tab can only be tied "
-                          "between machines of one identity")
     if len(body) > _TIED_MAX_BYTES:
         return _json(413, f"this request is {len(body) // 1_000_000} MB, more than one "
                           f"envelope carries to the tied machine")
@@ -18238,7 +18299,7 @@ async def tied_proxy(device: str, path: str, request: Request):
     def _run():
         try:
             orig = fed_session.SessionOriginator(
-                me, q.put, device=device, tab=tab, extra={"tied_request": r})
+                target, q.put, device=device, tab=tab, extra={"tied_request": r})
             term = orig.start(str(said)[:4000], None, should_stop=cancel_ev.is_set)
         except Exception as e:
             term = {"event": "error", "error": f"the tied machine could not be reached: {e}"}
@@ -18268,6 +18329,10 @@ async def tied_proxy(device: str, path: str, request: Request):
         return Response(_b64.b64decode(first.get("body_b64") or ""),
                         status_code=int(first.get("status") or 200),
                         media_type=first.get("ctype") or None)
+    if answer_only:
+        cancel_ev.set()
+        return _json(502, f"'{target}' answered with a turn of its agent, not its research: "
+                          f"it runs a HOPLITA that does not serve it; update it")
 
     def _stream():
         ev = first

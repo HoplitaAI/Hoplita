@@ -283,14 +283,31 @@ def fingerprint():
         cpu = platform.processor() or ""
     return {"cpu": cpu, "arch": platform.machine().lower(), "os": sysname,
             "kernel": platform.release(), "cores": os.cpu_count() or 0,
-            "ram_gb": round(ram_gb, 1), "gpu": bool(shutil.which("nvidia-smi"))}
+            "ram_gb": round(ram_gb, 1), "gpu": _gpu_kind(sysname)}
+
+
+def _gpu_kind(sysname):
+    if shutil.which("nvidia-smi"):
+        return "cuda"
+    if sysname == "darwin" and platform.machine().lower() in ("arm64", "aarch64"):
+        return "metal"
+    return ""
 
 
 def platform_misses(card, fp=None):
     fp = fp or fingerprint()
     out = []
-    if (card.get("evaluator") or {}).get("gpu") and not fp.get("gpu"):
-        out.append("needs a GPU (nvidia-smi), this machine has none")
+    ev = card.get("evaluator") or {}
+    if ev.get("gpu"):
+        have = fp.get("gpu") or ""
+        if have is True:
+            have = "cuda"
+        if ev.get("runner", "container") == "container" and have != "cuda":
+            out.append("needs an NVIDIA GPU for its container (nvidia-smi), this machine "
+                       + ("has Apple's, which only the 'host' runner reaches" if have == "metal"
+                          else "has none"))
+        elif not have:
+            out.append("needs a GPU (NVIDIA, or Apple silicon), this machine has none")
     for k, want in (card.get("platform") or {}).items():
         if k == "min_ram_gb":
             if (fp.get("ram_gb") or 0) < want:

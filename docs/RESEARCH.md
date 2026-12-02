@@ -71,6 +71,16 @@ for as long as you let it: minutes, a night, a weekend. Your repository is never
 touched while it works; **Bring to my repo** gives you the best version as a
 branch, `ar/<challenge>-v<version>`, to merge or not.
 
+## Your GPU, wherever it is
+
+The machine with the hardware does not have to be the one you sit at. Set it up
+once as a **child** of yours, a HOPLITA of yours with no window, and pick it in
+**Runs on** at the top of the tab: its challenges, its models, its evaluator and
+its GPU (NVIDIA's in a container, or Apple silicon's run directly) do the work,
+and you start, watch and stop it from your own window. Each request travels
+sealed through the federation, and a child answers its owner's research and
+nothing else.
+
 ## Three runs on one machine, real numbers
 
 What a single machine does alone, before any network joins in. Each of these is

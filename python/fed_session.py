@@ -23,6 +23,20 @@ TERMINAL_EVENTS = ("reply", "cancelled", "iteration_limit", "error",
 _store_getter = None
 _run_turn = None
 TIED_REQUEST = None
+CHILD_PATHS = ("/ar/",)
+
+
+def _from_my_owner(store, sender):
+    owner = (store.data.get("owner") or "").strip().lower()
+    return bool(owner and sender and sender.strip().lower() == owner)
+
+
+def _child_may_serve(path):
+    path = "/" + str(path or "").lstrip("/")
+    return ("%" not in path and ".." not in path.split("/")
+            and any(path.startswith(p) for p in CHILD_PATHS))
+
+
 LEND_REQUEST = None
 def _incoming_qa_mode():
     import os
@@ -835,8 +849,14 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
 
     _tab = str((payload or {}).get("tab") or "").strip()
     _own = bool(sender and sender == store.data.get("handle"))
-    _treq = (payload or {}).get("tied_request") if _own else None
+    _treq = (payload or {}).get("tied_request")
+    _refused = None
     if not isinstance(_treq, dict):
+        _treq = None
+    elif not _own and not (_from_my_owner(store, sender)
+                           and _child_may_serve(_treq.get("path"))):
+        if _from_my_owner(store, sender):
+            _refused = _treq.get("path")
         _treq = None
     _paint = _treq is None or _treq.get("path") == "/agent/turn"
 
@@ -911,6 +931,15 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
         _unregister_cancel(session_id)
         outbox.close(timeout=30)
         return {"ok": False, "reason": "tied turn from an older version"}
+    if _refused is not None:
+        import base64 as _b64
+        on_event({"event": "proxy_response", "status": 403, "ctype": "application/json",
+                  "body_b64": _b64.b64encode(json.dumps(
+                      {"error": f"{_refused} is not asked of a child: only its research "
+                                f"is"}).encode()).decode()})
+        _unregister_cancel(session_id)
+        outbox.close(timeout=60)
+        return {"ok": False, "reason": "not a research request"}
     if _treq is not None and TIED_REQUEST is not None:
         print(f"[SESSION-IN] tied {_treq.get('method', '?')} {_treq.get('path', '?')} "
               f"· session={session_id}", file=sys.stderr)
