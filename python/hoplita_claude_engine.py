@@ -52,13 +52,67 @@ def cli_path():
     return p
 
 
-def status():
+def _no_console():
+    try:
+        import hoplita_paths
+        return hoplita_paths.no_console()
+    except Exception:
+        return {}
+
+
+def runnable_cli():
+    p = cli_path()
+    if p:
+        return p
+    spec = importlib.util.find_spec("claude_agent_sdk")
+    if spec is None or not spec.origin:
+        return ""
+    b = os.path.join(os.path.dirname(spec.origin), "_bundled",
+                     "claude.exe" if sys.platform == "win32" else "claude")
+    return b if os.path.isfile(b) else ""
+
+
+_AUTH_CACHE = {"t": 0.0, "v": None}
+AUTH_CACHE_S = 30
+
+
+def auth_status(timeout=20, fresh=False):
+    if not fresh and time.time() - _AUTH_CACHE["t"] < AUTH_CACHE_S:
+        return _AUTH_CACHE["v"]
+    v = _auth_status_now(timeout)
+    _AUTH_CACHE.update(t=time.time(), v=v)
+    return v
+
+
+def _auth_status_now(timeout):
+    cli = runnable_cli()
+    if not cli:
+        return None
+    try:
+        r = subprocess.run([cli, "auth", "status", "--json"], capture_output=True,
+                           text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                           **_no_console())
+        d = json.loads(r.stdout or "{}")
+    except Exception:
+        return None
+    if not isinstance(d, dict) or "loggedIn" not in d:
+        return None
+    return {"logged_in": bool(d.get("loggedIn")), "method": str(d.get("authMethod") or ""),
+            "email": str(d.get("email") or "")}
+
+
+def status(fresh=False):
     out = {"sdk": sdk_available(), "cli": cli_path() or "",
            "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
-           "signed_in": False, "sdk_version": ""}
-    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    out["signed_in"] = (None if sys.platform == "darwin"
-                        else os.path.isfile(os.path.join(home, ".credentials.json")))
+           "signed_in": False, "sdk_version": "", "account": ""}
+    a = auth_status(fresh=fresh) if out["sdk"] or out["cli"] else None
+    if a is not None:
+        out["signed_in"] = a["logged_in"]
+        out["account"] = a["email"]
+    else:
+        home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+        out["signed_in"] = (None if sys.platform == "darwin"
+                            else os.path.isfile(os.path.join(home, ".credentials.json")))
     if out["sdk"]:
         try:
             import claude_agent_sdk as _s
@@ -71,13 +125,116 @@ def status():
 def install(timeout=900):
     try:
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", SDK_PACKAGE],
-                           capture_output=True, text=True, timeout=timeout)
+                           capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL, **_no_console())
     except Exception as e:
         return {"ok": False, "output": str(e)}
     importlib.invalidate_caches()
     return {"ok": r.returncode == 0 and sdk_available(),
             "output": ((r.stdout or "") + (r.stderr or ""))[-1500:]}
 
+
+
+_LOGIN = {"proc": None, "out": "", "url": ""}
+
+
+def _login_reader(proc):
+    import re
+    url_re = re.compile(r"https://\S+")
+    for line in iter(proc.stdout.readline, ""):
+        _LOGIN["out"] = (_LOGIN["out"] + line)[-4000:]
+        m = url_re.search(line)
+        if m and not _LOGIN["url"]:
+            _LOGIN["url"] = m.group(0)
+
+
+def login_start(console=False, wait=20):
+    import threading
+    cli = runnable_cli()
+    if not cli:
+        return {"ok": False, "error": "no Claude Code to sign in: the SDK is not installed"}
+    login_cancel()
+    try:
+        proc = subprocess.Popen([cli, "auth", "login", "--console" if console else "--claudeai"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                **_no_console())
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    _LOGIN.update(proc=proc, out="", url="")
+    threading.Thread(target=_login_reader, args=(proc,), daemon=True).start()
+    t0 = time.time()
+    while time.time() - t0 < wait and not _LOGIN["url"] and proc.poll() is None:
+        time.sleep(0.1)
+    if not _LOGIN["url"]:
+        out = _LOGIN["out"].strip()
+        login_cancel()
+        return {"ok": False, "error": out[-600:] or "claude auth login printed no address"}
+    return {"ok": True, "url": _LOGIN["url"]}
+
+
+def login_code(code):
+    proc = _LOGIN["proc"]
+    code = str(code or "").strip()
+    if proc is None or proc.poll() is not None:
+        return {"ok": False, "error": "no sign-in is waiting for a code"}
+    if not code or any(c.isspace() for c in code):
+        return {"ok": False, "error": "that is not a sign-in code"}
+    try:
+        proc.stdin.write(code + "\n")
+        proc.stdin.flush()
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True}
+
+
+def login_state():
+    proc = _LOGIN["proc"]
+    waiting = proc is not None and proc.poll() is None
+    out = {"waiting": waiting, "done": proc is not None and not waiting,
+           "output": _LOGIN["out"][-600:], "signed_in": False, "account": ""}
+    if not waiting:
+        a = auth_status(fresh=True)
+        if a is not None:
+            out["signed_in"] = a["logged_in"]
+            out["account"] = a["email"]
+    return out
+
+
+def login_cancel():
+    proc = _LOGIN["proc"]
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.kill()
+            proc.wait(timeout=5)
+        except Exception:
+            pass
+    _LOGIN.update(proc=None)
+    return {"ok": True}
+
+
+def _windowless_spawn():
+    flags = _no_console().get("creationflags")
+    if not flags:
+        return
+    try:
+        from claude_agent_sdk._internal.transport import subprocess_cli as sc
+    except Exception:
+        return
+    if getattr(sc, "_hoplita_windowless", False):
+        return
+    real = sc.anyio
+
+    class _Anyio:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        async def open_process(self, *a, **k):
+            k["creationflags"] = k.get("creationflags", 0) | flags
+            return await real.open_process(*a, **k)
+
+    sc.anyio = _Anyio()
+    sc._hoplita_windowless = True
 
 def _preview(v, n=300):
     if isinstance(v, str):
@@ -118,6 +275,7 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
     if not sdk_available():
         return {"error": "the Claude Code SDK is not installed"}
     import claude_agent_sdk as S
+    _windowless_spawn()
 
     state = {"reply": "", "session_id": session_id or "", "cost": None,
              "tools": {}, "t0": {}, "n_tools": 0, "error": ""}

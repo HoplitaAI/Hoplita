@@ -9068,6 +9068,21 @@ enabled = true
                          "system")
         if not ((st or {}).get("signed_in") or (st or {}).get("api_key")):
             self.add_message(t("claude.no_sign_in"), "system")
+            self._claude_sign_in()
+
+    def _claude_sign_in(self):
+        if getattr(self, "_claude_sign_in_open", False):
+            return
+        from claude_sign_in import ClaudeSignInDialog
+        self._claude_sign_in_open = True
+        try:
+            d = ClaudeSignInDialog(self, self._mcp_url)
+            d.exec()
+        finally:
+            self._claude_sign_in_open = False
+        self._claude_ready_cache = None
+        if d.signed_in:
+            self.add_message(t("claude.signed_in", who=d.account or "Claude"), "system")
 
     def _engine_model_command(self, arg):
         import hoplita_claude_engine as _ce
@@ -19735,6 +19750,8 @@ enabled = true
                             _sc.turn_last_user = ev.get("last_user_sent")
                             _sc.turn_transcript = ev.get("transcript") or []
                         self.thread_msg(t("msg.llm_net_err", e=err), "error")
+                        if ev.get("sign_in"):
+                            self._bg_done.emit(lambda _r: self._claude_sign_in(), None)
                         raise Exception(f"MCP loop: {err}")
         except requests.exceptions.RequestException as e:
             self.thread_msg(t("msg.llm_net_err", e=e), "error")

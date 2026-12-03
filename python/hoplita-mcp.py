@@ -16786,12 +16786,12 @@ def _engine_turn_worker(req, turn_id, put, cancel_ev, said):
              "engine_session": r.get("session_id", "")})
         return
     if r.get("error") and not r.get("reply"):
-        st = _ce.status()
-        hint = ("" if (st.get("signed_in") or st.get("api_key")) else
-                " No Claude sign-in nor API key on this machine: run `claude` once "
-                "in a terminal and sign in, or set ANTHROPIC_API_KEY.")
+        st = _ce.status(fresh=True)
+        _no_sign_in = not (st.get("signed_in") or st.get("api_key"))
+        hint = (" Claude Code is not signed in on this machine (a sign-in to the "
+                "Claude desktop app is not Claude Code's)." if _no_sign_in else "")
         put({"event": "error", "iterations": r.get("tools", 0),
-             "error": f"Claude Code: {r['error']}{hint}",
+             "error": f"Claude Code: {r['error']}{hint}", "sign_in": _no_sign_in,
              "engine_session": r.get("session_id", "")})
         return
     reply = r.get("reply", "")
@@ -16805,13 +16805,45 @@ def _engine_turn_worker(req, turn_id, put, cancel_ev, said):
 @app.get("/agent/engine/claude/status")
 def engine_claude_status():
     import hoplita_claude_engine as _ce
-    return _ce.status()
+    return _ce.status(fresh=True)
 
 
 @app.post("/agent/engine/claude/install")
 def engine_claude_install():
     import hoplita_claude_engine as _ce
     return _ce.install()
+
+
+class ClaudeLoginReq(BaseModel):
+    console: bool = False
+
+
+class ClaudeLoginCodeReq(BaseModel):
+    code: str = ""
+
+
+@app.post("/agent/engine/claude/login")
+def engine_claude_login(req: ClaudeLoginReq):
+    import hoplita_claude_engine as _ce
+    return _ce.login_start(console=req.console)
+
+
+@app.get("/agent/engine/claude/login")
+def engine_claude_login_state():
+    import hoplita_claude_engine as _ce
+    return _ce.login_state()
+
+
+@app.post("/agent/engine/claude/login/code")
+def engine_claude_login_code(req: ClaudeLoginCodeReq):
+    import hoplita_claude_engine as _ce
+    return _ce.login_code(req.code)
+
+
+@app.post("/agent/engine/claude/login/cancel")
+def engine_claude_login_cancel():
+    import hoplita_claude_engine as _ce
+    return _ce.login_cancel()
 
 
 

@@ -998,11 +998,20 @@ in the sub-task's worktree like any local sub-task, its steps show on its
 card, and only the doors of the sub-task's capabilities are open to it; its
 work comes home into the folder the same way.
 
-**Your plan, your sign-in.** It uses the `claude` you installed and signed in to,
-or `ANTHROPIC_API_KEY`; HOPLITA never shows a Claude sign-in and never reads or
-stores your credentials. It needs Anthropic's Claude Code SDK, which is not part
-of HOPLITA's install (some 180 MB, as it carries a Claude Code of its own): the
-first Claude Code tab asks, and installs it.
+**Your plan, your sign-in.** It uses the `claude` you installed, or the one the
+SDK carries, signed in as Claude Code signs in, or `ANTHROPIC_API_KEY`. Claude
+Code's sign-in is its own: being signed in to the Claude desktop app is not it.
+Whether it is signed in is asked to Claude Code itself (`claude auth status`).
+When it is not, the tab opens **Sign Claude Code in**, which runs Claude Code's
+own sign-in (`claude auth login`): your browser opens on Anthropic's page, with
+a Claude subscription or an Anthropic Console account; the same address is in
+the dialog to open by hand, and a code the page gives can be pasted there. It
+closes itself once Claude Code is signed in, and a turn refused for want of a
+sign-in opens it too. HOPLITA never sees your password or token, and never
+reads or stores your credentials. It needs Anthropic's Claude Code SDK, which
+is not part of HOPLITA's install (some 180 MB, as it carries a Claude Code of
+its own): the first Claude Code tab asks, and installs it. On Windows every
+`claude` HOPLITA starts runs with no console window.
 
 **The firewall is the permission.** Every tool Claude Code would run is decided
 by the HOPLITA door it opens — Bash is `run_command`, Edit and Write the code
