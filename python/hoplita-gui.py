@@ -16892,6 +16892,8 @@ enabled = true
             if not isinstance(cache, dict):
                 cache = self._ctx_limit_cache = {}
             if key in cache:
+                if not self._ctx_cache_fresh(key):
+                    self._detect_ctx_async(key, None, None, url=self._tab_url(_tc()))
                 return cache[key]
             self._detect_ctx_async(key, None, None, url=self._tab_url(_tc()))
             return 0 if measured_only else 20000
@@ -16921,11 +16923,19 @@ enabled = true
             cache = {}
             self._ctx_limit_cache = cache
         if key in cache:
+            if not self._ctx_cache_fresh(key):
+                self._detect_ctx_async(key, base_url, api_key)
             return cache[key]
         self._detect_ctx_async(key, base_url, api_key)
         if measured_only:
             return 0
         return 20000
+
+    CTX_CACHE_TTL = 60
+
+    def _ctx_cache_fresh(self, key):
+        when = (getattr(self, "_ctx_limit_when", None) or {}).get(key, 0)
+        return time.time() - when < self.CTX_CACHE_TTL
 
     def _detect_ctx_async(self, key, base_url, api_key, url=None):
         pend = getattr(self, "_ctx_detecting", None)
@@ -16942,6 +16952,9 @@ enabled = true
                 if cache is None:
                     cache = self._ctx_limit_cache = {}
                 cache[key] = n
+                if getattr(self, "_ctx_limit_when", None) is None:
+                    self._ctx_limit_when = {}
+                self._ctx_limit_when[key] = time.time()
                 f = lambda x: f"{x/1000:.1f}k" if x >= 1000 else str(x)
                 self._paint_token_meter()
         self._bg(lambda: self._detect_context_length(base_url, api_key, url=url), done)

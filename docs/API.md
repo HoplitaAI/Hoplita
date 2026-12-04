@@ -375,7 +375,9 @@ endpoint and model (`source: "cache"`), then the server itself (llama-server
 servers answer it, then text-generation-inference `/info`), then `[CHAT]
 context_length` as a last resort. A leftover `[CHAT] num_ctx` is not read:
 it answers `limit: 0` with a `source` saying to rename it. That order matters with a pool: one global number cannot describe
-several windows. Cached per endpoint+model.
+several windows. Cached per endpoint+model for a minute, then asked again: a
+server restarted with another window (llama-server `-c`) is believed on the
+next turn after that, with no restart of HOPLITA.
 `limit: 0` means it could not tell — fall back, do not invent.
 
 ## `GET /agent/prompt_budget`

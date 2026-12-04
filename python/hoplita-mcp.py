@@ -17212,8 +17212,9 @@ def agent_context_limit(base_url: str = "", api_key: str = "", model: str = ""):
             if n > 0:
                 return {"limit": n, "source": f"[MODEL:{name}] context_length"}
     ck = f"{base_url}|{model}"
-    if ck in _CTX_LIMIT_CACHE:
-        return {"limit": _CTX_LIMIT_CACHE[ck], "source": "cache"}
+    hit = _CTX_LIMIT_CACHE.get(ck)
+    if hit and time.time() - hit[1] < CTX_LIMIT_TTL:
+        return {"limit": hit[0], "source": "cache"}
 
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     root = base_url[:-3] if base_url.endswith("/v1") else base_url
@@ -17254,7 +17255,7 @@ def agent_context_limit(base_url: str = "", api_key: str = "", model: str = ""):
         except Exception:
             pass
     if limit > 0:
-        _CTX_LIMIT_CACHE[ck] = limit
+        _CTX_LIMIT_CACHE[ck] = (limit, time.time())
         return {"limit": limit, "source": source}
     if CONFIG:
         n = CONFIG.getint("CHAT", "context_length", fallback=0)
@@ -17267,6 +17268,7 @@ def agent_context_limit(base_url: str = "", api_key: str = "", model: str = ""):
 
 
 _CTX_LIMIT_CACHE = {}
+CTX_LIMIT_TTL = 60
 _LAST_TURN_EP = {}
 
 _WINDOW_KEYS = ("max_model_len", "context_length", "context_window",
