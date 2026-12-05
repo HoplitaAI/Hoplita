@@ -75,7 +75,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTabBar, QStyle, QStyleOptionButton
 )
 from PyQt6.QtCore import (
-    Qt, QThread, pyqtSignal, QObject, QTimer, QPoint, QPropertyAnimation, QEasingCurve, QSettings
+    Qt, QThread, pyqtSignal, QObject, QTimer, QPoint, QPropertyAnimation, QEasingCurve, QSettings, QPointF
 )
 
 _SESS_CARD_CSS = (
@@ -1054,24 +1054,39 @@ def _model_section(cfg, name):
 
 class MetalLabel(QWidget):
 
-    def __init__(self, text="", size=11, parent=None, dim=0.0):
+    def __init__(self, text="", size=11, parent=None, dim=0.0, weight=None, glow=None,
+                 tight=False):
         super().__init__(parent)
         self._text = text
+        self._tight = tight
+        self._glow = QColor(glow) if glow else None
         self._dim = max(0.0, min(0.8, dim))
         f = QFont()
-        f.setPointSize(size)
-        f.setWeight(QFont.Weight.Black)
+        f.setPointSizeF(float(size))
+        f.setWeight(weight or QFont.Weight.Black)
         f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(0.6, size * 0.11))
         self._font = f
         self._sheen = 0.5
-        fm = QFontMetrics(f)
-        self.setFixedSize(fm.horizontalAdvance(text) + 4, fm.height() + 2)
+        self._fit()
+
+    def _fit(self):
+        fm = QFontMetrics(self._font)
+        h = (fm.capHeight() + 5) if self._tight else (fm.height() + 2)
+        self.setFixedSize(fm.horizontalAdvance(self._text) + 4, h)
 
     def setText(self, text):
         self._text = text
-        fm = QFontMetrics(self._font)
-        self.setFixedSize(fm.horizontalAdvance(text) + 4, fm.height() + 2)
+        self._fit()
         self.update()
+
+    def _draw(self, p, dx, dy):
+        if self._tight:
+            fm = QFontMetrics(self._font)
+            p.drawText(QPointF(1 + dx, (self.height() + fm.capHeight()) / 2 + dy), self._text)
+        else:
+            p.drawText(self.rect().adjusted(1 + dx, dy, dx, dy),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       self._text)
 
     def paintEvent(self, _ev):
         p = QPainter(self)
@@ -1096,14 +1111,16 @@ class MetalLabel(QWidget):
         g.setColorAt(min(1.0, s + 0.16), _m("#9aa6b2"))
         g.setColorAt(1.0, _m("#5b6672"))
         p.setFont(self._font)
+        if self._glow is not None:
+            halo = QColor(self._glow)
+            halo.setAlpha(70)
+            p.setPen(halo)
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)):
+                self._draw(p, dx, dy)
         p.setPen(QColor(0, 0, 0, 150))
-        p.drawText(self.rect().adjusted(2, 2, 0, 0),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   self._text)
+        self._draw(p, 1, 1 if self._tight else 2)
         p.setPen(QPen(QBrush(g), 1))
-        p.drawText(self.rect().adjusted(1, 0, 0, 0),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   self._text)
+        self._draw(p, 0, 0)
         p.end()
 
 
@@ -4971,24 +4988,24 @@ enabled = true
         _bl.setContentsMargins(12, 0, 14, 0)
         _bl.setSpacing(10)
         _bl.addStretch()
-        _wm = MetalLabel("HOPLITA", 17)
-        _bl.addWidget(_wm)
-        _sep = QLabel("▏")
-        _sep.setStyleSheet("QLabel { color:#3a4552; }")
-        _bl.addWidget(_sep)
-        _gen = MetalLabel(HOPLITA_LABEL, 11, dim=0.12)
+        _wm = MetalLabel("HOPLITA", 17, tight=True)
+        _gsz = 8.0
+        while True:
+            _gen = MetalLabel(HOPLITA_LABEL, _gsz, weight=QFont.Weight.DemiBold,
+                              glow="#e9d5ff", tight=True)
+            if _gen.width() <= _wm.width() or _gsz <= 6.5:
+                break
+            _gsz -= 0.5
         _gen.setToolTip(t("app.build_tip"))
         _gen.setCursor(Qt.CursorShape.PointingHandCursor)
         _gen.mousePressEvent = lambda _e: self._show_build_panel()
-        _bl.addWidget(_gen)
-        _gen_short = QLabel(f"Gen {_hver.GENERATION}" if "_hver" in globals() else HOPLITA_LABEL)
-        _gen_short.setStyleSheet("QLabel { color:#aab4bf; font-size:10pt; font-weight:600; "
-                                 "letter-spacing:0.5px; }")
-        _gen_short.setToolTip(HOPLITA_LABEL + " · " + t("app.build_tip"))
-        _gen_short.setCursor(Qt.CursorShape.PointingHandCursor)
-        _gen_short.mousePressEvent = lambda _e: self._show_build_panel()
-        _gen_short.setVisible(False)
-        _bl.addWidget(_gen_short)
+        _stack = QWidget()
+        _sl = QVBoxLayout(_stack)
+        _sl.setContentsMargins(0, 0, 0, 0)
+        _sl.setSpacing(3)
+        _sl.addWidget(_wm, 0, Qt.AlignmentFlag.AlignHCenter)
+        _sl.addWidget(_gen, 0, Qt.AlignmentFlag.AlignHCenter)
+        _bl.addWidget(_stack)
         _logo = self._logo_pixmap(36)
         if _logo is not None:
             _lb = QLabel()
@@ -4997,9 +5014,9 @@ enabled = true
             _bl.addWidget(_lb)
         self.tabs.setCornerWidget(_brand, Qt.Corner.TopRightCorner)
         self._brand = _brand
-        self._brand_full = [_wm, _sep, _gen] + ([_lb] if _logo is not None else [])
-        self._brand_compact = [_gen_short]
-        self._brand_steps = ([([_gen], [_gen_short]), ([_wm, _sep, _gen_short], [])]
+        self._brand_full = [_stack, _wm, _gen] + ([_lb] if _logo is not None else [])
+        self._brand_compact = []
+        self._brand_steps = ([([_stack], [])]
                              + ([([_lb], [])] if _logo is not None else []))
         self.tabs.installEventFilter(self)
         main_layout.addWidget(self.tabs)
