@@ -3594,7 +3594,7 @@ class ChatAssistantWindow(QMainWindow):
         from PyQt6.QtCore import Qt as _Qt
         import mac_dialogs
         mac_dialogs.install()
-        self.setWindowTitle(t("app.title") + "  " + HOPLITA_LABEL)
+        self.setWindowTitle(t("app.title") + " · " + HOPLITA_LABEL)
         self.setWindowFlag(_Qt.WindowType.FramelessWindowHint, True)
         self.setAttribute(_Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.resize(1000, 750)
@@ -4548,7 +4548,7 @@ class ChatAssistantWindow(QMainWindow):
         self._hands_tab = None
         self._hands_turn_id = ""
         if self.tray_icon:
-            self.tray_icon.setToolTip("HOPLITA Chat Assistant")
+            self.tray_icon.setToolTip(t("app.title") + " · " + HOPLITA_LABEL)
         pending, self._hands_deferred_alerts = self._hands_deferred_alerts, []
         for title, message in pending:
             self._on_show_alert(title, message)
@@ -4831,7 +4831,7 @@ enabled = true
         tray_menu.addAction(quit_action)
 
         self.tray_icon.setContextMenu(tray_menu)
-        self.tray_icon.setToolTip("HOPLITA Chat Assistant")
+        self.tray_icon.setToolTip(t("app.title") + " · " + HOPLITA_LABEL)
         self.tray_icon.activated.connect(self._on_tray_activated)
         self.tray_icon.show()
         self.tray_icon.setVisible(True)
@@ -4960,7 +4960,7 @@ enabled = true
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        self.title_bar = CustomTitleBar(self, t("app.title") + "  " + HOPLITA_LABEL)
+        self.title_bar = CustomTitleBar(self, t("app.title") + " · " + HOPLITA_LABEL)
         main_layout.addWidget(self.title_bar)
 
         self.tabs = _ShrinkTabs()
@@ -21301,7 +21301,7 @@ enabled = true
 
 def main():
     import argparse
-    parser = argparse.ArgumentParser(description="Chat Assistant Qt + Browser-Use")
+    parser = argparse.ArgumentParser(description="HOPLITA Harness, the window")
     parser.add_argument("-s", "--solo", action="store_true", help="No system tray")
     args = parser.parse_args()
     print(f"🖥 Platform: {platform.system()}")

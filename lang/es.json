@@ -34,7 +34,7 @@
   "app.build_unknown": "no contesta",
   "app.mcp_unavailable": "MCP server no responde en {url}\n\nArranca primero:\n  python hoplita-mcp.py",
   "app.mcp_unavailable_title": "MCP no disponible",
-  "app.title": "HOPLITA Chat Assistant",
+  "app.title": "HOPLITA Harness",
   "browser.nav_done": "✅ NAVEGACIÓN COMPLETADA\n\n{result}",
   "btn.cancel": "Cancelar",
   "btn.chat": "🗑 Chat",
