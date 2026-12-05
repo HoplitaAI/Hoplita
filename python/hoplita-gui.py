@@ -66,7 +66,7 @@ _CODE_FG = "#e6edf7"
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLabel, QLineEdit, QTextEdit, QTabWidget,
+    QPushButton, QLabel, QGraphicsDropShadowEffect, QLineEdit, QTextEdit, QTabWidget,
     QSplitter, QComboBox, QSlider, QSpinBox, QListWidget, QFrame,
     QListWidgetItem, QDialog, QDialogButtonBox, QMessageBox, QPlainTextEdit,
     QFileDialog, QScrollArea, QCalendarWidget,
@@ -1054,16 +1054,14 @@ def _model_section(cfg, name):
 
 class MetalLabel(QWidget):
 
-    def __init__(self, text="", size=11, parent=None, dim=0.0, weight=None, glow=None,
-                 tight=False):
+    def __init__(self, text="", size=11, parent=None, dim=0.0, tight=False):
         super().__init__(parent)
         self._text = text
         self._tight = tight
-        self._glow = QColor(glow) if glow else None
         self._dim = max(0.0, min(0.8, dim))
         f = QFont()
         f.setPointSizeF(float(size))
-        f.setWeight(weight or QFont.Weight.Black)
+        f.setWeight(QFont.Weight.Black)
         f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(0.6, size * 0.11))
         self._font = f
         self._sheen = 0.5
@@ -1111,12 +1109,6 @@ class MetalLabel(QWidget):
         g.setColorAt(min(1.0, s + 0.16), _m("#9aa6b2"))
         g.setColorAt(1.0, _m("#5b6672"))
         p.setFont(self._font)
-        if self._glow is not None:
-            halo = QColor(self._glow)
-            halo.setAlpha(70)
-            p.setPen(halo)
-            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)):
-                self._draw(p, dx, dy)
         p.setPen(QColor(0, 0, 0, 150))
         self._draw(p, 1, 1 if self._tight else 2)
         p.setPen(QPen(QBrush(g), 1))
@@ -4989,13 +4981,18 @@ enabled = true
         _bl.setSpacing(10)
         _bl.addStretch()
         _wm = MetalLabel("HOPLITA", 17, tight=True)
-        _gsz = 8.0
-        while True:
-            _gen = MetalLabel(HOPLITA_LABEL, _gsz, weight=QFont.Weight.DemiBold,
-                              glow="#e9d5ff", tight=True)
-            if _gen.width() <= _wm.width() or _gsz <= 6.5:
-                break
-            _gsz -= 0.5
+        _gen = QLabel(HOPLITA_LABEL)
+        _gf = QFont()
+        _gf.setPointSizeF(8.5)
+        _gf.setWeight(QFont.Weight.Normal)
+        _gf.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
+        _gen.setFont(_gf)
+        _gen.setStyleSheet("QLabel { color:#d4dbe3; background:transparent; }")
+        _glow = QGraphicsDropShadowEffect(_gen)
+        _glow.setOffset(0, 0)
+        _glow.setBlurRadius(10)
+        _glow.setColor(QColor(196, 181, 253, 170))
+        _gen.setGraphicsEffect(_glow)
         _gen.setToolTip(t("app.build_tip"))
         _gen.setCursor(Qt.CursorShape.PointingHandCursor)
         _gen.mousePressEvent = lambda _e: self._show_build_panel()
