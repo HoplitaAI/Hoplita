@@ -3559,17 +3559,20 @@ class ChatAssistantWindow(QMainWindow):
             return
         bar = self.tabs.tabBar()
         room = self.tabs.width() - 8
-        for group in steps:
-            for w in group:
-                w.setVisible(True)
+        for w in self._brand_full:
+            w.setVisible(True)
+        for w in self._brand_compact:
+            w.setVisible(False)
         self._brand.setVisible(True)
         lay = self._brand.layout()
-        for group in steps:
+        for hide, show in steps:
             lay.invalidate()
             if bar.sizeHint().width() + self._brand.sizeHint().width() <= room:
                 return
-            for w in group:
+            for w in hide:
                 w.setVisible(False)
+            for w in show:
+                w.setVisible(True)
         lay.invalidate()
         if bar.sizeHint().width() + self._brand.sizeHint().width() > room:
             self._brand.setVisible(False)
@@ -4978,6 +4981,14 @@ enabled = true
         _gen.setCursor(Qt.CursorShape.PointingHandCursor)
         _gen.mousePressEvent = lambda _e: self._show_build_panel()
         _bl.addWidget(_gen)
+        _gen_short = QLabel(f"Gen {_hver.GENERATION}" if "_hver" in globals() else HOPLITA_LABEL)
+        _gen_short.setStyleSheet("QLabel { color:#aab4bf; font-size:10pt; font-weight:600; "
+                                 "letter-spacing:0.5px; }")
+        _gen_short.setToolTip(HOPLITA_LABEL + " · " + t("app.build_tip"))
+        _gen_short.setCursor(Qt.CursorShape.PointingHandCursor)
+        _gen_short.mousePressEvent = lambda _e: self._show_build_panel()
+        _gen_short.setVisible(False)
+        _bl.addWidget(_gen_short)
         _logo = self._logo_pixmap(36)
         if _logo is not None:
             _lb = QLabel()
@@ -4986,7 +4997,10 @@ enabled = true
             _bl.addWidget(_lb)
         self.tabs.setCornerWidget(_brand, Qt.Corner.TopRightCorner)
         self._brand = _brand
-        self._brand_steps = [[_sep, _gen], [_wm]] + ([[_lb]] if _logo is not None else [])
+        self._brand_full = [_wm, _sep, _gen] + ([_lb] if _logo is not None else [])
+        self._brand_compact = [_gen_short]
+        self._brand_steps = ([([_gen], [_gen_short]), ([_wm, _sep, _gen_short], [])]
+                             + ([([_lb], [])] if _logo is not None else []))
         self.tabs.installEventFilter(self)
         main_layout.addWidget(self.tabs)
 
