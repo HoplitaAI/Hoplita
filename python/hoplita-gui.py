@@ -4986,12 +4986,15 @@ enabled = true
         _gf.setPointSizeF(8.5)
         _gf.setWeight(QFont.Weight.Normal)
         _gf.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
+        if hasattr(QFont, "setFeature"):
+            _gf.setFeature(QFont.Tag("pnum"), 1)
         _gen.setFont(_gf)
-        _gen.setStyleSheet("QLabel { color:#d4dbe3; background:transparent; }")
+        _gen.setStyleSheet("QLabel { color:#e9d5ff; background:#31184d; "
+                           "border:1px solid #6d3fa6; border-radius:7px; padding:0px 7px; }")
         _glow = QGraphicsDropShadowEffect(_gen)
         _glow.setOffset(0, 0)
-        _glow.setBlurRadius(10)
-        _glow.setColor(QColor(196, 181, 253, 170))
+        _glow.setBlurRadius(12)
+        _glow.setColor(QColor(168, 85, 247, 200))
         _gen.setGraphicsEffect(_glow)
         _gen.setToolTip(t("app.build_tip"))
         _gen.setCursor(Qt.CursorShape.PointingHandCursor)
