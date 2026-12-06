@@ -28,6 +28,7 @@ from cryptography.hazmat.backends import default_backend
 import fed_tools
 import hoplita_background
 import hoplita_children
+import hoplita_kill
 from hoplita_search import (rank_by_words, _norm_words,
                             _SEARCH_STOPS)
 from hoplita_prompts import (_BROWSE_SYSTEM_HINTS, _CURATE_PROMPT,
@@ -6417,15 +6418,7 @@ def _scrape_crawl4ai(url, timeout_s, max_depth=0, max_pages=10):
                 err = getattr(pages[0], "error_message", "no content") if pages else "no result"
                 raise Exception(err)
             return "\n\n---\n\n".join(parts)
-    try:
-        return asyncio.run(_run())
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            return loop.run_until_complete(_run())
-        finally:
-            loop.close()
+    return hoplita_kill.run_coro(_run())
 
 
 def _scrape_requests(url, timeout_s=30):
@@ -6927,8 +6920,8 @@ def tool_browse_web(task, url="", headless=None, max_steps=None, endpoint=None):
     if max_steps is None:
         max_steps = CONFIG.getint("BROWSER", "max_steps_default", fallback=30)
     try:
-        return asyncio.run(_browse_async(task, url, headless, max_steps,
-                                         endpoint=endpoint))
+        return hoplita_kill.run_coro(_browse_async(task, url, headless, max_steps,
+                                                   endpoint=endpoint))
     except Exception as e:
         import traceback; traceback.print_exc()
         return {"error": str(e), "success": False}
@@ -12958,6 +12951,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+hoplita_kill.install()
+
 app = FastAPI(title="HOPLITA MCP Server", version="2.0")
 import wb_http as _wb_http
 app.include_router(_wb_http.router)
@@ -13887,8 +13882,11 @@ def call_tool(req: ToolCallReq):
         with _AGENT_TURNS_LOCK:
             _turn_cancel = _AGENT_TURNS.get((getattr(req, "turn_id", "") or "").strip())
         hoplita_background.CURRENT.job = (getattr(req, "background_job", "") or "").strip()
+        _kill_key = ((getattr(req, "turn_id", "") or "").strip()
+                     if _turn_cancel is not None and not hoplita_background.CURRENT.job
+                     else "")
         try:
-            with _orchestration_ctx(OrchestrationCtx(
+            with hoplita_kill.enter(_kill_key), _orchestration_ctx(OrchestrationCtx(
                     cancel=_turn_cancel.is_set if _turn_cancel is not None else None,
                     turn_id=(getattr(req, "turn_id", "") or "").strip())):
                 import fed_agent as _fa
@@ -16402,8 +16400,10 @@ def _agent_turn_events(req):
     events = _LoggedQueue(events)
 
     if (req.engine or "").strip() == "claude_code":
-        threading.Thread(target=_engine_turn_worker,
-                         args=(req, turn_id, events.put, cancel_ev, _said),
+        def _engine_scoped():
+            with hoplita_kill.enter(turn_id):
+                _engine_turn_worker(req, turn_id, events.put, cancel_ev, _said)
+        threading.Thread(target=_engine_scoped,
                          daemon=True, name=f"engine-turn-{turn_id}").start()
         return _turn_stream(req, events, turn_id, cancel_ev, _said)
 
@@ -16615,7 +16615,10 @@ def _agent_turn_events(req):
             _turn_snapshot_drop(turn_id)
             _set_turn_session("", "")
 
-    threading.Thread(target=_worker, daemon=True,
+    def _worker_scoped():
+        with hoplita_kill.enter(turn_id):
+            _worker()
+    threading.Thread(target=_worker_scoped, daemon=True,
                      name=f"agent-turn-{turn_id}").start()
     return _turn_stream(req, events, turn_id, cancel_ev, _said)
 
@@ -16638,6 +16641,7 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
             _mirror = ""
 
     def _stream():
+        _ended = False
         try:
             if _mirror and _said:
                 _fs.mirror_live(_mirror, {"event": "user_message", "text": _said})
@@ -16650,9 +16654,13 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
                         pass
                 yield json.dumps(ev, ensure_ascii=False) + "\n"
                 if ev.get("event") in fed_agent.TERMINAL_EVENTS:
+                    _ended = True
                     break
         finally:
             _hb_stop.set()
+            if not _ended:
+                hoplita_kill.kill(turn_id)
+            hoplita_kill.release(turn_id)
             cancel_ev.set()
             with _AGENT_TURNS_LOCK:
                 _AGENT_TURNS.pop(turn_id, None)
@@ -17887,7 +17895,8 @@ def agent_stop(req: AgentStopReq):
     if ev is None:
         return {"stopped": False, "error": f"turn '{req.turn_id}' does not exist or already finished"}
     ev.set()
-    return {"stopped": True, "turn_id": req.turn_id}
+    killed = hoplita_kill.kill(req.turn_id)
+    return {"stopped": True, "turn_id": req.turn_id, "killed": killed}
 
 
 

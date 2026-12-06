@@ -322,8 +322,16 @@ watching (`unattended`), it is not asked at all and the same thing happens:
 one round, and the dissent in writing.
 
 ## `POST /agent/stop`
-`{turn_id}` → `{stopped, turn_id}` (or `{stopped: false, error}`). Stops
-cleanly at the next checkpoint.
+`{turn_id}` → `{stopped, turn_id, killed}` (or `{stopped: false, error}`).
+A kill, not a stop at the next checkpoint: the turn's open HTTP connections
+are shut (a model's endpoint still thinking among them), every process it
+started is killed with its whole group (a command, the browser of
+`scrape_url` or `browse_web`), its asyncio tasks are cancelled, and nothing
+new can start inside it. `killed` counts `{sockets, processes, tasks}`. A
+`/call` that carries the `turn_id` of a live turn is part of it; a background
+job is not. `/agent/turn` takes the `turn_id` from the client, so a Stop can
+reach the turn before its first event. A client that cuts the stream kills
+the turn the same way.
 
 ## `POST /agent/hands`
 `{turn_id?, action}` — the person's control over the desktop hands from outside the turn: `pause` (every `hands_*` call waits), `resume`, `stop` (every further call refuses; the turn itself is stopped with `/agent/stop`, as always) or `status`. Empty `turn_id` addresses whoever holds the hands. Answers `{ok, turn_id, actions, paused, stopped}` or `{ok: false, error}` when nobody holds them.

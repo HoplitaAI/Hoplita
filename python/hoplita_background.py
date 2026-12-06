@@ -202,7 +202,14 @@ def start_run(job, work):
     def _go():
         CURRENT.job = job["id"]
         try:
-            res = work()
+            import hoplita_kill
+            _scope = hoplita_kill.enter("")
+        except Exception:
+            import contextlib
+            _scope = contextlib.nullcontext()
+        try:
+            with _scope:
+                res = work()
         except Exception as e:
             finish(job["id"], None, error=str(e))
         else:

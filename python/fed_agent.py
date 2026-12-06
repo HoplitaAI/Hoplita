@@ -2351,12 +2351,14 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     emit({"event": "context_overflow", "prompt": e.prompt,
                           "reply": e.reply, "window": e.window})
                     break
-                if getattr(e, "no_retry", False):
+                if getattr(e, "no_retry", False) or is_cancelled():
                     break
                 if _try < 2:
                     emit({"event": "tool_progress", "key": "chat.llm_retry",
                           "args": {"n": _try + 1, "e": str(e)[:80]}})
-                    time.sleep((5, 15)[_try])
+                    _until = time.time() + (5, 15)[_try]
+                    while time.time() < _until and not is_cancelled():
+                        time.sleep(0.1)
         if is_cancelled():
             emit({"event": "cancelled", "iterations": iteration,
                   "turn_record": render_turn_record(tool_trace, qa_verdicts,

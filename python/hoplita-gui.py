@@ -16295,14 +16295,24 @@ enabled = true
         self._cancel_pending_ack(self._active_tab_id)
         self._stop_requested.set()
         self.add_message(t("msg.stopping"), "system")
-        _tid = getattr(self._chat_ctxs.get(self._active_tab_id), "turn_id", None)
-        if _tid:
-            def _stop_now(tid=_tid):
+        _sc = self._chat_ctxs.get(self._active_tab_id)
+        _tid = (getattr(_sc, "turn_id", None)
+                or getattr(_sc, "stop_turn_id", None))
+        _resp = getattr(_sc, "turn_resp", None)
+
+        def _stop_now(tid=_tid, ctx=_sc, resp=_resp):
+            if tid:
                 try:
-                    requests.post(f"{self._tab_url()}/agent/stop", json={"turn_id": tid}, timeout=15)
+                    requests.post(f"{self._tab_url(ctx)}/agent/stop", json={"turn_id": tid}, timeout=3)
                 except Exception:
                     pass
-            threading.Thread(target=_stop_now, daemon=True, name="stop-now").start()
+            time.sleep(2)
+            if resp is not None and getattr(ctx, "turn_resp", None) is resp:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+        threading.Thread(target=_stop_now, daemon=True, name="stop-now").start()
 
     def _task_begin(self):
         tid = getattr(self._tls, "tab_id", None) or self._active_tab_id
@@ -19302,7 +19312,10 @@ enabled = true
                            or getattr(_c, "tab_id", "") or "")
         payload.setdefault("session_uuid", getattr(_c, "session_uuid", "") or "")
         payload.setdefault("log", not getattr(_c, "no_log", False))
-        turn_id = None
+        import uuid as _uuid_t
+        turn_id = payload.setdefault("turn_id", _uuid_t.uuid4().hex[:12])
+        if _c is not None:
+            _c.stop_turn_id = turn_id
         stop_sent = False
         tool_idx = 0
         _prep_seen = False
@@ -19420,6 +19433,8 @@ enabled = true
             with requests.post(f"{self._tab_url(_c)}/agent/turn", json=payload,
                                headers=self._tab_headers(_c),
                                stream=True, timeout=(10, timeout + 60)) as r:
+                if _c is not None:
+                    _c.turn_resp = r
                 if r.status_code != 200:
                     _why = self._http_error(r)
                     self.thread_msg(t("msg.llm_net_err", e=f"/agent/turn {_why}"), "error")
@@ -19809,16 +19824,25 @@ enabled = true
                         if ev.get("sign_in"):
                             self._bg_done.emit(lambda _r: self._claude_sign_in(), None)
                         raise Exception(f"MCP loop: {err}")
-        except requests.exceptions.RequestException as e:
-            self.thread_msg(t("msg.llm_net_err", e=e), "error")
+        except Exception as e:
+            if _turn_stop.is_set() or _was_stopped["v"]:
+                self.thread_msg(t("msg.task_stopped_user"), "system", keep=True)
+                return "[The user stopped the task before it was completed.]"
+            if isinstance(e, requests.exceptions.RequestException):
+                self.thread_msg(t("msg.llm_net_err", e=e), "error")
             raise
         finally:
+            if _c is not None and getattr(_c, "turn_resp", None) is not None:
+                _c.turn_resp = None
             self._tls.council_tab = None
             self.signals.cancel_ack_tab.emit(tab)
             try:
                 self._turn_ctx().turn_id = None
             except Exception:
                 pass
+        if _turn_stop.is_set() or _was_stopped["v"]:
+            self.thread_msg(t("msg.task_stopped_user"), "system", keep=True)
+            return "[The user stopped the task before it was completed.]"
         raise Exception("The /agent/turn stream closed without a terminal event")
 
 
