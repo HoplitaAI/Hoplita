@@ -16591,6 +16591,7 @@ def _agent_turn_events(req):
                     turn_id=turn_id, messages=_messages,
                     llm_chat=llm_override, given=_given,
                     is_blocked=_turn_is_blocked,
+                    shelf_key=_turn_conv(),
                     allowed_tools=_turn_allowed,
                     model_label=(ep.get("model")
                                  or _resolve_endpoint("API")[2]),

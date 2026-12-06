@@ -593,6 +593,9 @@ def configure(llm_chat, get_tools, get_tool_params, max_iter=8,
 _hot_tools = None
 _tool_catalogue = None
 
+_SHELF_SHOWN = {}
+_SHELF_SHOWN_MAX = 64
+
 
 def _tools_as_openai(allowed=None, expanded=None):
     tools = _get_tools() or {}
@@ -1979,7 +1982,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                      plan_gate=None,
                      given="",
                      council=False,
-                     qa_self=False):
+                     qa_self=False,
+                     shelf_key=""):
     _emit_out = on_event or (lambda ev: None)
     _partial = {}
 
@@ -2099,7 +2103,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         known = _get_tools() or {}
         more = [n for n in known if n not in hot and n != "load_tools"
                 and (allowed is None or n in allowed)]
-        return {"role": "system", "content":
+        return tuple(hot), frozenset(more), {"role": "system", "content":
                 f"TOOLS. These {len(hot)} have their parameters in your tools "
                 f"list: {', '.join(hot)}.\n"
                 f"There are {len(more)} more, named below by family. They exist "
@@ -2129,8 +2133,33 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                               "reviewed against this:\n" + goal})
 
     _cat_at = None
+    _shelf_note = None
     if expanded is not None:
-        _cat = _catalogue_msg()
+        _built = _catalogue_msg()
+        _cat = None
+        if _built:
+            _hot_names, _shelf_names, _cat = _built
+            _key = (shelf_key or "").strip()
+            _seen = _SHELF_SHOWN.get(_key) if _key else None
+            if _seen and _seen["hot"] == _hot_names:
+                _cat = {"role": "system", "content": _seen["content"]}
+                _came = sorted(_shelf_names - _seen["names"])
+                _went = sorted(_seen["names"] - _shelf_names)
+                if _came or _went:
+                    _shelf_note = (
+                        "The tool shelf has changed since it was listed at "
+                        "the start of this conversation."
+                        + (" Now on it, through load_tools and use_tool: "
+                           + ", ".join(_came) + "." if _came else "")
+                        + (" No longer available: " + ", ".join(_went) + "."
+                           if _went else ""))
+                    _seen["names"] = _shelf_names
+            elif _key:
+                _SHELF_SHOWN.pop(_key, None)
+                _SHELF_SHOWN[_key] = {"hot": _hot_names, "content": _cat["content"],
+                                      "names": _shelf_names}
+                while len(_SHELF_SHOWN) > _SHELF_SHOWN_MAX:
+                    _SHELF_SHOWN.pop(next(iter(_SHELF_SHOWN)))
         if _cat:
             _at = 0
             while _at < len(messages) and messages[_at].get("role") == "system":
@@ -2141,6 +2170,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     tool_trace = []
     _heavy_cut, _heavy_streaks = set(), {}
     _turn_base = len(messages)
+    if _shelf_note:
+        messages.append(harness_msg(_shelf_note))
 
     try:
         _total_avail = (len(allowed) if allowed is not None
