@@ -2384,6 +2384,7 @@
   "canvas.new_in_tab": "Something new on this tab's canvas. Open it when you can.",
   "canvas.full_tip": "The canvas over the whole page",
   "canvas.panel_tip": "The canvas back beside the transcript",
+  "canvas.close_tip": "Close the canvas",
   "wbc.all_periods": "All",
   "wbc.back_key": "Back (Alt ←)",
   "wbc.forward_key": "Forward (Alt →)",

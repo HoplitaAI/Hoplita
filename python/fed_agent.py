@@ -2109,6 +2109,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 "  2. use_tool(name=\"<tool>\", arguments={...}) runs it, "
                 "`name` the tool's exact name and `arguments` an object with "
                 "its parameters.\n"
+                "Their names are NOT in your tools list: a call sent with the "
+                "bare name cannot go out as that tool (the server turns it "
+                "into one of the listed ones). Only use_tool runs them.\n"
                 "A call with wrong arguments, to any tool, is answered 'bad "
                 "arguments' with the tool's usage, and nothing runs. "
                 "Do NOT say you cannot do something if its tool is on this list."
@@ -2268,6 +2271,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     emit({"event": "escalate_failed", "why": str(_e)[:160]})
                 if _new:
                     chat, _label = _new
+                    model_label = _label
                     _escalated = _handed = True
                     _sterile_since_ask = 0
                     messages.append(harness_msg(_t("inject.escalated", model=_label)))
@@ -2368,6 +2372,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 emit({"event": "escalate_failed", "why": str(_e)[:160]})
             if _new:
                 chat, _label = _new
+                model_label = _label
                 _escalated = True
                 messages.append(harness_msg(_t("inject.escalated_down", model=_label)))
                 emit({"event": "model_escalated", "to": _label, "n": iteration,
@@ -3077,9 +3082,14 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 if _got:
                     emit({"event": "tools_expanded", "tools": _got,
                           "total": len(all_tools)})
-                    result += ("\n[HOPLITA] Call " + ", ".join(_got)
-                               + " through use_tool(name=..., arguments={...})"
-                                 " — the manual above is complete; nothing "
+                    result += ("\n[HOPLITA] " + ", ".join(_got)
+                               + (" is" if len(_got) == 1 else " are")
+                               + " NOT in your tools list: a call sent with "
+                                 "the bare name cannot go out as that tool. "
+                                 "Run it ONLY as "
+                               + " / ".join(f'use_tool(name="{g}", arguments={{...its parameters...}})'
+                                            for g in _got)
+                               + ". The manual above is complete; nothing "
                                  "else needs loading.")
             if '"screenshot_b64"' in result:
                 try:
@@ -3274,7 +3284,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     if _new:
                         _chat2, _label = _new
                         chat = _chat2
+                        model_label = _label
                         _escalated = True
+                        _sterile_since_ask = 0
                         messages.append({"role": "tool",
                                          "tool_call_id": tc.get("id", name),
                                          "content": result})

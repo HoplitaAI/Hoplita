@@ -3009,6 +3009,17 @@ class ChatAssistantWindow(QMainWindow):
         self._curtain_set(self.dashboard, rec["open"])
         return (rec["open"], rec["unseen"]) != before
 
+    def _canvas_close(self):
+        if self.dashboard is None:
+            return
+        if self._canvas_full:
+            self._canvas_set_full(False)
+        rec = self._canvas(self._active_tab_id)
+        if rec["open"]:
+            rec["open"] = False
+            self._curtain_set(self.dashboard, False)
+            self._render_chat_tabs()
+
     def _canvas_full_toggle(self):
         self._canvas_set_full(not self._canvas_full)
 
@@ -5040,6 +5051,7 @@ enabled = true
                 self.dashboard.add_action(_label, _tip, _slot)
             self._canvas_full_btn = self.dashboard.add_action(
                 "⤢", t("canvas.full_tip"), self._canvas_full_toggle)
+            self.dashboard.add_action("✕", t("canvas.close_tip"), self._canvas_close)
             self.dashboard.setVisible(False)
         except Exception as e:
             import traceback
