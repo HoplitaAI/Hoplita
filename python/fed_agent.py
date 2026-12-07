@@ -2168,7 +2168,6 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             _cat_at = _at
 
     tool_trace = []
-    _loaded_pending, _bounced = set(), set()
     _heavy_cut, _heavy_streaks = set(), {}
     _turn_base = len(messages)
     if _shelf_note:
@@ -2796,7 +2795,6 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             args, _bad_args = call_args_or_complaint(raw_args, name,
                                                      cut=finish_reason == "length")
             call_id = tc.get("id") or f"call_{iteration}_{name}"
-            _called_as = name
             if not _bad_args and name == "use_tool" and "arguments" in args:
                 _ureal = str(args.get("name", "") or "").strip()
                 _ui, _bad_args = call_args_or_complaint(
@@ -2858,36 +2856,6 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     continue
                 name, args = _real, _inner
                 _bg = {"label": _label}
-
-            if _called_as == name and name not in ("load_tools", "use_tool"):
-                _meant = sorted((m for m in _loaded_pending
-                                 if m != name and m[:1] == name[:1]),
-                                key=lambda m: -len(os.path.commonprefix([m, name])))
-                if _meant and name not in _bounced:
-                    _bounced.add(name)
-                    result = json.dumps({"error": (
-                        f"not run: this call arrived as '{name}' while "
-                        f"{', '.join(_meant)} is loaded and not in your tools "
-                        "list. On this server a call written with a name that "
-                        "is not listed goes out as a listed tool starting the "
-                        f"same way, so this may be {_meant[0]} turned into "
-                        f"{name}. If you meant {_meant[0]}, run "
-                        f'use_tool(name="{_meant[0]}", arguments={{...its '
-                        f"parameters...}}). If you did mean {name}, call it "
-                        "again and it runs.")}, ensure_ascii=False)
-                    emit({"event": "call_bounced", "tool": name,
-                          "meant": _meant[0]})
-                    emit({"event": "tool_result", "tool": name,
-                          "delegated": False, "result_preview": result[:200],
-                          "duration_s": 0.0})
-                    tool_trace.append({"tool": name, "args": args,
-                                       "result": result})
-                    messages.append({"role": "tool",
-                                     "tool_call_id": tc.get("id", name),
-                                     "content": result})
-                    _sterile_one()
-                    continue
-            _loaded_pending.discard(name)
 
             if name == "intent":
                 emit({"event": "tool_call", "tool": name,
@@ -3145,8 +3113,6 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     _got = [g for g in _got if g not in _held]
                     emit({"event": "tools_withheld", "tools": _held})
                 if _got:
-                    _listed = {t["function"]["name"] for t in tools}
-                    _loaded_pending |= {g for g in _got if g not in _listed}
                     emit({"event": "tools_expanded", "tools": _got,
                           "total": len(all_tools)})
                     result += ("\n[HOPLITA] " + ", ".join(_got)
