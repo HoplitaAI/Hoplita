@@ -1448,6 +1448,7 @@
   "msg.llm_no_resp": "❌ LLM connected but returned no response in {timeout}s. Raise [CHAT] timeout in config.ini if your model is very slow.",
   "msg.llm_responded": "   ✓ LLM responded in {dt}s",
   "msg.llm_slow": "   ⌛ LLM took {dt}s (slow)",
+  "msg.call_bounced": "   ↩ {tool} sent back unrun: it may be {meant} renamed by the server's tool grammar",
   "msg.loading_notes": "Loading notes: {cat}",
   "msg.mcp_no_reload": "⚠ MCP didn't respond to reload: {e}",
   "msg.mcp_reload_fail": "⚠ MCP couldn't reload: {e}",

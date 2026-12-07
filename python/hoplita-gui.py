@@ -19675,6 +19675,9 @@ enabled = true
                             self.thread_msg(t("msg.llm_slow", dt=f"{dt:.1f}"), "system")
                         else:
                             self.thread_msg(t("msg.llm_responded", dt=f"{dt:.1f}"), "system")
+                    elif et == "call_bounced":
+                        self.thread_msg(t("msg.call_bounced", tool=ev.get("tool", "?"),
+                                          meant=ev.get("meant", "?")), "system")
                     elif et == "client_tool_slow":
                         self.thread_msg(t("msg.client_tool_slow",
                                           tool=ev.get("tool", "?"),
