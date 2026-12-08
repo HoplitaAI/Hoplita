@@ -991,8 +991,11 @@ def _proposal_prompt(card, tree, attempts, standards):
             lines.append(f"  - {a.get('status')}: {a.get('description') or '-'}"
                          + (f" ({g}%)" if g is not None else "")
                          + (f" [{a.get('why')}]" if a.get("status") in ("refused", "crash") else ""))
-    lines.append("When you stop, reply with ONE line, in the language the objective is "
-                 "written in: what you changed and why you expect it to improve the metric.")
+    lang = ("English (the language the objective is written in)"
+            if str(card.get("objective") or "").isascii()
+            else "the language the objective is written in")
+    lines.append(f"When you stop, reply with ONE line, in {lang}: what you changed "
+                 "and why you expect it to improve the metric.")
     return "\n".join(lines)
 
 

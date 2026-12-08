@@ -104,8 +104,8 @@ project.
 <td width="33%" valign="top">
 <h3>⚡ Faster, same output</h3>
 <p>A small inference engine in C, slow on purpose.</p>
-<p><strong>41 → 2,638 tokens/s</strong><br>
-over sixty times faster, every token it generates unchanged.</p>
+<p><strong>26.7 → 774 tokens/s</strong><br>
+twenty-nine times faster in two kept changes, every token it generates unchanged.</p>
 <p>Measured one version at a time; a change that alters a single token is refused
 however fast it is.</p>
 </td>

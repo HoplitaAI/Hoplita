@@ -115,12 +115,12 @@ server of your own: [Federation, step by step](docs/FEDERATION.md#1-choose-a-fed
 **What one machine does alone**, before any network joins in:
 
 <p align="center">
-  <a href="docs/RESEARCH.md"><img src="docs/media/research-challenge.png" alt="The Research tab: a small C inference engine made over sixty times faster, the measure, its curve and what got better" width="860"></a>
+  <a href="docs/RESEARCH.md"><img src="docs/media/research-challenge.png" alt="The Research tab: a small C inference engine made twenty-nine times faster, the measure, its curve and what got better" width="860"></a>
 </p>
 
 <table>
 <tr>
-<td width="33%" valign="top"><b>⚡ 60× faster, same tokens</b><br>A small inference engine in C: 41 → 2,638 tokens/s, every generated token unchanged.</td>
+<td width="33%" valign="top"><b>⚡ 29× faster, same tokens</b><br>A small inference engine in C: 26.7 → 774 tokens/s in two kept changes, every generated token unchanged.</td>
 <td width="33%" valign="top"><b>🎯 21% → 100% right</b><br>A buggy converter, its challenge designed in a conversation from one sentence.</td>
 <td width="33%" valign="top"><b>✍️ 0.08 → 0.89</b><br>Error messages, scored by a model against criteria in plain words.</td>
 </tr>
