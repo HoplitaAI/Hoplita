@@ -468,8 +468,6 @@ function renderGraph(){
   const maxLvl=Math.max(...Object.keys(levels).map(Number));
   const maxRows=Math.max(...Object.values(levels).map(a=>a.length));
 
-  // The flow fills the room it is given: columns spread across the width,
-  // rows across the height, each column centred on the tallest.
   const wrapW=w.clientWidth||700, wrapH=w.clientHeight||420;
   const cardW=210, cardH=66, padX=22, labelBand=34, padY=labelBand+14;
   const colW=maxLvl>0 ? Math.max(250, (wrapW-14-padX*2-cardW)/maxLvl) : 250;
