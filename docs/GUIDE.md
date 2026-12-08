@@ -1147,6 +1147,14 @@ and never sends a local-only conversation to it. On their side it is a model
 like any other: `/model` pins it, the router may pick it, a council may seat
 it ([FEDERATION.md](FEDERATION.md), *Use a contact's model*).
 
+**A conversation, sent or shared.** Right-click a chat tab: *Send a copy to a
+contact* hands them the conversation (what was said, the transcript, the
+canvas; what the tools returned only if you tick it) to go on with their own
+model. *Invite a contact* shares it live: it stays on your machine and runs
+with your model, memory, skills and firewall, they watch each turn in a tab of
+theirs, and when invited to write, what they type runs here as a turn signed
+with their name ([FEDERATION.md](FEDERATION.md), *A conversation*).
+
 **How shared things stay in sync, and what it costs the server.** Your edits
 to a shared note or task leave on their own two seconds after you make them,
 and each member receives only what changed since the last time it received

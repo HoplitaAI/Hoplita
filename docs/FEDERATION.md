@@ -495,7 +495,31 @@ and its session never rides the federation.
 | «how is folder sync doing?» (also what it turned away lately, and why) | `fed_sync_status` |
 | «any notices from the server?» / «the server's message of the day» | `fed_notices`, `fed_motd` |
 
-### 5.9 Research cards
+### 5.9 A conversation: a copy, or shared live
+
+Right-click a chat tab:
+
+- **Send a copy to a contact…** sends the conversation as it stands: what was
+  said, the transcript and the canvas. What the tools returned (files read,
+  notes, searches) goes only when you tick it. The contact gets a notice with
+  **Open** and **Decline**; opened, the copy is a conversation of theirs and
+  goes on with their own model.
+- **Invite a contact to this conversation…** shares it live, to write in it or
+  only to watch. It stays on your machine and runs with your model, memory,
+  skills and firewall. The contact opens it in a tab of theirs, sees each turn
+  as it runs and the whole conversation after it. A contact invited to write
+  types in that tab, and what they type runs here as a turn of yours, signed
+  with their name (the model reads it as `[name] text`). Nothing runs on their
+  machine and none of their tools are used.
+- **In this conversation (n)** lists who is in it; choosing one removes them.
+  Closing the tab ends it for everyone; a guest closing theirs leaves it.
+
+Who may send what is checked by the receiving side before anything is opened:
+a guest's message is taken only from a contact you invited to write, and a
+conversation's updates only from its host. Copies and invitations wait in the
+mailbox until opened or declined, for up to 90 days.
+
+### 5.10 Research cards
 
 A research card is a project that many nodes improve together, each one measuring changes on its own machine and reproducing the others' before they count. Cards are published, explored and joined in the **Research** tab; the owner of a card lets nodes in and finishes it there. A card's visibility is `public` (everyone on the server), `contacts` (your contacts) or a list of handles. A card published as yours alone (`solo`) never reaches the server. A federated child of yours (7b) can run research for you: **Runs on**, at the top of the tab, switches it to the child, and its challenges, models, evaluator and hardware are the child's; the child serves its owner's `/ar/` requests and nothing else. [Distributed Research](RESEARCH.md) tells how it works and what leaves your machine.
 

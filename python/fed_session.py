@@ -637,6 +637,10 @@ def on_live(data):
     if kind == MIRROR_KIND:
         _on_mirror(sender, d)
         return
+    if kind == "conv.event":
+        import fed_conv
+        fed_conv.on_live(sender, d)
+        return
     if kind == T_EVENT:
         with _LIVE_LOCK:
             owner = _LIVE.get(sid)

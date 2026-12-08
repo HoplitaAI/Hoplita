@@ -53,6 +53,8 @@ paint as it happens.
 | `session_uuid` | `""` | The SAVED conversation this turn belongs to (a `chat_sessions` uuid). NOT the same as `session` above: that one only groups the log, this one is the row. It is what lets a tool point at «THIS conversation» — `add_cron(context_session="this")` — without the model having to know the tab's title, which a fresh tab does not have. Empty when the tab has never been saved, and then attaching it says so instead of guessing. |
 | `job_id` | `""` | The cron job whose own tab this turn runs in, in a run and in what the person types there between runs. `update_cron` and the `*_current_cron_job` tools act on it when no job is named, so a worker told to change its task changes its own job. |
 | `mirror_tab` | `""` | The tab's `sync_id`, sent by the window when the tab is tied to THIS machine and the turn is typed here. Its events go by the live lane, sealed to your own key, to your other machines; one that has the tab open paints them as they happen and, when the tab is saved, reloads it from this machine. |
+| `conv` | `""` | A conversation this machine hosts and shares with contacts (`POST /agent/conv/invite`). Its events (`user_message`, `tool_call`, `reply`, `error`, `cancelled`) go to the guests by the live lane, sealed to each; the whole transcript follows by `POST /agent/conv/state` after the turn. |
+| `conv_author` | `""` | Who wrote this turn's message in a shared conversation: a guest's handle, or empty for the host. Sent to the guests with `user_message`. |
 
 ### Events
 
@@ -348,6 +350,21 @@ Work that goes on without the turn (`hoplita_background.py`): a tool started wit
 - `POST /agent/background/done` `{job_id, result, error?}` → `{accepted, state}`: the face ran a delegated job's tool and this is its result. Refused (`accepted: false`) for a job stopped meanwhile: its result has nowhere to go, as asked.
 - `GET /agent/background/events?conv=&tab=` → `{events, live}`: ONE conversation's pending reports, for a face that holds that conversation and has no tab strip to drain everything for (the CLI polls it between turns). Polling it claims the conversation for half a minute, so the general drain on `session-events` leaves its events alone.
 - The poll `GET /agent/session-events` carries `background` (the reports no live turn took, each with `conv`, `tab`, `what`, `text`, and `message` already framed for a new turn) and `background_live` (`[{conv, tab, n, labels}]`, for the strip's eye). Jobs survive a restart: watches are re-armed, runs alive at the time are reported as lost.
+
+## A conversation sent or shared: `/agent/conv/…`
+
+| Endpoint | Body | What it does |
+|---|---|---|
+| `POST /agent/conv/copy` | `to`, `title`, `history`, `html`, `canvas` | Sends a copy. Over one envelope (about 3.4 MB packed), the canvas and then the history are left out, and `dropped` says which. |
+| `POST /agent/conv/invite` | `conv` (new if empty), `to`, `mode` (`write`/`read`), `title`, `html`, `canvas` | Invites a contact to a conversation hosted here. Returns `conv` and `guests`. |
+| `POST /agent/conv/state` | `conv`, `html`, `canvas`, `title` | The whole conversation to every guest, after a turn. |
+| `POST /agent/conv/say` | `conv`, `text` | A guest writing; refused when invited only to watch. |
+| `POST /agent/conv/remove` · `POST /agent/conv/leave` · `POST /agent/conv/end` | `conv` (+ `handle` to remove) | The host takes a guest out, a guest leaves, the host ends it. |
+| `GET /agent/conv/offers` | — | Copies and invitations waiting in the mailbox: `id`, `kind`, `from`, `title`, `mode`. |
+| `POST /agent/conv/take` | `id`, `accept` | Opens one (its `history`, `html`, `canvas`; an invitation also joins, giving `conv`, `host`, `mode`) or declines it. Either way it leaves the mailbox. |
+| `GET /agent/conv/hosted` | `conv` | Its title and guests. |
+
+What arrives comes through `GET /agent/session-events`: `conv_offer`, `conv_state` (`html`, `canvas`), `conv_event` (`ev`, a turn event of the host's), `conv_say` (`from`, `text`) and `conv_end` (`from`, `why`: `removed`, `left` or `ended`).
 
 ## `POST /agent/inject`
 `{turn_id, message, kind}` → `{injected}`. Says something to a turn that is **already

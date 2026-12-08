@@ -16402,6 +16402,8 @@ class AgentTurnReq(BaseModel):
     session_uuid: Optional[str] = ""
     job_id: Optional[str] = ""
     mirror_tab: Optional[str] = ""
+    conv: Optional[str] = ""
+    conv_author: Optional[str] = ""
     log: bool = True
     endpoint: Optional[Dict[str, Any]] = None
     compact: bool = False
@@ -16771,16 +16773,31 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
         except Exception:
             _mirror = ""
 
+    _conv = (req.conv or "").strip() if not req.compact else ""
+    if _conv:
+        try:
+            import fed_conv as _fc
+        except Exception:
+            _conv = ""
+
     def _stream():
         _ended = False
         try:
             if _mirror and _said:
                 _fs.mirror_live(_mirror, {"event": "user_message", "text": _said})
+            if _conv and _said:
+                _fc.tee(_conv, {"event": "user_message", "text": _said,
+                                "author": req.conv_author or ""})
             while True:
                 ev = events.get()
                 if _mirror:
                     try:
                         _fs.mirror_live(_mirror, ev)
+                    except Exception:
+                        pass
+                if _conv:
+                    try:
+                        _fc.tee(_conv, ev)
                     except Exception:
                         pass
                 yield json.dumps(ev, ensure_ascii=False) + "\n"
@@ -16959,6 +16976,91 @@ class ClaudeLoginReq(BaseModel):
 
 class ClaudeLoginCodeReq(BaseModel):
     code: str = ""
+
+
+
+class ConvReq(BaseModel):
+    conv: str = ""
+    to: str = ""
+    mode: str = "read"
+    title: str = ""
+    history: List[Dict[str, Any]] = []
+    html: str = ""
+    canvas: str = ""
+    text: str = ""
+    handle: str = ""
+    id: Any = ""
+    accept: bool = True
+
+
+def _conv_call(fn):
+    try:
+        return fn()
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300]}
+
+
+@app.post("/agent/conv/copy")
+def agent_conv_copy(req: ConvReq):
+    import fed_conv
+    return _conv_call(lambda: fed_conv.send_copy(req.to.strip().lower(), req.title,
+                                                 req.history, req.html, req.canvas))
+
+
+@app.post("/agent/conv/invite")
+def agent_conv_invite(req: ConvReq):
+    import fed_conv
+    conv = req.conv.strip() or uuid.uuid4().hex
+    return _conv_call(lambda: fed_conv.invite(conv, req.to.strip().lower(), req.mode,
+                                              req.title, req.html, req.canvas))
+
+
+@app.post("/agent/conv/state")
+def agent_conv_state(req: ConvReq):
+    import fed_conv
+    return _conv_call(lambda: fed_conv.push_state(req.conv, req.html, req.canvas, req.title))
+
+
+@app.post("/agent/conv/say")
+def agent_conv_say(req: ConvReq):
+    import fed_conv
+    return _conv_call(lambda: fed_conv.say(req.conv, req.text))
+
+
+@app.post("/agent/conv/remove")
+def agent_conv_remove(req: ConvReq):
+    import fed_conv
+    return _conv_call(lambda: fed_conv.remove_guest(req.conv, req.handle))
+
+
+@app.post("/agent/conv/leave")
+def agent_conv_leave(req: ConvReq):
+    import fed_conv
+    return _conv_call(lambda: fed_conv.leave(req.conv))
+
+
+@app.post("/agent/conv/end")
+def agent_conv_end(req: ConvReq):
+    import fed_conv
+    return _conv_call(lambda: fed_conv.end_hosted(req.conv))
+
+
+@app.get("/agent/conv/offers")
+def agent_conv_offers():
+    import fed_conv
+    return _conv_call(lambda: {"ok": True, "offers": fed_conv.offers()})
+
+
+@app.post("/agent/conv/take")
+def agent_conv_take(req: ConvReq):
+    import fed_conv
+    return _conv_call(lambda: fed_conv.take_offer(req.id, req.accept))
+
+
+@app.get("/agent/conv/hosted")
+def agent_conv_hosted(conv: str = ""):
+    import fed_conv
+    return {"ok": True, **fed_conv.hosted(conv)}
 
 
 
@@ -19661,6 +19763,8 @@ if __name__ == "__main__":
             fed_session.set_mirror_sink(
                 lambda ev: fed_tools._push_inbound_session_event(
                     fed_store.data.get("handle", ""), ev))
+            import fed_conv
+            fed_conv.configure(lambda peer, ev: fed_tools._push_inbound_session_event(peer, ev))
             fed_tools.start_session_engine()
             print("[MCP] ✓ Federated sessions active (ask remote agent)")
         except Exception as _e:

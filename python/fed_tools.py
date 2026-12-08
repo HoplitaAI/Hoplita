@@ -5155,6 +5155,10 @@ def _ws_event(event, data):
         return
     fed.invalidate_inbox()
     rtype = (data or {}).get("resource_type")
+    if rtype and str(rtype).startswith("conv."):
+        import fed_conv
+        fed_conv.on_push(rtype)
+        return
     if rtype not in ("calendar_event", "project_task", "folder_note",
                      "project_del", "folder_del",
                      "project_board",
@@ -5232,6 +5236,12 @@ def _session_loop(interval):
                 _hb_done["prev_ws"] = _ws_up
                 _envs = []
                 if _due:
+                    try:
+                        import fed_conv
+                        fed_conv.collect()
+                        fed_conv.on_push("conv.copy")
+                    except Exception as _ce:
+                        print(f"[SESSION-LOOP] conversations: {_ce}", file=_sys.stderr)
                     with fed.sync_pass():
                         resp = fed.server_fetch_inbox_types(
                             server_url, token,

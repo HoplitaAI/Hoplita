@@ -1904,6 +1904,9 @@ class ChatCtx:
         self.verify_cmd = ""
         self.turn_live = False
         self.participants = []
+        self.conv = None
+        self.conv_waiting = []
+        self.conv_author = ""
         self.council_first = ""
         self.council_runs = {}
         self.council_run_seq = 0
@@ -3360,6 +3363,10 @@ class ChatAssistantWindow(QMainWindow):
                 ev = item.get("event", {}) or {}
                 if not peer:
                     continue
+                if str(ev.get("event") or "").startswith("conv_"):
+                    import conv_share as _cs
+                    _cs.on_event(self, peer, ev)
+                    continue
                 if ev.get("event") in ("model_lent", "model_lent_done"):
                     self._on_model_lent(peer, ev)
                     continue
@@ -3417,6 +3424,11 @@ class ChatAssistantWindow(QMainWindow):
         if tab is None:
             return
         menu = QMenu(self)
+        if tab.get("kind") == "shared":
+            act_leave = menu.addAction(t("conv.leave"))
+            if menu.exec(gpos) is act_leave:
+                self._close_chat_tab(tab_id)
+            return
         if tab.get("kind") in ("green", "red"):
             act_close = menu.addAction(t("chat.tab_close"))
             if menu.exec(gpos) is act_close:
@@ -3447,6 +3459,16 @@ class ChatAssistantWindow(QMainWindow):
             a_.setCheckable(True)
             a_.setChecked(_mode == _m)
             acts_mode[a_] = _m
+        import conv_share as _cs
+        act_copy = menu.addAction(t("conv.menu_copy"))
+        act_invite = menu.addAction(t("conv.menu_invite"))
+        acts_rm = {}
+        if ctx is not None and _cs.guests(ctx):
+            pm = menu.addMenu(t("conv.menu_guests", n=len(_cs.guests(ctx))))
+            for _g, _md in sorted(_cs.guests(ctx).items()):
+                acts_rm[pm.addAction(t("conv.menu_remove", who=_g, mode=t(
+                    "conv.mode_write" if _md == "write" else "conv.mode_read")))] = _g
+        menu.addSeparator()
         _nfw = len(getattr(ctx, "blocked_tools", ()) or ()) if ctx else 0
         act_fw = menu.addAction(
             "🛡 " + (t("fwtab.menu_n", n=_nfw) if _nfw else t("fwtab.menu")))
@@ -3480,6 +3502,12 @@ class ChatAssistantWindow(QMainWindow):
                 self._set_log_mode(tab_id, acts_mode[chosen])
             elif chosen is act_fw:
                 self._edit_tab_firewall(tab_id)
+            elif chosen is act_copy:
+                _cs.send_copy(self, tab_id)
+            elif chosen is act_invite:
+                _cs.invite(self, tab_id)
+            elif chosen in acts_rm:
+                _cs.remove_guest(self, tab_id, acts_rm[chosen])
         finally:
             self._active_tab_id = prev
         if chosen is act_close:
@@ -5283,6 +5311,7 @@ enabled = true
         QTimer.singleShot(300, self.update_rag_status)
         QTimer.singleShot(4800, self._warn_last_push_error)
         QTimer.singleShot(5200, self._warn_mcp_sign_in)
+        QTimer.singleShot(6200, lambda: __import__("conv_share").check_offers(self))
         QTimer.singleShot(1200, self._sync_firewall)
         _every = self.config.getint("MCP", "sync_every_min", fallback=15)
         if _every > 0:
@@ -8628,6 +8657,7 @@ enabled = true
             "tool_usage": {str(k): self._tu_for_save(v)
                            for k, v in sorted(self._tu_store().items())[-60:]
                            if v.get("tab") == tab_id and v.get("done")},
+            "conv": getattr(ctx, "conv", None),
             "machine": list((getattr(self, "_machines", {}).get(tab_id).log
                              if getattr(self, "_machines", {}).get(tab_id) is not None
                              else [])[-MACHINE_SAVE_KEEP:]),
@@ -8724,6 +8754,9 @@ enabled = true
             txt = (_fedagent_mod.user_said(m) or "").strip().replace("\n", " ")
             if txt.startswith(BG_EVENT_PREFIX):
                 continue
+            _gm = re.match(r"\[([^\]]{1,64})\] ", txt)
+            if _gm and _gm.group(1) in ((getattr(ctx, "conv", None) or {}).get("guests") or {}):
+                txt = txt[_gm.end():]
             if txt:
                 return txt[:48]
         return ""
@@ -9179,6 +9212,7 @@ enabled = true
             ctx.job_id = sess.get("job_id") or ""
             ctx.job_name = sess.get("job_name") or ""
             ctx.job_session = ctx.session_uuid if ctx.job_id else None
+            ctx.conv = sess.get("conv") or None
             self._chat_ctxs[tid] = ctx
             self._tu_restore(sess, tid)
             self._machine_restore(sess, tid)
@@ -9765,6 +9799,11 @@ enabled = true
         tab = self._tab_by_id(tab_id)
         if tab is None:
             return
+        import conv_share as _cs
+        if tab.get("kind") == "shared":
+            _cs.leave(self, tab)
+        elif tab_id != "local":
+            _cs.end_hosted(self, tab_id)
         _c = self._chat_ctxs.get(tab_id)
         if _c is not None and _c.task_running:
             self._cancel_pending_ack(tab_id)
@@ -14904,7 +14943,7 @@ enabled = true
                 _Qt.CursorShape.PointingHandCursor
                 if web or href.startswith(("hoplita:copy:", "hoplita:rate:",
                                            "hoplita:canvas:", "hoplita:qa:",
-                                           "hoplita:council:",
+                                           "hoplita:council:", "hoplita:conv:",
                                            "hoplita:qa-hide:", "hoplita:tu:",
                                            "hoplita:tu-hide:"))
                 else _Qt.CursorShape.IBeamCursor)
@@ -14947,6 +14986,10 @@ enabled = true
                 self._expand_qa_review(int(href.rsplit(":", 1)[1]), event)
             except ValueError:
                 return False
+            return True
+        if href.startswith(("hoplita:conv:open:", "hoplita:conv:decline:")):
+            import conv_share as _cs
+            _cs.take(self, href.rsplit(":", 1)[1], accept=":open:" in href)
             return True
         if href.startswith("hoplita:council:"):
             try:
@@ -16902,6 +16945,8 @@ enabled = true
             self._rescue_injected(tab_id)
             self._autosave_tab(tab_id)
             self._job_after_turn(tab_id)
+            import conv_share as _cs
+            _cs.after_turn(self, tab_id)
             self._drain_tab_queue(tab_id)
             if tab_id == self._active_tab_id:
                 self._update_queue_label()
@@ -16945,6 +16990,9 @@ enabled = true
 
     def _drain_tab_queue(self, tab_id):
         ctx = self._chat_ctxs.get(tab_id)
+        import conv_share as _cs
+        if _cs.drain_guest(self, tab_id):
+            return
         if ctx is None or ctx.task_running or not ctx.msg_queue:
             return
         item = ctx.msg_queue.pop(0)
@@ -17463,6 +17511,13 @@ enabled = true
                        and not (self._tab_by_id(self._active_tab_id) or {}).get("kind") == "cron")
 
         active = self._tab_by_id(self._active_tab_id)
+        if active is not None and active.get("kind") == "shared" and msg.strip() \
+                and not msg.strip().startswith("/"):
+            import conv_share as _cs
+            _cs.guest_send(self, active, msg.strip())
+            if _queued is None:
+                self.entry.clear()
+            return
         _in_session = bool(active and active.get("kind") in ("green", "red")
                            and active.get("peer"))
 
@@ -19796,6 +19851,9 @@ enabled = true
                     payload["mirror_tab"] = _c.sync_id
             except Exception:
                 pass
+            if (getattr(_c, "conv", None) or {}).get("guests"):
+                payload["conv"] = _c.conv["id"]
+                payload["conv_author"] = getattr(_c, "conv_author", "") or ""
             with requests.post(f"{self._tab_url(_c)}/agent/turn", json=payload,
                                headers=self._tab_headers(_c),
                                stream=True, timeout=(10, timeout + 60)) as r:
