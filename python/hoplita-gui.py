@@ -4000,7 +4000,7 @@ class ChatAssistantWindow(QMainWindow):
             self._render_chat_tabs()
             return
         self._refresh_agents_view()
-        self._chat_stack.setCurrentIndex(1)
+        self._chat_stack.setCurrentIndex(self._agents_page_idx)
         self._render_chat_tabs()
 
     _WB_WHATS = {"changes": ("code.wb_draw_changes", "code.wb_draw_changes_tip", "code.wb_what_changes"),
@@ -6678,12 +6678,13 @@ enabled = true
         self._machine_page_idx = (self._chat_stack.addWidget(self.machine_view)
                                   if self._machine_page else None)
         self._session_cards = {}
+        self._agents_page_idx = None
         try:
             from agents_widget import AgentsWidget
             self.agents_panel = AgentsWidget()
             self.agents_panel.set_labels(self._agents_labels())
             self.agents_panel.ack_decided.connect(self._on_ack_decided)
-            self._chat_stack.addWidget(self.agents_panel)
+            self._agents_page_idx = self._chat_stack.addWidget(self.agents_panel)
             self._ack_showing_tab = None
         except Exception as e:
             self.agents_panel = None
@@ -7014,7 +7015,8 @@ enabled = true
                        f"{t('strip.agents')} {n}" if n else t("strip.agents"),
                        t("agents.toggle_tip"), self._toggle_agents_view,
                        on=(getattr(self, "_chat_stack", None) is not None
-                           and self._chat_stack.currentIndex() == 1))
+                           and self._chat_stack.currentIndex()
+                           == self._agents_page_idx))
         if getattr(self, "_code_page_idx", None) is not None:
             _strip_btn("strip.code", t("strip.code"), t("code.toggle_tip"),
                        self._toggle_code_view,
@@ -7083,11 +7085,11 @@ enabled = true
         if getattr(self, "agents_panel", None) is None \
                 or getattr(self, "_chat_stack", None) is None:
             return
-        if self._chat_stack.currentIndex() == 1:
+        if self._chat_stack.currentIndex() == self._agents_page_idx:
             self._chat_stack.setCurrentIndex(0)
         else:
             self._refresh_agents_view()
-            self._chat_stack.setCurrentIndex(1)
+            self._chat_stack.setCurrentIndex(self._agents_page_idx)
         self._render_chat_tabs()
 
     _STICKY_MAX_LINES = 15
@@ -18815,8 +18817,9 @@ enabled = true
         panel.ask_plan(box["subs"], ["local"] + self._engine_target_names()
                        + self._remote_target_names(),
                        ["base"] + list(self._model_pool().keys()))
-        if getattr(self, "_chat_stack", None) is not None:
-            self._chat_stack.setCurrentIndex(1)
+        if getattr(self, "_chat_stack", None) is not None \
+                and self._agents_page_idx is not None:
+            self._chat_stack.setCurrentIndex(self._agents_page_idx)
         self._render_chat_tabs()
 
     def _refresh_agents_view(self):
