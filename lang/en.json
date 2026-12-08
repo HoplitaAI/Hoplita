@@ -286,6 +286,8 @@
   "chat.agentic_tools_shelf": "🤖 Agent: {n} tools with schema + {shelf} on the shelf (fetched via load_tools) · max {max} iter",
   "chat.clear_confirm_body": "{n} messages go, along with the fixed context (/fixed) and the open code project. There is no undo.\n\nSure?",
   "chat.clear_confirm_title": "Clear the conversation",
+  "chat.link_open": "Open link",
+  "chat.link_copy": "Copy link address",
   "chat.code_copied": "Code copied to the clipboard",
   "chat.completed": "✅ Completed in {n} iter",
   "chat.code_plain": "text",

@@ -527,6 +527,24 @@ class ChatView(QTextEdit):
             self._relayout_timer.stop()
         super().resizeEvent(ev)
 
+    WEB_LINK = ("http://", "https://", "mailto:")
+
+    def contextMenuEvent(self, ev):
+        menu = self.createStandardContextMenu(ev.pos())
+        href = self.anchorAt(ev.pos())
+        if href.startswith(self.WEB_LINK):
+            from PyQt6.QtCore import QUrl
+            from PyQt6.QtGui import QDesktopServices
+            first = menu.actions()[0] if menu.actions() else None
+            a_open = QAction(t("chat.link_open"), menu)
+            a_open.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(href)))
+            a_copy = QAction(t("chat.link_copy"), menu)
+            a_copy.triggered.connect(lambda: QApplication.clipboard().setText(href))
+            menu.insertAction(first, a_open)
+            menu.insertAction(first, a_copy)
+            menu.insertSeparator(first)
+        menu.exec(ev.globalPos())
+
     def _relayout_now(self):
         from PyQt6.QtCore import QSize
         from PyQt6.QtGui import QResizeEvent
@@ -14872,19 +14890,39 @@ enabled = true
         from PyQt6.QtCore import QEvent, Qt as _Qt
         from PyQt6.QtWidgets import QToolTip
         et = event.type()
-        if et not in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonRelease):
+        if et not in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonRelease,
+                      QEvent.Type.MouseButtonPress):
             return False
         pos = event.position().toPoint()
         href = self.chat_display.anchorAt(pos)
+        web = href.startswith(ChatView.WEB_LINK)
+        if et == QEvent.Type.MouseButtonPress:
+            self._chat_press_at = pos
+            return False
         if et == QEvent.Type.MouseMove:
             self.chat_display.viewport().setCursor(
                 _Qt.CursorShape.PointingHandCursor
-                if href.startswith(("hoplita:copy:", "hoplita:rate:",
-                                    "hoplita:canvas:", "hoplita:qa:",
-                                    "hoplita:council:",
-                                    "hoplita:qa-hide:", "hoplita:tu:",
-                                    "hoplita:tu-hide:"))
+                if web or href.startswith(("hoplita:copy:", "hoplita:rate:",
+                                           "hoplita:canvas:", "hoplita:qa:",
+                                           "hoplita:council:",
+                                           "hoplita:qa-hide:", "hoplita:tu:",
+                                           "hoplita:tu-hide:"))
                 else _Qt.CursorShape.IBeamCursor)
+            if web and href != getattr(self, "_chat_tip_href", ""):
+                QToolTip.showText(event.globalPosition().toPoint(), href,
+                                  self.chat_display)
+            elif not web and getattr(self, "_chat_tip_href", ""):
+                QToolTip.hideText()
+            self._chat_tip_href = href if web else ""
+            return False
+        if web:
+            p0 = getattr(self, "_chat_press_at", None)
+            if (event.button() == _Qt.MouseButton.LeftButton and p0 is not None
+                    and (pos - p0).manhattanLength() < 6):
+                from PyQt6.QtCore import QUrl
+                from PyQt6.QtGui import QDesktopServices
+                QDesktopServices.openUrl(QUrl(href))
+                return True
             return False
         if href.startswith("hoplita:tu-hide:"):
             try:

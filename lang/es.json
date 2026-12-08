@@ -286,6 +286,8 @@
   "chat.agentic_tools_shelf": "🤖 Agente: {n} tools con esquema + {shelf} en la estantería (se piden con load_tools) · max {max} iter",
   "chat.clear_confirm_body": "Se van {n} mensajes, el contexto fijo (/fixed) y el proyecto de código abierto. No hay deshacer.\n\n¿Seguro?",
   "chat.clear_confirm_title": "Borrar la conversación",
+  "chat.link_open": "Abrir enlace",
+  "chat.link_copy": "Copiar dirección del enlace",
   "chat.code_copied": "Código copiado al portapapeles",
   "chat.completed": "✅ Completado en {n} iter",
   "chat.code_plain": "texto",
