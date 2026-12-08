@@ -10,7 +10,7 @@ import shutil
 import urllib.request
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QUrl
+from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QUrl, QThread, QCoreApplication
 from PyQt6.QtWebChannel import QWebChannel
 
 try:
@@ -283,16 +283,16 @@ TERMINAL_HTML = r"""<!DOCTYPE html>
 <style>
   html, body {
     margin:0; padding:0; height:100%; width:100%;
-    background:#1e1e1e; overflow:hidden;
+    background:#0b1214; overflow:hidden;
     font-family:Menlo,Consolas,"DejaVu Sans Mono",monospace;
     color: #d4d4d4;
   }
   #terminal { height:100vh; width:100vw; padding:6px; box-sizing:border-box; }
   .xterm { padding:0; }
   .xterm-viewport::-webkit-scrollbar { width:10px; }
-  .xterm-viewport::-webkit-scrollbar-track { background:#1e1e1e; }
-  .xterm-viewport::-webkit-scrollbar-thumb { background:#44475a; border-radius:5px; }
-  .xterm-viewport::-webkit-scrollbar-thumb:hover { background:#6272a4; }
+  .xterm-viewport::-webkit-scrollbar-track { background:#0b1214; }
+  .xterm-viewport::-webkit-scrollbar-thumb { background:#1d2f36; border-radius:5px; }
+  .xterm-viewport::-webkit-scrollbar-thumb:hover { background:#2a4049; }
 </style>
 </head><body>
 <div id="terminal"></div>
@@ -308,9 +308,9 @@ try {
     fontSize: 13, lineHeight: 1.1, scrollback: 5000,
     allowProposedApi: true, windowsMode: false,
     theme: {
-      background:'#1e1e1e', foreground:'#d4d4d4',
-      cursor:'#a6e22e', cursorAccent:'#1e1e1e',
-      selectionBackground:'#44475a', selectionForeground:'#f8f8f2',
+      background:'#0b1214', foreground:'#e9efee',
+      cursor:'#eecb88', cursorAccent:'#0b1214',
+      selectionBackground:'#2a4049', selectionForeground:'#ffffff',
       black:'#000000', red:'#cd3131', green:'#0dbc79', yellow:'#e5e510',
       blue:'#2472c8', magenta:'#bc3fbc', cyan:'#11a8cd', white:'#e5e5e5',
       brightBlack:'#666666', brightRed:'#f14c4c',
@@ -323,6 +323,14 @@ try {
   term.loadAddon(fitAddon);
   term.loadAddon(new WebLinksAddon.WebLinksAddon());
   term.open(document.getElementById('terminal'));
+  window.hoplitaScreen = function() {
+    const b = term.buffer.active, out = [];
+    for (let i = 0; i < term.rows; i++) {
+      const ln = b.getLine(b.viewportY + i);
+      out.push(ln ? ln.translateToString(true) : "");
+    }
+    return out.join("\n");
+  };
   function realFit() {
     const d = fitAddon.proposeDimensions();
     if (!d || d.cols < 20 || d.rows < 4) return false;
@@ -334,6 +342,7 @@ try {
 
   new QWebChannel(qt.webChannelTransport, function(channel) {
     const bridge = channel.objects.bridge;
+    if (!bridge) return;
     bridge.output.connect(function(data) {
       try { term.write(data); } catch(e) { console.warn("term.write: " + e); }
     });
@@ -395,7 +404,31 @@ class TerminalBridge(QObject):
 
 
 
+KEYS = {
+    "enter": "\r", "tab": "\t", "esc": "\x1b", "escape": "\x1b",
+    "backspace": "\x7f", "space": " ",
+    "up": "\x1b[A", "down": "\x1b[B", "right": "\x1b[C", "left": "\x1b[D",
+    "home": "\x1b[H", "end": "\x1b[F", "pageup": "\x1b[5~", "pagedown": "\x1b[6~",
+    "delete": "\x1b[3~",
+}
+
+
+def key_bytes(name):
+    k = str(name or "").strip().lower().replace("+", "-").replace("_", "-")
+    if k in KEYS:
+        return KEYS[k]
+    if k.startswith(("ctrl-", "c-")):
+        ch = k.split("-", 1)[1]
+        if len(ch) == 1 and "a" <= ch <= "z":
+            return chr(ord(ch) - 96)
+        if ch in ("[", "\\", "]"):
+            return chr({"[": 27, "\\": 28, "]": 29}[ch])
+    return None
+
+
 class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
+
+    _screen_req = pyqtSignal(object)
 
     def __init__(self, parent=None, shell=None):
         if not QWEBENGINE_AVAILABLE:
@@ -458,6 +491,8 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         except RuntimeError as e:
             self._show_error(str(e))
             return
+
+        self._screen_req.connect(self._screen_on_gui)
 
         self.channel = QWebChannel()
         self.channel.registerObject("bridge", self.bridge)
@@ -545,6 +580,68 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         if len(clean) > 5000:
             clean = clean[:5000] + "\n...[truncated to 5000 chars]"
         return {"exit_code": exit_code, "output": clean}
+
+    def foreground(self):
+        impl = getattr(self.pty, "_impl", None)
+        if not impl or impl[0] != "unix":
+            return "?"
+        _, fd, pid = impl
+        try:
+            pg = os.tcgetpgrp(fd)
+        except OSError:
+            return "?"
+        if pg == pid:
+            return ""
+        try:
+            with open(f"/proc/{pg}/comm", encoding="utf-8") as f:
+                return f.read().strip() or "?"
+        except OSError:
+            pass
+        try:
+            import subprocess
+            out = subprocess.run(["ps", "-o", "comm=", "-p", str(pg)],
+                                 capture_output=True, text=True, timeout=3).stdout
+            return os.path.basename(out.strip()) or "?"
+        except Exception:
+            return "?"
+
+    def _screen_on_gui(self, box):
+        def done(v):
+            box["text"] = v if isinstance(v, str) else ""
+            box["ev"].set()
+        try:
+            self.page().runJavaScript(
+                "window.hoplitaScreen ? window.hoplitaScreen() : ''", done)
+        except Exception:
+            box["ev"].set()
+
+    def read_screen(self, timeout=5.0):
+        box = {"ev": threading.Event(), "text": ""}
+        app = QCoreApplication.instance()
+        if app is not None and QThread.currentThread() is app.thread():
+            self._screen_on_gui(box)
+            end = time.time() + timeout
+            while not box["ev"].is_set() and time.time() < end:
+                app.processEvents()
+                time.sleep(0.01)
+        else:
+            self._screen_req.emit(box)
+            box["ev"].wait(timeout)
+        return box["text"].rstrip("\n ").rstrip()
+
+    def type_text(self, text="", keys=(), enter=False):
+        if text:
+            self.pty.write(text)
+        unknown = []
+        for k in keys or ():
+            b = key_bytes(k)
+            if b is None:
+                unknown.append(str(k))
+            else:
+                self.pty.write(b)
+        if enter:
+            self.pty.write("\r")
+        return unknown
 
     def shutdown(self):
         if self.pty:

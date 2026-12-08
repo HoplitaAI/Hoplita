@@ -5276,8 +5276,36 @@ enabled = true
         self.terminal = None
         if not IS_WINDOWS:
             try:
-                from terminal_widget import TerminalWidget
-                self.terminal = TerminalWidget()
+                from terminal_widget import TerminalWidget, QWEBENGINE_AVAILABLE as _TQW
+                from terminal_tabs import TerminalTabs
+                if not _TQW:
+                    TerminalWidget()
+                u = UI
+                self.terminal = TerminalTabs(
+                    TerminalWidget,
+                    labels={"of": t("term.of"), "new_tip": t("term.new_tip"),
+                            "rename": t("term.rename"),
+                            "rename_prompt": t("term.rename_prompt"),
+                            "empty": t("term.empty"), "close_tip": t("term.close_tip")},
+                    css={"bar": f"#termHead{{background:{u['panel']};"
+                                f"border-bottom:1px solid {u['line2']};}}"
+                                f"QTabBar::tab{{background:transparent;color:{u['ink2']};"
+                                f"padding:4px 12px;border:1px solid transparent;"
+                                f"border-radius:7px;margin-right:4px;}}"
+                                f"QTabBar::tab:selected{{color:{u['ink']};"
+                                f"border-color:{u['line3']};background:{u['panel2']};}}"
+                                f"QTabBar::tab:hover{{color:{u['ink']};}}",
+                         "button": (f"QPushButton{{background:transparent;color:{u['ink2']};"
+                                    f"border:1px solid {u['line2']};border-radius:7px;"
+                                    f"padding:0;font-size:15px;}}"
+                                    f"QPushButton:hover{{color:{u['ink']};border-color:{u['line3']};"
+                                    f"background:{u['panel2']};}}"),
+                         "close": (f"QToolButton{{background:transparent;color:{u['dim']};"
+                                   f"border:none;padding:0 0 1px 4px;font-size:14px;}}"
+                                   f"QToolButton:hover{{color:{u['red']};}}"),
+                         "label": f"color:{u['ink']};font-size:12px;padding-right:6px;"})
+                self.terminal.show_for(getattr(self, "_active_tab_id", None) or "local",
+                                       self._terminal_owner_title())
                 _i = self.tabs.addTab(self.terminal, t("tabs.terminal")); self.tabs.setTabIcon(_i, self._svg_icon("tab_terminal", "#94a3b8", 18))
             except Exception as e:
                 import traceback
@@ -5781,6 +5809,108 @@ enabled = true
 
     def _on_tab_changed(self, index):
         self._maybe_refresh_memory(index)
+        if getattr(self, "terminal", None) is not None \
+                and self.tabs.widget(index) is self.terminal:
+            self.terminal.show_for(self._active_tab_id or "local",
+                                   self._terminal_owner_title())
+            self.terminal.ensure_one()
+
+    def _terminal_owner_title(self, tab_id=None):
+        try:
+            tab = self._tab_by_id(tab_id or getattr(self, "_active_tab_id", None)
+                                  or "local") or {}
+        except Exception:
+            tab = {}
+        return str(tab.get("title") or t("chat.tab_local"))
+
+    _PROMPT_ENDS = ("$", "#", "%", ">", "❯", "➜", "λ")
+
+    @staticmethod
+    def _term_wait(secs):
+        app = QApplication.instance()
+        if app is not None and QThread.currentThread() is app.thread():
+            end = time.time() + secs
+            while time.time() < end:
+                app.processEvents()
+                time.sleep(0.02)
+        else:
+            time.sleep(secs)
+
+    def _term_state(self, e):
+        fg = e["w"].foreground()
+        return {"running": fg or "shell"}
+
+    def _term_list(self, chat):
+        out = []
+        for i, e in enumerate(self.terminal.terminals(chat)):
+            scr = e["w"].read_screen()
+            last = next((ln for ln in reversed(scr.split("\n")) if ln.strip()), "")
+            out.append({"tab": i + 1, "name": e["name"],
+                        **self._term_state(e), "last_line": last[-160:]})
+        return out
+
+    def _term_pick(self, chat, which, create=False):
+        i, e = self.terminal.find(chat, which)
+        if e is None and create and which in (None, "") \
+                and not self.terminal.terminals(chat):
+            e = self.terminal.open_terminal(chat)
+            i = 0
+        if e is None:
+            have = [f"{n + 1} {x['name']}" for n, x in enumerate(self.terminal.terminals(chat))]
+            return None, None, {"error": (f"No terminal '{which}' in this conversation. "
+                                          f"It has: {', '.join(have) or 'none'}. "
+                                          f"terminal_open opens one.")}
+        return i, e, None
+
+    def _terminal_tool(self, tool_name, arguments):
+        chat = getattr(self._tls, "tab_id", None) or self._active_tab_id or "local"
+        a = arguments or {}
+        if tool_name == "terminal_tabs":
+            return {"terminals": self._term_list(chat)}
+        if tool_name == "terminal_open":
+            e = self.terminal.open_terminal(chat, a.get("name") or "")
+            n = self.terminal.terminals(chat).index(e) + 1
+            if a.get("command"):
+                self._term_wait(0.6)
+                e["w"].type_text(str(a["command"]), enter=True)
+            return {"ok": True, "tab": n, "name": e["name"]}
+        if tool_name in ("terminal_type", "terminal_screen"):
+            i, e, err = self._term_pick(chat, a.get("tab"))
+            if err:
+                return err
+            if tool_name == "terminal_type":
+                unknown = e["w"].type_text(str(a.get("text") or ""),
+                                           keys=a.get("keys") or (),
+                                           enter=bool(a.get("enter", True)))
+                if unknown:
+                    return {"error": f"Unknown keys: {', '.join(unknown)}. Known: "
+                                     "enter, tab, esc, backspace, space, up, down, left, "
+                                     "right, home, end, pageup, pagedown, delete, ctrl-<letter>."}
+            try:
+                wait = float(a.get("wait", 2 if tool_name == "terminal_type" else 0) or 0)
+            except (TypeError, ValueError):
+                wait = 0
+            if wait > 0:
+                self._term_wait(min(wait, 120))
+            return {"tab": i + 1, "name": e["name"], **self._term_state(e),
+                    "screen": e["w"].read_screen()}
+        if tool_name == "run_command":
+            i, e, err = self._term_pick(chat, a.get("tab"), create=True)
+            if err:
+                return err
+            fg = e["w"].foreground()
+            if fg not in ("", "?"):
+                last = next((ln for ln in reversed(e["w"].read_screen().split("\n"))
+                             if ln.strip()), "").rstrip()
+                if not (fg == "ssh" and last.endswith(self._PROMPT_ENDS)):
+                    return {"error": (f"Terminal {i + 1} ({e['name']}) is held by "
+                                      f"'{fg}', not at a shell prompt (its last line: "
+                                      f"{last[-120:]!r}). A command typed there would go "
+                                      f"to that program. Use terminal_type to talk to "
+                                      f"it and terminal_screen to read it, run in "
+                                      f"another terminal, or open one with terminal_open.")}
+            return None
+        return None
 
     def _on_tab_clicked(self, index):
         self._maybe_refresh_memory(index)
@@ -9554,6 +9684,10 @@ enabled = true
                 self._chat_stack.setCurrentIndex(0)
         self._render_participants()
         self._mp_show_active()
+        if getattr(self, "terminal", None) is not None:
+            self.terminal.show_for(self._active_tab_id, self._terminal_owner_title())
+            if self.tabs.currentWidget() is self.terminal:
+                self.terminal.ensure_one()
         self._paint_token_meter()
         if getattr(self, "stop_btn", None) is not None:
             self.stop_btn.setVisible(self._task_running)
@@ -9649,6 +9783,8 @@ enabled = true
         self._chat_ctxs.pop(tab_id, None)
         getattr(self, "_machines", {}).pop(tab_id, None)
         getattr(self, "_mp_states", {}).pop(tab_id, None)
+        if getattr(self, "terminal", None) is not None:
+            self.terminal.drop_chat(tab_id)
         self._canvas_drop(tab_id)
         if self._active_tab_id == tab_id:
             self._active_tab_id = "local"
@@ -18452,14 +18588,22 @@ enabled = true
                 arguments["task"] = (
                     (tarea or original)
                     + "\n\n" + t("tools.browse_verbatim", text=original))
+        if self.terminal is not None and (
+                tool_name.startswith("terminal_") or tool_name == "run_command"):
+            _held = self._terminal_tool(tool_name, arguments)
+            if _held is not None:
+                return json.dumps(_held, ensure_ascii=False)
         if tool_name == "run_command" and self.terminal is not None:
+            _chat = getattr(self._tls, "tab_id", None) or self._active_tab_id or "local"
+            _ti, _te, _ = self._term_pick(_chat, (arguments or {}).get("tab"), create=True)
             cmd = arguments.get("command", "")
             timeout = arguments.get("timeout") or self.config.getint(
                 "CHAT", "terminal_timeout", fallback=300)
             args_preview = cmd[:120]
             self.thread_msg(t("msg.terminal_call", args=args_preview), "system")
             t0 = time.time()
-            result = self.terminal.execute_for_llm(cmd, timeout=timeout)
+            result = _te["w"].execute_for_llm(cmd, timeout=timeout)
+            result["tab"], result["name"] = _ti + 1, _te["name"]
             dur = round(time.time() - t0, 1)
             result_str = json.dumps(result, ensure_ascii=False)
             preview = result_str[:200]

@@ -2933,5 +2933,11 @@
   "ar.n_tries_one": "{n} intento",
   "ar.n_tries_many": "{n} intentos",
   "ar.n_better_one": "{n} mejora",
-  "ar.n_better_many": "{n} mejoras"
+  "ar.n_better_many": "{n} mejoras",
+  "term.of": "Terminales de {title}",
+  "term.new_tip": "Una terminal nueva para esta conversación",
+  "term.rename": "Renombrar terminal",
+  "term.rename_prompt": "Nombre:",
+  "term.close_tip": "Cerrar esta terminal",
+  "term.empty": "Esta conversación no tiene terminales: + abre una"
 }

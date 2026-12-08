@@ -3755,6 +3755,12 @@ def _cmd_cwd(cwd):
     return c if c and os.path.isdir(c) else (cwd or None)
 
 
+def _no_terminal():
+    return {"error": "There is no terminal window on this side: the terminals live in "
+                     "the HOPLITA window, and this turn runs without one. run_command "
+                     "and exec_command run here without a terminal."}
+
+
 def tool_run_command(command, cwd=None, timeout=60):
     cwd = _cmd_cwd(cwd)
     for danger in ('rm -rf /', 'format c:', 'mkfs', 'dd if=/dev/zero'):
@@ -10845,8 +10851,16 @@ def register_tools():
                                        a.get("first", ""), a.get("context", ""))},
         "search_web":             {"desc": "For anything you need to know AND DO NOT ALREADY HAVE. If one of the user's saved SKILLS covers this, use that instead — a skill exists precisely because the generic web answer was not good enough, and a saved skill beats a search every time. Check the user's saved memory first — it is in front of you and it is authoritative about their world: who the people in their life are, what they decided, what they own. No web search can confirm those, and going to the web for them makes you answer 'I could not verify it' about something you were told. For everything else — who, what, when, how much, does it exist — this is the default. One request, and it usually comes back already written with citations. Returns 'kind':'answer' (an answer with sources) or 'kind':'sources' (raw sources you must synthesize yourself) — check the 'provider'/'kind' field. Try this BEFORE browse_web, which drives a real browser and costs minutes.",
                                    "fn": lambda a: tool_search_web(a["query"])},
-        "run_command":            {"desc": f"Run a command ({platform.system()}). Pass `timeout` in SECONDS for anything that is not instant — an install, a build, a migration, a test suite. When it is cut short you get exit_code -1 with only part of the output: that is the clock running out, NOT the command failing, so re-run it with a bigger timeout instead of concluding anything from the fragment.",
+        "run_command":            {"desc": f"Run a command ({platform.system()}) in a terminal of this conversation that the person sees (`tab`: its number or name, from terminal_tabs; the first when omitted, opened if there is none). A terminal held by a program (an ssh session inside a program, an editor, an interactive agent) refuses it: talk to that program with terminal_type. Pass `timeout` in SECONDS for anything that is not instant — an install, a build, a migration, a test suite. When it is cut short you get exit_code -1 with only part of the output: that is the clock running out, NOT the command failing, so re-run it with a bigger timeout instead of concluding anything from the fragment.",
                                    "fn": lambda a: tool_run_command(a["command"], a.get("cwd"), a.get("timeout", 60))},
+        "terminal_tabs":          {"desc": "List the terminals of this conversation (the person's Terminal page shows them as tabs): each one's number, name, what holds it (shell, ssh, or the program running) and its last line. Other conversations' terminals are not reachable.",
+                                   "fn": lambda a: _no_terminal()},
+        "terminal_open":          {"desc": "Open a new terminal in this conversation, with an optional name and a first command typed into it (e.g. an ssh to a machine). Returns its number.",
+                                   "fn": lambda a: _no_terminal()},
+        "terminal_type":          {"desc": "Type into a terminal of this conversation as a person would: `text`, then named `keys` (enter, tab, esc, up, down, ctrl-c...), then Enter unless enter=false. For programs that hold a terminal: an interactive agent, an editor, a REPL, an ssh session. Returns the screen after `wait` seconds (default 2).",
+                                   "fn": lambda a: _no_terminal()},
+        "terminal_screen":        {"desc": "Read what a terminal of this conversation shows right now, whatever program drew it, after `wait` seconds (default 0). Use it to follow a program you typed into with terminal_type.",
+                                   "fn": lambda a: _no_terminal()},
         "exec_command":           {"desc": "Run a shell command ON ITS OWN, outside the shared terminal: nobody watches it, its whole output goes to a file (the tail comes back with exit_code, duration_s and output_path), and several can run at once. Use it for checks, builds, test suites and anything the person does not need to see run; run_command is the terminal the person watches and works in with you. For something long, start it with background_run(tool='exec_command', ...) and go on.",
                                    "fn": lambda a: tool_exec_command(a["command"], a.get("cwd"), a.get("timeout", 600))},
         "background_run":         {"desc": "Run ANY tool in the background: it answers at once with a job id and the tool runs on its own; its result reaches you as a message when it lands — in this turn if you are still working, or as this conversation's next turn if you ended it. Use it for anything that takes long (a test suite, a build, a slow fetch, a long browse) so you keep working, or end your turn and get woken. Never wait for it by polling. background_stop(job_id) cancels it.",
@@ -11515,7 +11529,11 @@ def register_tool_params():
         "plan_and_orchestrate":   {"properties": {"task": {"type": "string"}}, "required": ["task"]},
         "call_council":           {"properties": {"topic": {"type": "string", "description": "The matter, stated so it stands on its own: nobody sitting down has read your conversation."}, "members": {"type": "array", "items": {"type": "string"}, "description": "Pool aliases that take a seat. Empty = every pool model that sits on councils except you. The model asking never sits: naming yourself, or 'base', seats nobody."}, "first": {"type": "string", "description": "Who answers first — the one the others examine. Empty = the first of the list."}, "context": {"type": "string", "description": "What they need that does not belong in the statement of the matter: what you already tried, what came back, the constraints."}}, "required": ["topic"]},
         "search_web":             {"properties": {"query": {"type": "string"}}, "required": ["query"]},
-        "run_command":            {"properties": {"command": {"type": "string"}, "cwd": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds to wait. Raise it well above the default for installs, builds, migrations and test suites — 300 or more."}}, "required": ["command"]},
+        "terminal_tabs":          {"properties": {}},
+        "terminal_open":          {"properties": {"name": {"type": "string", "description": "What to call it (e.g. the machine it will reach)."}, "command": {"type": "string", "description": "A first command to type into it."}}},
+        "terminal_type":          {"properties": {"tab": {"type": "string", "description": "The terminal's number or name (terminal_tabs)."}, "text": {"type": "string"}, "keys": {"type": "array", "items": {"type": "string"}, "description": "Named keys pressed after the text: enter, tab, esc, backspace, space, up, down, left, right, home, end, pageup, pagedown, delete, ctrl-<letter>."}, "enter": {"type": "boolean", "description": "Press Enter at the end (default true)."}, "wait": {"type": "number", "description": "Seconds before reading the screen back (default 2)."}}, "required": ["tab"]},
+        "terminal_screen":        {"properties": {"tab": {"type": "string", "description": "The terminal's number or name (terminal_tabs)."}, "wait": {"type": "number", "description": "Seconds to wait before reading it (default 0)."}}, "required": ["tab"]},
+        "run_command":            {"properties": {"command": {"type": "string"}, "tab": {"type": "string", "description": "Which terminal of this conversation: its number or name (terminal_tabs). The first when omitted."}, "cwd": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds to wait. Raise it well above the default for installs, builds, migrations and test suites — 300 or more."}}, "required": ["command"]},
         "exec_command":           {"properties": {"command": {"type": "string"}, "cwd": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds to wait (default 600). A cut returns exit_code -1 with the partial output and the file that holds it."}}, "required": ["command"]},
         "background_run":         {"properties": {"tool": {"type": "string", "description": "the tool's exact name (any tool you have, including the shelved ones)"}, "arguments": {"type": "object", "description": "its arguments", "additionalProperties": True}, "label": {"type": "string", "description": "a few words that say what this job is for; they come back with its result"}}, "required": ["tool"]},
         "background_watch":       {"properties": {"label": {"type": "string", "description": "what this watch is for"}, "every_s": {"type": "integer", "description": "seconds between probes (minimum 5, default 30)"}, "file": {"type": "string", "description": "a path: fires when it appears, disappears or changes"}, "command": {"type": "string", "description": "a shell command: fires when its exit code or output changes"}, "cwd": {"type": "string", "description": "the directory the command runs in"}, "tool": {"type": "string", "description": "a tool to call each round: fires when its result changes"}, "arguments": {"type": "object", "description": "the tool's arguments", "additionalProperties": True}, "wake": {"type": "string", "enum": ["change", "always"], "description": "change (default) = only when the probe's answer differs from the last round; always = every round"}, "until_s": {"type": "integer", "description": "life limit in seconds (0 = none)"}, "job_id": {"type": "string", "description": "an existing watch to re-pace or re-label instead of starting one"}}, "required": []},
@@ -13653,7 +13671,9 @@ def _unavailable_tools():
     return set(_PICTURE_TOOLS) if not _image_cfg()[0] else set()
 
 
-_SAME_DOOR = {"exec_command": "run_command", "code_worktree": "git_branch"}
+_SAME_DOOR = {"exec_command": "run_command", "code_worktree": "git_branch",
+              "terminal_tabs": "run_command", "terminal_open": "run_command",
+              "terminal_type": "run_command", "terminal_screen": "run_command"}
 
 
 def _door_of(name):

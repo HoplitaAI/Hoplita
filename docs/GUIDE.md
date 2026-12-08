@@ -468,7 +468,8 @@ A mailbox is a credential of kind **Mailbox (IMAP)**: address, password, IMAP an
 
 | Tool | Description |
 |------|-------------|
-| `run_command` | Run a system command (with a minimal blocklist of destructive commands) |
+| `run_command` | Run a system command in a terminal of the conversation, the person watching (`tab` picks which); one held by a program is refused |
+| `terminal_tabs` · `terminal_open` · `terminal_type` · `terminal_screen` | The conversation's terminals: list them, open one, type into the program holding one (an interactive agent, an editor, a REPL, ssh) and read its screen. Behind `run_command`'s door |
 | `exec_command` | Run a command on its own, outside the shared terminal: its whole output goes to a file and the tail comes back; several can run at once |
 | `read_file` | Read a file |
 | `list_dir` | List a directory |
@@ -655,7 +656,7 @@ The main window's tabs:
 | **Tools** | The firewall: enable/disable tools globally |
 | **Memory** | Sub-tabs **Facts**, **Lessons**, **Experience**, **Conversations** and **Proposals**. Facts shows **Live** and **Archive** apart, each with its count; the archive with its size and **Empty archive…**. Proposals lists what the memory pass did on its own, each with **↩ Undo**, and **🔎 Curate memory** runs the pass over the whole store. It refreshes when you click the tab |
 | **Canvas** | The agent's free visual surface, one per chat tab, as a curtain that slides over its transcript from the right (**Canvas** on the federation line, the line above the chat tabs, shows or hides it; ⤢ on its bar puts it over the whole page): charts, pages, generated pictures (as figures; **Save as…** writes them to files); `canvas_eval`/`canvas_see` let the model check what it drew |
-| **Terminal** | An embedded terminal (Linux/macOS) |
+| **Terminal** | Terminals in tabs, like Konsole (Linux/macOS): each conversation has its own, the page shows the ones of the conversation on screen, **+** opens one, × closes it, a double click renames it, and closing the conversation closes them. Its model reaches only its own: `run_command` by number or name, and the `terminal_*` tools to drive what runs in one (ssh, tmux, an interactive agent) |
 | **Contacts** | Federation: identity, contacts, presence, permissions |
 | **Research** | Autoresearch: a way in that shows what a challenge is; your challenges as stories (the gain, its line, what it does now), each with its measure and curve, what got better in words, a model to ask about it, and every attempt whole inside; the federation's challenges, read whole before joining; and a new challenge talked through with a model, measured or judged in words, its evaluator tried before it runs. Its own section below |
 

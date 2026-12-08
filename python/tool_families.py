@@ -8,6 +8,8 @@ _EXACT = {
     "search_web": "web", "browse_web": "web", "scrape_url": "web",
     "screenshot_web": "web", "call_api": "web",
     "run_command": "system", "exec_command": "system",
+    "terminal_tabs": "system", "terminal_open": "system",
+    "terminal_type": "system", "terminal_screen": "system",
     "read_file": "system", "read_folder": "system",
     "see_image": "system",
     "list_dir": "system", "edit_file": "system", "generate_pdf": "system",
