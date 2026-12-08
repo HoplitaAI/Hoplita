@@ -3425,8 +3425,14 @@ class ChatAssistantWindow(QMainWindow):
             return
         menu = QMenu(self)
         if tab.get("kind") == "shared":
-            act_leave = menu.addAction(t("conv.leave"))
-            if menu.exec(gpos) is act_leave:
+            import conv_share as _cs
+            act_keep = menu.addAction(t("conv.keep"))
+            act_leave = menu.addAction(t("conv.close_ended") if tab.get("ended")
+                                       else t("conv.leave"))
+            chosen = menu.exec(gpos)
+            if chosen is act_keep:
+                _cs.keep_copy(self, tab_id)
+            elif chosen is act_leave:
                 self._close_chat_tab(tab_id)
             return
         if tab.get("kind") in ("green", "red"):
@@ -9213,6 +9219,9 @@ enabled = true
             ctx.job_name = sess.get("job_name") or ""
             ctx.job_session = ctx.session_uuid if ctx.job_id else None
             ctx.conv = sess.get("conv") or None
+            if ctx.conv:
+                import conv_share as _cs
+                QTimer.singleShot(0, lambda _t=tid: _cs.verify_hosted(self, _t))
             self._chat_ctxs[tid] = ctx
             self._tu_restore(sess, tid)
             self._machine_restore(sess, tid)
@@ -14986,6 +14995,10 @@ enabled = true
                 self._expand_qa_review(int(href.rsplit(":", 1)[1]), event)
             except ValueError:
                 return False
+            return True
+        if href.startswith("hoplita:conv:keep:"):
+            import conv_share as _cs
+            _cs.keep_copy(self, _cs.shared_id(href.rsplit(":", 1)[1]))
             return True
         if href.startswith(("hoplita:conv:open:", "hoplita:conv:decline:")):
             import conv_share as _cs

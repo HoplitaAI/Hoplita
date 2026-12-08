@@ -80,16 +80,22 @@ class SendDialog(QDialog):
         return self.who.currentText(), "write" if self.write.isChecked() else "read"
 
 
-def _talk_only(history):
+def clean_history(history, with_tools=False):
+    import fed_agent
     out = []
     for m in history or []:
         r = m.get("role")
-        if r not in ("user", "assistant"):
+        if r == "user":
+            said = fed_agent.user_said(m)
+            if said.strip():
+                out.append({"role": "user", "content": said})
             continue
-        c = m.get("content")
-        if not isinstance(c, str) or not c.strip():
+        if not with_tools:
+            c = m.get("content")
+            if r == "assistant" and isinstance(c, str) and c.strip():
+                out.append({"role": "assistant", "content": c})
             continue
-        out.append({"role": r, "content": c})
+        out.append(m)
     return out
 
 
@@ -106,7 +112,8 @@ def send_copy(w, tab_id):
     if not dlg.exec():
         return
     to, with_tools = dlg.values()
-    hist = w._flatten_pictures(ctx.history) if with_tools else _talk_only(ctx.history)
+    hist = clean_history(w._flatten_pictures(ctx.history) if with_tools else ctx.history,
+                         with_tools)
     body = {"to": to, "title": w._tab_by_id(tab_id).get("title", ""), "history": hist,
             "html": w._chat_view(tab_id).toHtml(), "canvas": w._canvas(tab_id).get("html", "")}
 
@@ -134,6 +141,7 @@ def invite(w, tab_id):
         ctx.conv = {"id": uuid.uuid4().hex, "guests": {}}
     body = {"conv": ctx.conv["id"], "to": to, "mode": mode,
             "title": w._tab_by_id(tab_id).get("title", ""),
+            "history": clean_history(ctx.history),
             "html": w._chat_view(tab_id).toHtml(), "canvas": w._canvas(tab_id).get("html", "")}
 
     def done(r):
@@ -171,8 +179,27 @@ def after_turn(w, tab_id):
     ctx.conv_author = ""
     body = {"conv": ctx.conv["id"], "html": w._chat_view(tab_id).toHtml(),
             "canvas": w._canvas(tab_id).get("html", ""),
+            "history": clean_history(ctx.history),
             "title": (w._tab_by_id(tab_id) or {}).get("title", "")}
     _bg(w, lambda: _mcp(w, "/agent/conv/state", body, timeout=120))
+
+
+def verify_hosted(w, tab_id):
+    ctx = w._chat_ctxs.get(tab_id)
+    if ctx is None or not getattr(ctx, "conv", None):
+        return
+    conv = ctx.conv.get("id", "")
+
+    def done(r):
+        c = w._chat_ctxs.get(tab_id)
+        if c is None or (getattr(c, "conv", None) or {}).get("id") != conv:
+            return
+        if (r or {}).get("ok") is not True:
+            return
+        g = dict(r.get("guests") or {})
+        c.conv = {"id": conv, "guests": g} if g else None
+        w._render_chat_tabs()
+    _bg(w, lambda: _mcp(w, f"/agent/conv/hosted?conv={conv}", timeout=20), done)
 
 
 def run_guest(w, tab_id, who, text):
@@ -210,6 +237,8 @@ def end_hosted(w, tab_id):
     if ctx is None or not guests(ctx):
         return
     conv = ctx.conv["id"]
+    ctx.conv = None
+    w._autosave_tab(tab_id)
     threading.Thread(target=lambda: _mcp(w, "/agent/conv/end", {"conv": conv}),
                      daemon=True).start()
 
@@ -219,7 +248,7 @@ def shared_id(conv):
     return f"conv:{conv}"
 
 
-def open_shared(w, conv, host, title, mode, html="", canvas="", switch=True):
+def open_shared(w, conv, host, title, mode, html="", canvas="", switch=True, history=None):
     tid = shared_id(conv)
     tab = w._tab_by_id(tid)
     if tab is None:
@@ -229,6 +258,8 @@ def open_shared(w, conv, host, title, mode, html="", canvas="", switch=True):
     else:
         tab["mode"] = mode or tab.get("mode", "read")
         tab.pop("ended", None)
+    if history is not None:
+        w._tab_by_id(tid)["_history"] = list(history)
     if html:
         w._chat_view(tid).load_html(html)
     if canvas:
@@ -318,7 +349,8 @@ def take(w, offer_id, accept=True):
             w._autosave_tab(new)
         else:
             new = open_shared(w, r["conv"], r["host"], r.get("title", ""), r.get("mode", "read"),
-                              r.get("html", ""), r.get("canvas", ""))
+                              r.get("html", ""), r.get("canvas", ""),
+                              history=r.get("history") or [])
             _say(w, new, t("conv.joined_write" if r.get("mode") == "write"
                            else "conv.joined_read", who=r.get("host")))
     _bg(w, lambda: _mcp(w, "/agent/conv/take", {"id": offer_id, "accept": accept},
@@ -345,6 +377,8 @@ def on_event(w, peer, ev):
             w._chat_view(tid).load_html(ev["html"])
         if ev.get("canvas"):
             w._canvas(tid)["html"] = ev["canvas"]
+        if "history" in ev:
+            tab["_history"] = list(ev.get("history") or [])
         w._session_waiting.discard(tid)
         w._tabs_working_check()
     elif et == "conv_event":
@@ -377,6 +411,10 @@ def on_event(w, peer, ev):
             w._session_waiting.discard(tid)
             _say(w, tid, t("conv.ended_by_host" if ev.get("why") != "removed"
                            else "conv.removed_by_host", who=ev.get("from")), "#f59e0b")
+            w._append_html_to_tab(tid, w._msg_html(
+                t("label.system"), f'<span style="color:#e9efee">{t("conv.keep_offer")}'
+                f' &nbsp;<a href="hoplita:conv:keep:{_h.escape(conv)}">{t("conv.keep")}</a></span>',
+                "#eecb88"))
             w._render_chat_tabs()
             return
         hid = host_tab(w, conv)
@@ -385,3 +423,19 @@ def on_event(w, peer, ev):
             _say(w, hid, t("conv.guest_left", who=ev.get("from")))
             w._render_chat_tabs()
             w._autosave_tab(hid)
+
+
+def keep_copy(w, tid):
+    tab = w._tab_by_id(tid)
+    if tab is None or tab.get("kind") != "shared":
+        return None
+    new = w._make_local_tab(f'{tab.get("title", "")}', switch=True)
+    ctx = w._chat_ctxs[new]
+    ctx.history = list(tab.get("_history") or [])
+    w._chat_view(new).load_html(w._chat_view(tid).toHtml())
+    cv = w._canvas(tid).get("html", "")
+    if cv:
+        w._canvas(new)["html"] = cv
+    _say(w, new, t("conv.kept", who=tab.get("peer", "")))
+    w._autosave_tab(new)
+    return new

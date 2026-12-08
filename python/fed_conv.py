@@ -98,9 +98,10 @@ def send_copy(to, title, history, html, canvas=""):
     return {"ok": True, "dropped": dropped}
 
 
-def invite(conv, to, mode, title, html, canvas=""):
+def invite(conv, to, mode, title, html, canvas="", history=None):
     mode = "write" if mode == "write" else "read"
-    body, dropped = _fit({"html": html or "", "canvas": canvas or ""})
+    body, dropped = _fit({"html": html or "", "canvas": canvas or "",
+                          "history": history or []})
     if body is None:
         return {"ok": False, "error": "the conversation is too big to send in one piece"}
     with _lock:
@@ -114,11 +115,12 @@ def invite(conv, to, mode, title, html, canvas=""):
             "dropped": dropped}
 
 
-def push_state(conv, html, canvas="", title=""):
+def push_state(conv, html, canvas="", title="", history=None):
     h = hosted(conv)
     if not h.get("guests"):
         return {"ok": True, "sent": 0}
-    body, _d = _fit({"html": html or "", "canvas": canvas or ""})
+    body, _d = _fit({"html": html or "", "canvas": canvas or "",
+                     "history": history or []})
     if body is None:
         return {"ok": False, "error": "too big"}
     sent = 0

@@ -513,6 +513,15 @@ Right-click a chat tab:
   machine and none of their tools are used.
 - **In this conversation (n)** lists who is in it; choosing one removes them.
   Closing the tab ends it for everyone; a guest closing theirs leaves it.
+- The conversation is kept by the host only: it is the host's own tab, saved
+  after every turn, the guests' messages in it signed with their names. A
+  guest's tab is a view of it and is not saved; right-click it (or the link
+  shown when it ends) → **Save a copy** makes a conversation of the guest's
+  own, with what was said and the transcript, to go on with their model.
+  Reopened from History, a conversation that ended is shared with nobody.
+- What leaves, in a copy or a shared conversation, is what was said: the
+  blocks HOPLITA adds in front of your messages for the model (working memory,
+  facts, fixed context) never go.
 
 Who may send what is checked by the receiving side before anything is opened:
 a guest's message is taken only from a contact you invited to write, and a
