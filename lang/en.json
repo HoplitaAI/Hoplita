@@ -2942,7 +2942,6 @@
   "term.rename_prompt": "Name:",
   "term.close_tip": "Close this terminal",
   "term.failed": "Opening a terminal failed: {error}",
-  "term.new": "Terminal",
   "term.open": "Open a terminal",
   "term.tab_tip": "Double click to rename it; right click for more",
   "term.menu_new": "New terminal  (Ctrl+Shift+T)",

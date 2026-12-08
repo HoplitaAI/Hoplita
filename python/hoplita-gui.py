@@ -5287,7 +5287,7 @@ enabled = true
                             "rename": t("term.rename"),
                             "rename_prompt": t("term.rename_prompt"),
                             "empty": t("term.empty"), "close_tip": t("term.close_tip"),
-                            "failed": t("term.failed"), "new": t("term.new"),
+                            "failed": t("term.failed"),
                             "open": t("term.open"), "tab_tip": t("term.tab_tip"),
                             "menu_new": t("term.menu_new"), "menu_close": t("term.menu_close")},
                     css={"bar": f"#termHead{{background:{u['panel']};"
@@ -5303,9 +5303,14 @@ enabled = true
                                     f"padding:0 12px;font-size:12px;}}"
                                     f"QPushButton:hover{{color:{u['ink']};border-color:{u['line3']};"
                                     f"background:{u['panel2']};}}"),
-                         "close": (f"QToolButton{{background:transparent;color:{u['dim']};"
-                                   f"border:none;padding:0 0 1px 4px;font-size:14px;}}"
-                                   f"QToolButton:hover{{color:{u['red']};}}"),
+                         "close": (f"QToolButton{{background:transparent;color:{u['ink2']};"
+                                   f"border:none;border-radius:4px;padding:0 3px 2px 3px;"
+                                   f"margin-left:6px;font-size:17px;font-weight:600;}}"
+                                   f"QToolButton:hover{{color:{u['red']};background:{u['line2']};}}"),
+                         "add": (f"QPushButton{{background:transparent;color:{u['acc']};"
+                                 f"border:none;border-radius:14px;padding:0 0 3px 0;"
+                                 f"font-size:28px;font-weight:500;}}"
+                                 f"QPushButton:hover{{background:{u['line2']};color:{u['ink']};}}"),
                          "label": f"color:{u['ink']};font-size:12px;padding-right:6px;"})
                 self.terminal.show_for(getattr(self, "_active_tab_id", None) or "local",
                                        self._terminal_owner_title())

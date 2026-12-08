@@ -55,12 +55,12 @@ class TerminalTabs(QWidget):
         head.customContextMenuRequested.connect(
             lambda pos: self._menu(head.mapToGlobal(pos), -1))
         hl.addWidget(self.bar)
-        self.add_btn = QPushButton("+  " + self._L.get("new", ""))
+        self.add_btn = QPushButton("+")
         self.add_btn.setToolTip(self._L.get("new_tip", ""))
-        self.add_btn.setFixedHeight(26)
+        self.add_btn.setFixedSize(34, 30)
         self.add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        if css.get("button"):
-            self.add_btn.setStyleSheet(css["button"])
+        if css.get("add"):
+            self.add_btn.setStyleSheet(css["add"])
         self.add_btn.clicked.connect(lambda: self.open_terminal(self._chat, focus=True))
         hl.addWidget(self.add_btn)
         hl.addStretch(1)
@@ -241,7 +241,6 @@ class TerminalTabs(QWidget):
             return
         cur = min(max(cur, 0), len(grp) - 1)
         self.bar.setCurrentIndex(cur)
-        self._close_marks(cur)
         self.stack.setCurrentWidget(grp[cur]["w"])
 
     def _close_widget(self, w):
@@ -277,14 +276,7 @@ class TerminalTabs(QWidget):
         elif got is not None and got is a_close:
             self.close_terminal(self._chat, i)
 
-    def _close_marks(self, cur):
-        for i in range(self.bar.count()):
-            b = self.bar.tabButton(i, QTabBar.ButtonPosition.RightSide)
-            if b is not None:
-                b.setVisible(i == cur)
-
     def _on_current(self, i):
-        self._close_marks(i)
         grp = self._groups.get(self._chat) or []
         if 0 <= i < len(grp):
             self.stack.setCurrentWidget(grp[i]["w"])
