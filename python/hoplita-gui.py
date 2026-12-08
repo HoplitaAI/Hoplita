@@ -5287,7 +5287,9 @@ enabled = true
                             "rename": t("term.rename"),
                             "rename_prompt": t("term.rename_prompt"),
                             "empty": t("term.empty"), "close_tip": t("term.close_tip"),
-                            "failed": t("term.failed")},
+                            "failed": t("term.failed"), "new": t("term.new"),
+                            "open": t("term.open"), "tab_tip": t("term.tab_tip"),
+                            "menu_new": t("term.menu_new"), "menu_close": t("term.menu_close")},
                     css={"bar": f"#termHead{{background:{u['panel']};"
                                 f"border-bottom:1px solid {u['line2']};}}"
                                 f"QTabBar::tab{{background:transparent;color:{u['ink2']};"
@@ -5298,7 +5300,7 @@ enabled = true
                                 f"QTabBar::tab:hover{{color:{u['ink']};}}",
                          "button": (f"QPushButton{{background:transparent;color:{u['ink2']};"
                                     f"border:1px solid {u['line2']};border-radius:7px;"
-                                    f"padding:0;font-size:15px;}}"
+                                    f"padding:0 12px;font-size:12px;}}"
                                     f"QPushButton:hover{{color:{u['ink']};border-color:{u['line3']};"
                                     f"background:{u['panel2']};}}"),
                          "close": (f"QToolButton{{background:transparent;color:{u['dim']};"

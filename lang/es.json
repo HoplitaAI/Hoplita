@@ -2937,10 +2937,15 @@
   "ar.n_better_one": "{n} mejora",
   "ar.n_better_many": "{n} mejoras",
   "term.of": "Terminales de {title}",
-  "term.new_tip": "Una terminal nueva para esta conversación",
+  "term.new_tip": "Una terminal nueva para esta conversación (Ctrl+Shift+T)",
   "term.rename": "Renombrar terminal",
   "term.rename_prompt": "Nombre:",
   "term.close_tip": "Cerrar esta terminal",
   "term.failed": "No se pudo abrir la terminal: {error}",
+  "term.new": "Terminal",
+  "term.open": "Abrir una terminal",
+  "term.tab_tip": "Doble clic para renombrarla; clic derecho para más",
+  "term.menu_new": "Nueva terminal  (Ctrl+Shift+T)",
+  "term.menu_close": "Cerrar  (Ctrl+Shift+W)",
   "term.empty": "Esta conversación no tiene terminales: + abre una"
 }

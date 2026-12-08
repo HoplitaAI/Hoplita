@@ -3,9 +3,10 @@ import threading
 import traceback
 
 from PyQt6.QtCore import Qt, QThread, QCoreApplication, pyqtSignal
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabBar,
                              QStackedWidget, QPushButton, QLabel, QInputDialog,
-                             QToolButton)
+                             QToolButton, QMenu)
 
 
 class TerminalTabs(QWidget):
@@ -47,22 +48,55 @@ class TerminalTabs(QWidget):
         self.bar.currentChanged.connect(self._on_current)
         self.bar.tabCloseRequested.connect(lambda i: self.close_terminal(self._chat, i))
         self.bar.tabBarDoubleClicked.connect(self._rename_at)
-        hl.addWidget(self.bar, 1)
-        self.add_btn = QPushButton("+")
+        self.bar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.bar.customContextMenuRequested.connect(
+            lambda pos: self._menu(self.bar.mapToGlobal(pos), self.bar.tabAt(pos)))
+        head.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        head.customContextMenuRequested.connect(
+            lambda pos: self._menu(head.mapToGlobal(pos), -1))
+        hl.addWidget(self.bar)
+        self.add_btn = QPushButton("+  " + self._L.get("new", ""))
         self.add_btn.setToolTip(self._L.get("new_tip", ""))
-        self.add_btn.setFixedSize(28, 26)
+        self.add_btn.setFixedHeight(26)
+        self.add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         if css.get("button"):
             self.add_btn.setStyleSheet(css["button"])
         self.add_btn.clicked.connect(lambda: self.open_terminal(self._chat, focus=True))
         hl.addWidget(self.add_btn)
+        hl.addStretch(1)
         lay.addWidget(head)
         self.stack = QStackedWidget()
-        self._empty = QLabel(self._L.get("empty", ""))
-        self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty = QWidget()
+        el = QVBoxLayout(self._empty)
+        el.addStretch(1)
+        self._empty_text = QLabel(self._L.get("empty", ""))
+        self._empty_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty_text.setWordWrap(True)
         if css.get("label"):
-            self._empty.setStyleSheet(css["label"])
+            self._empty_text.setStyleSheet(css["label"])
+        el.addWidget(self._empty_text)
+        self.empty_btn = QPushButton("+  " + self._L.get("open", ""))
+        self.empty_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_btn.setFixedHeight(34)
+        if css.get("button"):
+            self.empty_btn.setStyleSheet(css["button"])
+        self.empty_btn.clicked.connect(lambda: self.open_terminal(self._chat, focus=True))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.empty_btn)
+        row.addStretch(1)
+        el.addLayout(row)
+        el.addStretch(1)
         self.stack.addWidget(self._empty)
         lay.addWidget(self.stack, 1)
+        ctx = Qt.ShortcutContext.WidgetWithChildrenShortcut
+        for keys, fn in (("Ctrl+Shift+T", lambda: self.open_terminal(self._chat, focus=True)),
+                         ("Ctrl+Shift+W", self._close_current),
+                         ("Ctrl+PgDown", lambda: self._step(1)),
+                         ("Ctrl+PgUp", lambda: self._step(-1))):
+            sc = QShortcut(QKeySequence(keys), self)
+            sc.setContext(ctx)
+            sc.activated.connect(fn)
 
     def on_gui(self, fn, timeout=30):
         app = QCoreApplication.instance()
@@ -188,6 +222,7 @@ class TerminalTabs(QWidget):
             self.bar.removeTab(0)
         for i, e in enumerate(grp):
             self.bar.addTab(f"{i + 1} · {e['name']}" if e["name"] != str(i + 1) else e["name"])
+            self.bar.setTabToolTip(i, self._L.get("tab_tip", ""))
             x = QToolButton()
             x.setText("×")
             x.setToolTip(self._L.get("close_tip", ""))
@@ -199,14 +234,14 @@ class TerminalTabs(QWidget):
         self.bar.blockSignals(False)
         self.owner.setText(self._L.get("of", "{title}").format(title=self._title))
         if not grp:
-            self._empty.setText(self._L.get("empty", "") + (
+            self._empty_text.setText(self._L.get("empty", "") + (
                 "\n\n" + self._L.get("failed", "{error}").format(error=self.failed)
                 if self.failed else ""))
-            self._empty.setWordWrap(True)
             self.stack.setCurrentWidget(self._empty)
             return
         cur = min(max(cur, 0), len(grp) - 1)
         self.bar.setCurrentIndex(cur)
+        self._close_marks(cur)
         self.stack.setCurrentWidget(grp[cur]["w"])
 
     def _close_widget(self, w):
@@ -216,7 +251,40 @@ class TerminalTabs(QWidget):
                 self.close_terminal(self._chat, i)
                 return
 
+    def _close_current(self):
+        i = self.bar.currentIndex()
+        if i >= 0:
+            self.close_terminal(self._chat, i)
+
+    def _step(self, d):
+        n = self.bar.count()
+        if n:
+            self.bar.setCurrentIndex((self.bar.currentIndex() + d) % n)
+
+    def _menu(self, gpos, i):
+        m = QMenu(self)
+        a_new = m.addAction(self._L.get("menu_new", "New terminal"))
+        a_ren = a_close = None
+        if i >= 0:
+            m.addSeparator()
+            a_ren = m.addAction(self._L.get("rename", "Rename"))
+            a_close = m.addAction(self._L.get("menu_close", "Close"))
+        got = m.exec(gpos)
+        if got is a_new:
+            self.open_terminal(self._chat, focus=True)
+        elif got is not None and got is a_ren:
+            self._rename_at(i)
+        elif got is not None and got is a_close:
+            self.close_terminal(self._chat, i)
+
+    def _close_marks(self, cur):
+        for i in range(self.bar.count()):
+            b = self.bar.tabButton(i, QTabBar.ButtonPosition.RightSide)
+            if b is not None:
+                b.setVisible(i == cur)
+
     def _on_current(self, i):
+        self._close_marks(i)
         grp = self._groups.get(self._chat) or []
         if 0 <= i < len(grp):
             self.stack.setCurrentWidget(grp[i]["w"])
