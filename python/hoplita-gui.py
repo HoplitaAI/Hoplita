@@ -1893,6 +1893,8 @@ class ChatCtx:
         self.council_ack = None
 
 
+MACHINE_SAVE_KEEP = 1200
+
 UI = {"bg": "#070c0d", "panel": "#0b1214", "panel2": "#0e171a",
       "line": "#16242a", "line2": "#1d2f36", "line3": "#2a4049",
       "ink": "#e9efee", "ink2": "#a9b6b5", "dim": "#6b7b7b",
@@ -8411,6 +8413,9 @@ enabled = true
             "tool_usage": {str(k): self._tu_for_save(v)
                            for k, v in sorted(self._tu_store().items())[-60:]
                            if v.get("tab") == tab_id and v.get("done")},
+            "machine": list((getattr(self, "_machines", {}).get(tab_id).log
+                             if getattr(self, "_machines", {}).get(tab_id) is not None
+                             else [])[-MACHINE_SAVE_KEEP:]),
             "code_project": getattr(ctx, "code_project", "") or "",
             "pinned_device": getattr(ctx, "pinned_device", None),
             "sync_id": getattr(ctx, "sync_id", "") or "",
@@ -8961,6 +8966,7 @@ enabled = true
             ctx.job_session = ctx.session_uuid if ctx.job_id else None
             self._chat_ctxs[tid] = ctx
             self._tu_restore(sess, tid)
+            self._machine_restore(sess, tid)
             self._chat_tabs.append({"id": tid, "kind": "local", "peer": None,
                                     "title": title, "history_ref": True})
             self._chat_view(tid).load_html(sess.get("html", "") or "")
@@ -14629,6 +14635,15 @@ enabled = true
             else:
                 self.turn_view.hide()
         self.turn_view.set_full(on)
+
+    def _machine_restore(self, sess, tab_id):
+        log = [e for e in (sess.get("machine") or [])
+               if isinstance(e, dict) and e.get("k") and e.get("t")]
+        if not log or getattr(self, "_machines", None) is None:
+            return
+        m = self._machine(tab_id)
+        if not m.log:
+            m.log = log
 
     def _tu_restore(self, sess, tab_id):
         store = self._tu_store()
