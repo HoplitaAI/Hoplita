@@ -13,7 +13,8 @@ from PyQt6.QtGui import QFont, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QMessageBox, QCheckBox, QComboBox, QDialog,
                              QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPlainTextEdit, QPushButton, QRadioButton,
-                             QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+                             QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+                             QApplication)
 
 CHAT_TAB = [
     ("CHAT", "agentic_max_iterations", "int", (1, 5000)),
@@ -1448,6 +1449,11 @@ class ConfigEditorDialog(QDialog):
     def _kv_tab(self, section, note_key):
         inner = QWidget()
         lay = QVBoxLayout(inner)
+        if section == "MCP_SERVERS":
+            lay.addWidget(self._mcp_panel())
+            adv = QLabel(self._t("cfg.mcp_advanced"))
+            adv.setStyleSheet("color:#e6edf7; font-size:13px; font-weight:600; margin-top:14px;")
+            lay.addWidget(adv)
         note = QLabel(self._t(note_key))
         note.setWordWrap(True)
         note.setStyleSheet("color:#e6edf7; font-size:12px;")
@@ -1485,38 +1491,166 @@ class ConfigEditorDialog(QDialog):
         if self._cp.has_section(section):
             for k, val in self._cp.items(section):
                 add_row(k, str(val))
-        if section == "MCP_SERVERS":
-            self._mcp_remote_rows(rows)
         btn = QPushButton("＋ " + self._t("cfg.add_entry"))
         btn.clicked.connect(lambda: add_row())
         lay.addWidget(btn)
         lay.addStretch(1)
         return self._scroll(inner)
 
-    def _mcp_remote_rows(self, rows):
+    def _mcp_api(self, path, body=None, timeout=60):
+        import requests
+        url = f"{self._mcp_url()}{path}"
         try:
-            import requests
-            st = requests.get(f"{self._mcp_url()}/agent/mcp_ext", timeout=4).json()
-            st = st.get("servers") or {}
-        except Exception:
-            st = {}
-        for row in rows:
-            name, val = row["k"].text().strip(), row["v"].text().strip()
-            if not val.startswith(("http:", "sse:")):
-                continue
-            info = st.get(name) or {}
-            lab = QLabel()
-            lab.setStyleSheet("color:#e6edf7; font-size:12px; padding:0 6px;")
-            state = info.get("state") or ("connected" if info.get("connected") else "")
-            lab.setText(self._t("cfg.mcp_state_" + state, n=info.get("tools", 0))
-                        if state in ("connected", "sign_in", "failed", "connecting") else "")
-            if info.get("error") and state == "failed":
+            r = (requests.get(url, timeout=timeout) if body is None
+                 else requests.post(url, json=body, timeout=timeout))
+            return r.json()
+        except Exception as e:
+            return {"ok": False, "error": str(e)[:200]}
+
+    def _mcp_panel(self):
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        title = QLabel(self._t("cfg.mcp_servers"))
+        title.setStyleSheet("color:#e6edf7; font-size:13px; font-weight:600;")
+        v.addWidget(title)
+        self._mcp_list = QVBoxLayout()
+        v.addLayout(self._mcp_list)
+        add = QLabel(self._t("cfg.mcp_add"))
+        add.setStyleSheet("color:#e6edf7; font-size:13px; font-weight:600; margin-top:10px;")
+        v.addWidget(add)
+        form = QHBoxLayout()
+        self._mcp_new_name = QLineEdit()
+        self._mcp_new_name.setPlaceholderText(self._t("cfg.mcp_add_name"))
+        self._mcp_new_name.setMaximumWidth(160)
+        self._mcp_new_value = QLineEdit()
+        self._mcp_new_value.setPlaceholderText(self._t("cfg.mcp_add_value"))
+        self._mcp_new_key = QLineEdit()
+        self._mcp_new_key.setPlaceholderText(self._t("cfg.mcp_add_key"))
+        self._mcp_new_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self._mcp_new_key.setMaximumWidth(180)
+        go = QPushButton(self._t("cfg.mcp_connect"))
+        go.clicked.connect(self._mcp_add_connect)
+        self._mcp_new_value.returnPressed.connect(self._mcp_add_connect)
+        form.addWidget(self._mcp_new_name)
+        form.addWidget(self._mcp_new_value, 1)
+        form.addWidget(self._mcp_new_key)
+        form.addWidget(go)
+        v.addLayout(form)
+        self._mcp_msg = QLabel("")
+        self._mcp_msg.setWordWrap(True)
+        self._mcp_msg.setStyleSheet("color:#e6edf7; font-size:12px;")
+        v.addWidget(self._mcp_msg)
+        self._mcp_refresh()
+        return box
+
+    def _mcp_state_text(self, info):
+        state = info.get("state") or ("connected" if info.get("connected") else "failed")
+        if info.get("connected"):
+            state = "connected"
+        txt = self._t("cfg.mcp_state_" + state, n=info.get("tools", 0)) \
+            if state in ("connected", "sign_in", "failed", "connecting") else state
+        return state, txt
+
+    def _mcp_refresh(self):
+        while self._mcp_list.count():
+            it = self._mcp_list.takeAt(0)
+            if it.widget():
+                it.widget().setParent(None)
+        st = (self._mcp_api("/agent/mcp_ext", timeout=6) or {}).get("servers")
+        if st is None:
+            lab = QLabel(self._t("cfg.mcp_no_mcp"))
+            lab.setStyleSheet("color:#e6edf7; font-size:12px;")
+            self._mcp_list.addWidget(lab)
+            return
+        if not st:
+            lab = QLabel(self._t("cfg.mcp_none"))
+            lab.setStyleSheet("color:#e6edf7; font-size:12px;")
+            self._mcp_list.addWidget(lab)
+        for name, info in sorted(st.items()):
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 2, 0, 2)
+            n = QLabel(name)
+            n.setStyleSheet("color:#e6edf7; font-weight:600; min-width:110px;")
+            h.addWidget(n)
+            val = ""
+            try:
+                val = self._cp.get("MCP_SERVERS", name, fallback="") or ""
+            except Exception:
+                pass
+            if val.startswith(("http:http", "sse:http")):
+                val = val.split(":", 1)[1] + ("  (SSE)" if val.startswith("sse:") else "")
+            a = QLabel(val or info.get("transport", ""))
+            a.setStyleSheet("color:#a9b6b5; font-size:12px;")
+            h.addWidget(a, 1)
+            state, txt = self._mcp_state_text(info)
+            lab = QLabel(txt)
+            lab.setStyleSheet("color:#e6edf7; font-size:12px; padding:0 8px;")
+            if info.get("error"):
                 lab.setToolTip(info["error"])
-            row["w"].layout().insertWidget(2, lab)
-            if state in ("sign_in", "failed") or info.get("sign_in"):
+            h.addWidget(lab)
+            if state in ("sign_in", "failed") and info.get("state"):
                 b = QPushButton(self._t("cfg.mcp_sign_in"))
-                b.clicked.connect(lambda _=False, n=name, l=lab: self._mcp_sign_in(n, l))
-                row["w"].layout().insertWidget(3, b)
+                b.clicked.connect(lambda _=False, nm=name, l=lab: self._mcp_sign_in(nm, l))
+                h.addWidget(b)
+            if info.get("state") == "connected":
+                b = QPushButton(self._t("cfg.mcp_sign_out"))
+                b.clicked.connect(lambda _=False, nm=name: self._mcp_sign_out(nm))
+                h.addWidget(b)
+            rm = QPushButton(self._t("cfg.mcp_remove"))
+            rm.clicked.connect(lambda _=False, nm=name: self._mcp_remove(nm))
+            h.addWidget(rm)
+            self._mcp_list.addWidget(row)
+
+    def _mcp_add_connect(self):
+        name = self._mcp_new_name.text().strip()
+        value = self._mcp_new_value.text().strip()
+        if not name or not value:
+            self._mcp_msg.setText(self._t("cfg.mcp_add_need"))
+            return
+        self._mcp_msg.setText(self._t("cfg.mcp_connecting", name=name))
+        QApplication.processEvents()
+        r = self._mcp_api("/agent/mcp_ext/save", {"name": name, "value": value,
+                                                  "key": self._mcp_new_key.text()}, timeout=90)
+        if not r.get("ok"):
+            self._mcp_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:200]))
+            return
+        name = r.get("name", name)
+        try:
+            if not self._cp.has_section("MCP_SERVERS"):
+                self._cp.add_section("MCP_SERVERS")
+            self._cp.set("MCP_SERVERS", name, value if value.startswith(("stdio:", "http:", "sse:"))
+                         else "http:" + value)
+        except Exception:
+            pass
+        self._mcp_new_name.clear()
+        self._mcp_new_value.clear()
+        self._mcp_new_key.clear()
+        state, txt = self._mcp_state_text(r)
+        self._mcp_msg.setText(f"{name}: {txt}")
+        self._mcp_refresh()
+        if r.get("state") == "sign_in":
+            self._mcp_sign_in(name, self._mcp_msg)
+
+    def _mcp_sign_out(self, name):
+        self._mcp_api("/agent/mcp_ext/sign_out", {"name": name})
+        self._mcp_refresh()
+
+    def _mcp_remove(self, name):
+        r = self._mcp_api("/agent/mcp_ext/remove", {"name": name})
+        if not r.get("ok"):
+            self._mcp_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:200]))
+        try:
+            self._cp.remove_option("MCP_SERVERS", name)
+        except Exception:
+            pass
+        sec = self._kv_sections.get("MCP_SERVERS") or {}
+        for row in list(sec.get("rows") or []):
+            if row["k"].text().strip().lower() in (name, f"{name}_key"):
+                row["w"].setParent(None)
+                sec["rows"].remove(row)
+        self._mcp_refresh()
 
     def _mcp_sign_in(self, name, lab):
         import requests
@@ -1553,6 +1687,8 @@ class ConfigEditorDialog(QDialog):
             d = {"ok": False, "error": str(e)}
         lab.setText(self._t("cfg.mcp_state_connected", n=d.get("tools", 0)) if d.get("ok")
                     else self._t("cfg.mcp_sign_in_failed", e=str(d.get("error") or d.get("state"))[:200]))
+        if getattr(self, "_mcp_list", None) is not None:
+            self._mcp_refresh()
 
     def _others_tab(self):
         covered_keys = {(s, k) for s, k, _, _ in ALL_SPECS} | ROLE_KEYS

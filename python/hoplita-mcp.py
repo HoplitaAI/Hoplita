@@ -12839,9 +12839,9 @@ def _reattach_external_mcp(name):
 
 
 def tool_edit_my_config(section=None, key=None, value=None, delete=False,
-                        changes=None):
+                        changes=None, by_person=False):
     import hoplita_llmcfg
-    ctx = _selfcfg_ctx()
+    ctx = None if by_person else _selfcfg_ctx()
     if getattr(ctx, "remote", False):
         return dict(_SELFCFG_REMOTE)
     if isinstance(changes, str):
@@ -12936,7 +12936,8 @@ def tool_edit_my_config(section=None, key=None, value=None, delete=False,
     runs_program = any(s.upper() == "MCP_SERVERS" and not d
                        and str(v).startswith("stdio:")
                        for s, k, o, v, d in done)
-    gate = _selfcfg_gate(ctx, {"changes": shown, "runs_program": runs_program})
+    gate = None if by_person else _selfcfg_gate(
+        ctx, {"changes": shown, "runs_program": runs_program})
     if gate:
         return gate
 
@@ -17005,6 +17006,44 @@ def agent_mcp_ext_code(req: McpExtReq):
         time.sleep(0.2)
     return {"ok": rem.state == "connected", "state": rem.state,
             "tools": len(rem.tools or []), "error": rem.error}
+
+
+class McpExtSaveReq(BaseModel):
+    name: str
+    value: str
+    key: str = ""
+
+
+@app.post("/agent/mcp_ext/save")
+def agent_mcp_ext_save(req: McpExtSaveReq):
+    import re as _re
+    name = (req.name or "").strip().lower()
+    value = (req.value or "").strip()
+    if not _re.fullmatch(r"[a-z][a-z0-9_-]{0,40}", name):
+        return {"ok": False, "error": "a name of letters, digits, - or _, starting with a letter"}
+    if value.startswith(("https://", "http://")):
+        value = "http:" + value
+    if not value.startswith(_EXT_PREFIXES):
+        return {"ok": False, "error": "an address (https://…) or stdio:<command>"}
+    changes = [{"section": "MCP_SERVERS", "key": name, "value": value}]
+    if req.key.strip():
+        changes.append({"section": "MCP_SERVERS", "key": f"{name}_key", "value": req.key.strip()})
+    out = tool_edit_my_config(changes=changes, by_person=True)
+    if out.get("error"):
+        return {"ok": False, "error": out["error"]}
+    st = _ext_mcp_status().get(name) or {}
+    return {"ok": True, "name": name, **st}
+
+
+@app.post("/agent/mcp_ext/remove")
+def agent_mcp_ext_remove(req: McpExtReq):
+    name = (req.name or "").strip().lower()
+    changes = [{"section": "MCP_SERVERS", "key": name, "delete": True}]
+    if CONFIG and CONFIG.has_option("MCP_SERVERS", f"{name}_key"):
+        changes.append({"section": "MCP_SERVERS", "key": f"{name}_key", "delete": True})
+    out = tool_edit_my_config(changes=changes, by_person=True)
+    _remote_auth_save(name, "")
+    return {"ok": not out.get("error"), "error": out.get("error", "")}
 
 
 @app.post("/agent/mcp_ext/sign_out")
