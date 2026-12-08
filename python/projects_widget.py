@@ -10,7 +10,7 @@ _HTML = r"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
   :root{
-    --bg:#0b1220; --surf1:#1b2434; --surf2:#131a29; --line:#2a3547;
+    --bg:#0b1214; --surf1:#1b2434; --surf2:#131a29; --line:#2a3547;
     --txt:#e6edf7; --muted:#93a1b5;
     --alta:#ef4444; --media:#f5b800; --baja:#22c55e; --none:#64748b;
     --cyc:#ef4444; --miss:#ef4444;
@@ -80,7 +80,7 @@ _HTML = r"""<!DOCTYPE html>
   .pnum{ position:relative; z-index:1; display:block; text-align:center;
     font-size:12px; font-weight:700; color:#f4f7fc; line-height:20px;
     text-shadow:0 1px 2px rgba(0,0,0,.7); }
-  .pnum input{ width:52px; background:#0b1220; color:var(--txt);
+  .pnum input{ width:52px; background:#0b1214; color:var(--txt);
     border:1px solid #3b82f6; border-radius:5px; font-size:12px; padding:1px 4px;
     text-align:center; }
 
@@ -100,7 +100,7 @@ _HTML = r"""<!DOCTYPE html>
   #treewrap{ overflow:auto; border-radius:15px; border:1px solid #1f293c;
     padding:2px; background:
       radial-gradient(circle at 1px 1px, rgba(148,163,184,.10) 1px, transparent 0) 0 0/22px 22px,
-      linear-gradient(180deg,#0e1626,#0b1220); }
+      linear-gradient(180deg,#0e1626,#0b1214); }
   #treeinner{ position:relative; }
   #treeinner .tcard{ position:absolute; }
   .tcard.mini{ width:200px; padding:8px 10px 9px; gap:5px; border-radius:11px; }
@@ -542,10 +542,10 @@ class ProjectsBoardWidget(QWidget):
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         try:
             from PyQt6.QtGui import QColor as _QColor
-            self.view.page().setBackgroundColor(_QColor("#0b1220"))
+            self.view.page().setBackgroundColor(_QColor("#0b1214"))
         except Exception:
             pass
-        self.view.setStyleSheet("background:#0b1220;")
+        self.view.setStyleSheet("background:#0b1214;")
         self.view.setHtml(_HTML)
         layout.addWidget(self.view)
         self._ready = False

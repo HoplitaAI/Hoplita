@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QScrollArea,
 from hoplita_i18n import t
 
 _INK = "#e6edf7"
-_RAIL = "#475569"
+_RAIL = "#2a4049"
 _CROSS = "#8796ad"
 _CROSS_HOT = "#f87171"
 _CROSS_BED = "#3a1d24"
@@ -544,7 +544,7 @@ class TabsOverview(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("tabsOverview")
-        self.setStyleSheet("#tabsOverview { background:#0b1220; }")
+        self.setStyleSheet("#tabsOverview { background:#0b1214; }")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 12, 16, 12)
         outer.setSpacing(10)
@@ -561,7 +561,7 @@ class TabsOverview(QWidget):
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
         split.setHandleWidth(6)
-        split.setStyleSheet("QSplitter::handle { background:#0b1220; }")
+        split.setStyleSheet("QSplitter::handle { background:#0b1214; }")
         left = QScrollArea()
         left.setWidgetResizable(True)
         left.setFrameShape(QFrame.Shape.NoFrame)

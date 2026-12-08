@@ -2309,7 +2309,7 @@
   "chat.metacog_close": "🛑 Asked twice and still no progress — it closes the turn telling you what blocks it",
   "inject.metacog_council": "[YOU CAN ASK YOUR OTHER MODELS] If you do not see whether to stop or what else to do with what you have, convene a council: call_council(topic=...) — directly, or through use_tool if it is not in your list — with what you are trying to do, what keeps happening, what you have so far, and the question (stop here, or what else to try?). They answer with a deliberated view and any dissent. It costs several model calls: worth it when you really do not see the way; if you do, just take it.",
   "chat.metacog_council_offered": " · with the option to ask the council",
-  "ui.usage_btn": "📊 Usage",
+  "ui.usage_btn": "Usage",
   "cfg.unreadable_title": "Not saved",
   "cfg.unreadable_body": "The result would not be a readable config.ini, and HOPLITA could not start with it, so nothing was written:\n\n{why}",
   "cfg.load_problem_title": "config.ini was not well formed",

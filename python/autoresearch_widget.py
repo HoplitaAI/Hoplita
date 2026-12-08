@@ -21,11 +21,11 @@ TICK_MS = 5000
 TICK_RUNNING_MS = 2000
 MEMBERS_EVERY = 4
 
-_BG = "#0b1220"
-_PANEL = "#0f172a"
+_BG = "#0b1214"
+_PANEL = "#070c0d"
 _RAISED = "#111c2e"
-_LINE = "#1e293b"
-_LINE_STRONG = "#334155"
+_LINE = "#0e171a"
+_LINE_STRONG = "#1d2f36"
 _INK = "#e2e8f0"
 _INK_STRONG = "#f8fafc"
 _INK_SOFT = "#cbd5e1"
@@ -36,21 +36,21 @@ _BAD = "#f87171"
 _DIM = "#64748b"
 _MONO = "'JetBrains Mono','DejaVu Sans Mono','Menlo','Consolas',monospace"
 
-_CHIP = ("QPushButton { background:#1e293b; color:#e2e8f0; "
-         "border:1px solid #334155; border-radius:8px; padding:6px 14px; "
+_CHIP = ("QPushButton { background:#0e171a; color:#e2e8f0; "
+         "border:1px solid #1d2f36; border-radius:8px; padding:6px 14px; "
          "font-size:12px; font-weight:600; }"
-         "QPushButton:hover { background:#334155; color:#f8fafc; }"
-         "QPushButton:disabled { background:#0f172a; color:#64748b; }")
+         "QPushButton:hover { background:#1d2f36; color:#f8fafc; }"
+         "QPushButton:disabled { background:#070c0d; color:#64748b; }")
 _CHIP_GO = ("QPushButton { background:#064e3b; color:#d1fae5; "
             "border:1px solid #047857; border-radius:8px; padding:6px 16px; "
             "font-size:12px; font-weight:700; }"
             "QPushButton:hover { background:#047857; color:#ecfdf5; }"
-            "QPushButton:disabled { background:#0f172a; color:#64748b; border-color:#1e293b; }")
+            "QPushButton:disabled { background:#070c0d; color:#64748b; border-color:#0e171a; }")
 _CHIP_DANGER = ("QPushButton { background:#3f1d1d; color:#fecaca; "
                 "border:1px solid #7f1d1d; border-radius:8px; padding:6px 14px; "
                 "font-size:12px; font-weight:600; }"
                 "QPushButton:hover { background:#7f1d1d; color:#fee2e2; }"
-                "QPushButton:disabled { background:#0f172a; color:#64748b; }")
+                "QPushButton:disabled { background:#070c0d; color:#64748b; }")
 _LINK = ("QPushButton { background:transparent; color:#94a3b8; border:none; "
          "padding:4px 2px; font-size:12px; font-weight:600; text-align:left; }"
          "QPushButton:hover { color:#f8fafc; }")
@@ -58,42 +58,42 @@ _TABS = ("QTabWidget::pane { border:none; background:transparent; top:0px; }"
          "QTabBar::tab { background:transparent; color:#94a3b8; "
          "padding:10px 16px; font-weight:600; font-size:12.5px; "
          "border:none; border-bottom:2px solid transparent; }"
-         "QTabBar::tab:selected { color:#f8fafc; border-bottom:2px solid #10b981; }"
+         "QTabBar::tab:selected { color:#f8fafc; border-bottom:2px solid #eecb88; }"
          "QTabBar::tab:hover { color:#f1f5f9; }")
-_SUBTABS = ("QTabWidget::pane { border:1px solid #1e293b; border-radius:8px; "
-            "background:#0f172a; top:-1px; }"
+_SUBTABS = ("QTabWidget::pane { border:1px solid #0e171a; border-radius:8px; "
+            "background:#070c0d; top:-1px; }"
             "QTabBar::tab { background:transparent; color:#94a3b8; padding:6px 12px; "
             "font-size:11.5px; font-weight:600; border:none; "
             "border-bottom:2px solid transparent; }"
-            "QTabBar::tab:selected { color:#f8fafc; border-bottom:2px solid #10b981; }"
+            "QTabBar::tab:selected { color:#f8fafc; border-bottom:2px solid #eecb88; }"
             "QTabBar::tab:hover { color:#f1f5f9; }")
 _SCROLL = ("QScrollBar:vertical { background:transparent; width:8px; margin:0; }"
-           "QScrollBar::handle:vertical { background:#334155; border-radius:4px; min-height:28px; }"
-           "QScrollBar::handle:vertical:hover { background:#475569; }"
+           "QScrollBar::handle:vertical { background:#1d2f36; border-radius:4px; min-height:28px; }"
+           "QScrollBar::handle:vertical:hover { background:#2a4049; }"
            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; border:none; }"
            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; }"
            "QScrollBar:horizontal { background:transparent; height:8px; margin:0; }"
-           "QScrollBar::handle:horizontal { background:#334155; border-radius:4px; min-width:28px; }"
+           "QScrollBar::handle:horizontal { background:#1d2f36; border-radius:4px; min-width:28px; }"
            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; border:none; }")
-_LIST = ("QListWidget { background:#0f172a; border:1px solid #1e293b; border-radius:8px; "
+_LIST = ("QListWidget { background:#070c0d; border:1px solid #0e171a; border-radius:8px; "
          "outline:none; color:#e2e8f0; font-size:12.5px; }"
          "QListWidget::item { padding:7px 9px; border-bottom:1px solid #16213a; }"
          "QListWidget::item:selected { background:#14324f; color:#f8fafc; }"
          "QListWidget::item:hover:!selected { background:#131f35; }" + _SCROLL)
 _FIELD = ("QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit { "
-          "background:#0f172a; color:#f1f5f9; border:1px solid #334155; "
+          "background:#070c0d; color:#f1f5f9; border:1px solid #1d2f36; "
           "border-radius:6px; padding:5px 8px; font-size:12.5px; }"
           "QLineEdit:focus, QPlainTextEdit:focus { border-color:#10b981; }"
           "QComboBox { combobox-popup:0; }"
-          "QComboBox QAbstractItemView { background:#1e293b; color:#f1f5f9; "
-          "border:1px solid #334155; outline:none; "
+          "QComboBox QAbstractItemView { background:#0e171a; color:#f1f5f9; "
+          "border:1px solid #1d2f36; outline:none; "
           "selection-background-color:#14324f; selection-color:#f8fafc; padding:3px; }"
           "QComboBox QAbstractItemView::item { min-height:26px; padding:0 8px; }"
           "QCheckBox { color:#f1f5f9; font-size:12.5px; }"
-          "QCheckBox::indicator { width:15px; height:15px; border:1px solid #475569; "
-          "border-radius:4px; background:#0f172a; }"
+          "QCheckBox::indicator { width:15px; height:15px; border:1px solid #2a4049; "
+          "border-radius:4px; background:#070c0d; }"
           "QCheckBox::indicator:checked { background:#10b981; border-color:#10b981; }")
-_CARD = ("QFrame#{name} {{ background:#0f172a; border:1px solid #1e293b; "
+_CARD = ("QFrame#{name} {{ background:#070c0d; border:1px solid #0e171a; "
          "border-radius:10px; }}")
 
 
@@ -352,7 +352,7 @@ class _Curve(QWidget):
         p.drawText(QRectF(left, bottom + 8, right - left, 16), Qt.AlignmentFlag.AlignRight,
                    t("ar.curve_x", n=n))
         if self._start is not None:
-            pen = QPen(QColor("#475569"), 1.2, Qt.PenStyle.DashLine)
+            pen = QPen(QColor("#2a4049"), 1.2, Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.drawLine(QPointF(left, Y(self._start)), QPointF(right, Y(self._start)))
             p.setPen(QColor(_DIM))
@@ -464,7 +464,7 @@ class _Samples(QWidget):
             p.setPen(QColor(_INK_SOFT))
             p.drawText(QRectF(r.left(), y - 9, lab - 10, 18),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, name)
-            p.setPen(QPen(QColor("#1e293b"), 1))
+            p.setPen(QPen(QColor("#0e171a"), 1))
             p.drawLine(QPointF(left, y), QPointF(right, y))
             p.setPen(Qt.PenStyle.NoPen)
             c = QColor(col)
@@ -1080,7 +1080,7 @@ class AutoresearchWidget(QWidget):
         bl.setSpacing(8)
         bl.addWidget(_label(t("ar.better_title"), 14, True, _INK_STRONG))
         self.better_list = _list()
-        self.better_list.setStyleSheet(_LIST.replace("border:1px solid #1e293b", "border:none"))
+        self.better_list.setStyleSheet(_LIST.replace("border:1px solid #0e171a", "border:none"))
         bl.addWidget(self.better_list, 1)
         mid.addWidget(better, 1)
         askc = _card("askAbout")
@@ -1203,7 +1203,7 @@ class AutoresearchWidget(QWidget):
 
         self.owner_box = QFrame()
         self.owner_box.setObjectName("ownerBox")
-        self.owner_box.setStyleSheet("QFrame#ownerBox { background:#0f172a; border:1px solid #1e293b; "
+        self.owner_box.setStyleSheet("QFrame#ownerBox { background:#070c0d; border:1px solid #0e171a; "
                                      "border-radius:10px; }")
         ob = QVBoxLayout(self.owner_box)
         ob.setContentsMargins(14, 12, 14, 12)

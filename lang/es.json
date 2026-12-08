@@ -2309,7 +2309,7 @@
   "chat.metacog_close": "🛑 Tras dos preguntas sigue sin avanzar — cierra el turno contándote qué le bloquea",
   "inject.metacog_council": "[PUEDES PREGUNTAR A TUS OTROS MODELOS] Si no ves si parar o qué otra cosa hacer con lo que tienes, convoca un council: call_council(topic=...) — directamente, o con use_tool si no está en tu lista — contándoles qué intentas hacer, qué pasa una y otra vez, qué tienes hasta ahora y la pregunta (¿paro aquí, o qué otra cosa pruebo?). Te contestan con una respuesta deliberada y los desacuerdos. Cuesta varias llamadas a modelos: vale la pena cuando de verdad no ves el camino; si lo ves, tómalo sin más.",
   "chat.metacog_council_offered": " · con la opción de consultar al council",
-  "ui.usage_btn": "📊 Consumo",
+  "ui.usage_btn": "Consumo",
   "cfg.unreadable_title": "No se ha guardado",
   "cfg.unreadable_body": "El resultado no sería un config.ini legible, y HOPLITA no podría arrancar con él, así que no se ha escrito nada:\n\n{why}",
   "cfg.load_problem_title": "El config.ini no estaba bien",

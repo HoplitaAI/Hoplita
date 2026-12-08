@@ -11,7 +11,7 @@ from hoplita_i18n import t
 INK = "#e6edf7"
 LABEL = "#8296b1"
 STAMP = "#64748b"
-BED = "#0b1220"
+BED = "#0b1214"
 PANEL = "#111a2b"
 LINE = "#1f2a44"
 ERROR = "#f87171"

@@ -107,7 +107,7 @@ class _PermissionsDialog(QDialog):
         self.contact = contact
         self.setWindowTitle(t("fed.perms_title"))
         self.setMinimumWidth(460)
-        self.setStyleSheet("QDialog { background:#1e293b; }")
+        self.setStyleSheet("QDialog { background:#0e171a; }")
         lay = QVBoxLayout(self)
         lay.setSpacing(12)
 
@@ -118,7 +118,7 @@ class _PermissionsDialog(QDialog):
 
         box = QGroupBox(t("fed.perms_tree"))
         box.setStyleSheet(
-            "QGroupBox { color:#94a3b8; border:1px solid #334155; border-radius:8px; "
+            "QGroupBox { color:#94a3b8; border:1px solid #1d2f36; border-radius:8px; "
             "margin-top:8px; padding:12px; font-weight:bold; }"
             "QGroupBox::title { subcontrol-origin:margin; left:10px; padding:0 4px; }")
         gl = QVBoxLayout(box)
@@ -137,7 +137,7 @@ class _PermissionsDialog(QDialog):
             cmb.setCurrentIndex(self.LEVELS.index(cur) if cur in self.LEVELS
                                 else self.LEVELS.index("no"))
             cmb.setStyleSheet(
-                "QComboBox { background:#0f172a; color:#e2e8f0; border:1px solid #334155; "
+                "QComboBox { background:#070c0d; color:#e2e8f0; border:1px solid #1d2f36; "
                 "border-radius:6px; padding:5px; }")
             self._combos[rt] = cmb
             row.addWidget(lbl)
@@ -273,9 +273,9 @@ class _ChildPackDialog(QDialog):
         self.setWindowTitle(t("child.edit_title", name=pack.get("handle")
                               or pack.get("name", "")))
         self.setMinimumSize(560, 620)
-        self.setStyleSheet("QDialog { background:#1e293b; }")
+        self.setStyleSheet("QDialog { background:#0e171a; }")
         _LBL = "QLabel { color:#e2e8f0; font-weight:normal; }"
-        _IN = ("background:#0f172a; color:#e2e8f0; border:1px solid #334155; "
+        _IN = ("background:#070c0d; color:#e2e8f0; border:1px solid #1d2f36; "
                "border-radius:6px; padding:6px;")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(12, 12, 12, 12)
@@ -346,7 +346,7 @@ class _ChildPackDialog(QDialog):
 
         cap_box = QGroupBox(t("child.capabilities"))
         cap_box.setStyleSheet(
-            "QGroupBox { color:#94a3b8; border:1px solid #334155; "
+            "QGroupBox { color:#94a3b8; border:1px solid #1d2f36; "
             "border-radius:8px; margin-top:8px; padding:10px; font-weight:bold; }"
             "QGroupBox::title { subcontrol-origin:margin; left:10px; padding:0 4px; }")
         cg = QHBoxLayout(cap_box)
@@ -489,14 +489,14 @@ class _AddContactDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(t("fed.msg_add_title"))
         self.setMinimumWidth(380)
-        self.setStyleSheet("QDialog { background:#1e293b; }")
+        self.setStyleSheet("QDialog { background:#0e171a; }")
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
 
         self.handle = QLineEdit()
         self.handle.setPlaceholderText(t("fed.add_placeholder"))
         self.handle.setStyleSheet(
-            "QLineEdit { background:#0f172a; color:#e2e8f0; border:1px solid #334155; "
+            "QLineEdit { background:#070c0d; color:#e2e8f0; border:1px solid #1d2f36; "
             "border-radius:6px; padding:8px; }")
         lay.addWidget(self.handle)
 
@@ -506,7 +506,7 @@ class _AddContactDialog(QDialog):
         self.trust = QComboBox()
         self.trust.addItems(["accept", "open", "analyze"])
         self.trust.setStyleSheet(
-            "QComboBox { background:#0f172a; color:#e2e8f0; border:1px solid #334155; "
+            "QComboBox { background:#070c0d; color:#e2e8f0; border:1px solid #1d2f36; "
             "border-radius:6px; padding:6px; }")
         trow.addWidget(tl)
         trow.addWidget(self.trust, 1)
@@ -528,9 +528,9 @@ class _LocalChildDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(t("child.add_title"))
         self.setMinimumWidth(520)
-        self.setStyleSheet("QDialog { background:#1e293b; } QLabel { color:#e2e8f0; } "
-                           "QLineEdit, QPlainTextEdit { background:#0f172a; "
-                           "color:#e2e8f0; border:1px solid #334155; "
+        self.setStyleSheet("QDialog { background:#0e171a; } QLabel { color:#e2e8f0; } "
+                           "QLineEdit, QPlainTextEdit { background:#070c0d; "
+                           "color:#e2e8f0; border:1px solid #1d2f36; "
                            "border-radius:6px; padding:7px; }")
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
@@ -565,14 +565,14 @@ class _LocalChildDialog(QDialog):
 
 class _BoxChildDialog(QDialog):
 
-    _FIELD = ("QLineEdit, QComboBox { background:#0f172a; color:#e2e8f0; "
-              "border:1px solid #334155; border-radius:6px; padding:7px; }")
+    _FIELD = ("QLineEdit, QComboBox { background:#070c0d; color:#e2e8f0; "
+              "border:1px solid #1d2f36; border-radius:6px; padding:7px; }")
 
     def __init__(self, parent, models, gpu=None):
         super().__init__(parent)
         self.setWindowTitle(t("child.box_title"))
         self.setMinimumWidth(560)
-        self.setStyleSheet("QDialog { background:#1e293b; } "
+        self.setStyleSheet("QDialog { background:#0e171a; } "
                            "QLabel, QCheckBox { color:#e2e8f0; } "
                            "QCheckBox:disabled { color:#64748b; } " + self._FIELD)
         lay = QVBoxLayout(self)
@@ -673,13 +673,13 @@ class _CopyableResult(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(620)
-        self.setStyleSheet("QDialog { background:#1e293b; }")
+        self.setStyleSheet("QDialog { background:#0e171a; }")
         lay = QVBoxLayout(self)
         box = QTextEdit()
         box.setReadOnly(True)
         box.setPlainText(text)
-        box.setStyleSheet("QTextEdit { background:#0f172a; color:#e2e8f0; "
-                          "border:1px solid #334155; border-radius:6px; "
+        box.setStyleSheet("QTextEdit { background:#070c0d; color:#e2e8f0; "
+                          "border:1px solid #1d2f36; border-radius:6px; "
                           "padding:8px; font-family:monospace; }")
         lay.addWidget(box)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -717,11 +717,11 @@ class _ContactDelegate(QStyledItemDelegate):
         path.addRoundedRect(QPointF(card.topLeft()).x(), QPointF(card.topLeft()).y(),
                             card.width(), card.height(), 12, 12)
         if selected:
-            painter.fillPath(path, QColor("#334155"))
+            painter.fillPath(path, QColor("#1d2f36"))
         elif hover:
             painter.fillPath(path, QColor("#273244"))
         else:
-            painter.fillPath(path, QColor("#1e293b"))
+            painter.fillPath(path, QColor("#0e171a"))
 
         handle = c.get("handle", "?")
         online = c.get("online")
@@ -732,7 +732,7 @@ class _ContactDelegate(QStyledItemDelegate):
         av_d = 40
         av = QRect(card.left() + 12, card.top() + (card.height() - av_d) // 2, av_d, av_d)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(QColor("#0f172a")))
+        painter.setBrush(QBrush(QColor("#070c0d")))
         painter.drawEllipse(av)
         _ring = QPen(self._avatar_color(handle))
         _ring.setWidth(2)
@@ -748,7 +748,7 @@ class _ContactDelegate(QStyledItemDelegate):
         if not local:
             dot_d = 13
             dot = QRect(av.right() - dot_d + 2, av.bottom() - dot_d + 2, dot_d, dot_d)
-            painter.setBrush(QBrush(QColor("#1e293b")))
+            painter.setBrush(QBrush(QColor("#0e171a")))
             painter.drawEllipse(dot.adjusted(-2, -2, 2, 2))
             painter.setBrush(QBrush(QColor("#22c55e" if online else "#64748b")))
             painter.drawEllipse(dot)
@@ -842,7 +842,7 @@ class FederationWidget(QWidget):
         self.header = QLabel(t("fed.loading_identity"))
         self.header.setWordWrap(True)
         self.header.setStyleSheet(
-            "QLabel { background:#0f172a; color:#e2e8f0; padding:12px 14px; "
+            "QLabel { background:#070c0d; color:#e2e8f0; padding:12px 14px; "
             "border-radius:8px; font-size:13px; }")
         root.addWidget(self.header)
         from pilot_light import PilotLine
@@ -855,8 +855,8 @@ class FederationWidget(QWidget):
             "QTabBar::tab { background:transparent; color:#94a3b8; "
             "padding:10px 16px; font-weight:600; font-size:12px; "
             "border:none; border-bottom:2px solid transparent; }"
-            "QTabBar::tab:selected { background:#1e293b; color:#10b981; "
-            "border-bottom:2px solid #10b981; }"
+            "QTabBar::tab:selected { background:#0e171a; color:#10b981; "
+            "border-bottom:2px solid #eecb88; }"
             "QTabBar::tab:hover { color:#f1f5f9; "
             "background:rgba(51,65,85,0.5); }")
         root.addWidget(self.tabs, 1)
@@ -896,9 +896,9 @@ class FederationWidget(QWidget):
 
         _SCROLL = ("QScrollBar:vertical { background:transparent; width:8px; "
                    "margin:0; }"
-                   "QScrollBar::handle:vertical { background:#334155; "
+                   "QScrollBar::handle:vertical { background:#1d2f36; "
                    "border-radius:4px; min-height:28px; }"
-                   "QScrollBar::handle:vertical:hover { background:#475569; }"
+                   "QScrollBar::handle:vertical:hover { background:#2a4049; }"
                    "QScrollBar::add-line:vertical, "
                    "QScrollBar::sub-line:vertical { height:0; border:none; }"
                    "QScrollBar::add-page:vertical, "
@@ -944,7 +944,7 @@ class FederationWidget(QWidget):
             "QListWidget { background:transparent; border:none; outline:none; "
             "color:#e2e8f0; font-size:12.5px; }"
             "QListWidget::item { padding:7px 4px; "
-            "border-bottom:1px solid #1e293b; }" + self._scroll_css)
+            "border-bottom:1px solid #0e171a; }" + self._scroll_css)
         act_lay.addWidget(self.activity, 1)
 
         act_hint = QLabel(t("fed.activity_hint"))
@@ -952,16 +952,16 @@ class FederationWidget(QWidget):
         act_hint.setStyleSheet("QLabel { color:#e6edf7; font-size:12px; }")
         act_lay.addWidget(act_hint)
 
-    _CHIP = ("QPushButton { background:#1e293b; color:#cbd5e1; "
-             "border:1px solid #334155; border-radius:8px; padding:6px 14px; "
+    _CHIP = ("QPushButton { background:#0e171a; color:#cbd5e1; "
+             "border:1px solid #1d2f36; border-radius:8px; padding:6px 14px; "
              "font-size:12px; font-weight:600; }"
-             "QPushButton:hover { background:#334155; color:#e2e8f0; }"
-             "QPushButton:disabled { background:#0f172a; color:#475569; }")
+             "QPushButton:hover { background:#1d2f36; color:#e2e8f0; }"
+             "QPushButton:disabled { background:#070c0d; color:#2a4049; }")
     _CHIP_DANGER = ("QPushButton { background:#3f1d1d; color:#fecaca; "
                     "border:1px solid #7f1d1d; border-radius:8px; "
                     "padding:6px 14px; font-size:12px; font-weight:600; }"
                     "QPushButton:hover { background:#7f1d1d; color:#fee2e2; }"
-                    "QPushButton:disabled { background:#0f172a; color:#475569; }")
+                    "QPushButton:disabled { background:#070c0d; color:#2a4049; }")
 
     def _btn_css(self, kind="plain"):
         return self._CHIP_DANGER if kind == "danger" else self._CHIP
@@ -1135,7 +1135,7 @@ class FederationWidget(QWidget):
             return
         menu = QMenu(self)
         menu.setStyleSheet(
-            "QMenu { background:#1e293b; color:#e2e8f0; border:1px solid #334155; "
+            "QMenu { background:#0e171a; color:#e2e8f0; border:1px solid #1d2f36; "
             "border-radius:6px; padding:4px; }"
             "QMenu::item { padding:8px 24px; border-radius:4px; }"
             "QMenu::item:selected { background:#3b82f6; }")
@@ -1205,15 +1205,15 @@ class FederationWidget(QWidget):
             dlg = QDialog(self)
             dlg.setWindowTitle(t("fed.lent_dlg_title", handle=handle))
             dlg.setMinimumSize(560, 340)
-            dlg.setStyleSheet("QDialog { background:#1e293b; }")
+            dlg.setStyleSheet("QDialog { background:#0e171a; }")
             lay = QVBoxLayout(dlg)
             head = QLabel()
             head.setWordWrap(True)
             head.setStyleSheet("QLabel { color:#e6edf7; font-size:13px; }")
             lay.addWidget(head)
             lst = QListWidget()
-            lst.setStyleSheet("QListWidget { background:#0f172a; color:#e6edf7; "
-                              "border:1px solid #334155; border-radius:6px; }"
+            lst.setStyleSheet("QListWidget { background:#070c0d; color:#e6edf7; "
+                              "border:1px solid #1d2f36; border-radius:6px; }"
                               "QListWidget::item { padding:6px; }")
             lay.addWidget(lst, 1)
             models = data.get("models") or []
@@ -1299,7 +1299,7 @@ class FederationWidget(QWidget):
             dlg = QDialog(self)
             dlg.setWindowTitle(t("fed.lend_dlg_title", handle=handle))
             dlg.setMinimumSize(560, 360)
-            dlg.setStyleSheet("QDialog { background:#1e293b; }")
+            dlg.setStyleSheet("QDialog { background:#0e171a; }")
             lay = QVBoxLayout(dlg)
             grants = (data.get("grants") or {}).get(handle) or {}
             perms = c.get("permissions") or {}
@@ -1317,8 +1317,8 @@ class FederationWidget(QWidget):
             what.setStyleSheet("QLabel { color:#e6edf7; font-size:12px; }")
             lay.addWidget(what)
             lst = QListWidget()
-            lst.setStyleSheet("QListWidget { background:#0f172a; color:#e6edf7; "
-                              "border:1px solid #334155; border-radius:6px; }"
+            lst.setStyleSheet("QListWidget { background:#070c0d; color:#e6edf7; "
+                              "border:1px solid #1d2f36; border-radius:6px; }"
                               "QListWidget::item { padding:5px; }")
             lay.addWidget(lst, 1)
             for r in data.get("live") or []:

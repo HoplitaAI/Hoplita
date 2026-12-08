@@ -10,7 +10,7 @@ from hoplita_i18n import t
 
 INK = "#e6edf7"
 RAIL = "#2a3547"
-BED = "#0b1220"
+BED = "#0b1214"
 PANEL = "#111a2b"
 RUN = "#38bdf8"
 FAIL = "#fca5a5"

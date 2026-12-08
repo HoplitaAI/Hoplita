@@ -10,7 +10,7 @@ _HTML = r"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
   :root{
-    --bg:#0b1220; --surf1:#1b2434; --surf2:#131a29; --line:#2a3547;
+    --bg:#0b1214; --surf1:#1b2434; --surf2:#131a29; --line:#2a3547;
     --txt:#e6edf7; --muted:#93a1b5;
     --pending:#64748b; --running:#f5b800; --pilot:#3fb950; --done:#22c55e; --failed:#ef4444;
     --local:#3b82f6; --out:#22c55e; --in:#ef4444; --model:#c4b5fd;
@@ -155,7 +155,7 @@ _HTML = r"""<!DOCTYPE html>
     border:1px solid #1f293c; padding:2px;
     background:
       radial-gradient(circle at 1px 1px, rgba(148,163,184,.10) 1px, transparent 0) 0 0/22px 22px,
-      linear-gradient(180deg,#0e1626,#0b1220);
+      linear-gradient(180deg,#0e1626,#0b1214);
   }
   .graph-inner{ position:relative; }
   .stage{
@@ -242,7 +242,7 @@ _HTML = r"""<!DOCTYPE html>
   .goalbox{ font-size:12.5px; color:var(--txt); background:#0d1523;
     border:1px solid #2a3547; border-radius:8px; padding:7px 9px; line-height:1.45;
     outline:none; white-space:pre-wrap; }
-  .goalbox:focus{ border-color:#3b82f6; background:#0b1220; }
+  .goalbox:focus{ border-color:#3b82f6; background:#0b1214; }
   .sel{ background:#0d1523; color:#e6edf7; border:1px solid #2a3547; border-radius:7px;
     padding:3px 6px; font-size:12px; margin-right:6px; font-family:inherit; cursor:pointer; }
   .sel.mdl{ color:#d8b4fe; }

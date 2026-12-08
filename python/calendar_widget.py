@@ -53,10 +53,10 @@ class CalendarWidget(QWidget):
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         try:
             from PyQt6.QtGui import QColor
-            self.view.page().setBackgroundColor(QColor("#0b1220"))
+            self.view.page().setBackgroundColor(QColor("#0b1214"))
         except Exception:
             pass
-        self.view.setStyleSheet("background:#0b1220;")
+        self.view.setStyleSheet("background:#0b1214;")
         lay.addWidget(self.view)
         self._ready = False
         self._labels = None

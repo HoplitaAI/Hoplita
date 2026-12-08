@@ -114,18 +114,18 @@ _WRAPPER_HEAD = """<!DOCTYPE html>
 <style>
   html, body {
     margin: 0; padding: 16px; box-sizing: border-box;
-    background: #0f172a; color: #e2e8f0;
+    background: #070c0d; color: #e2e8f0;
     font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
   h1, h2, h3 { color: #f1f5f9; }
   .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
   .card {
-    background: #1e293b; border-radius: 12px; padding: 16px;
-    border: 1px solid #334155;
+    background: #0e171a; border-radius: 12px; padding: 16px;
+    border: 1px solid #1d2f36;
   }
   table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #334155; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #1d2f36; }
   th { color: #94a3b8; font-weight: 600; }
   canvas { max-width: 100%; }
 </style>
@@ -164,7 +164,7 @@ class _CanvasPage(QWebEnginePage):
         self.rebuilt = False
         try:
             from PyQt6.QtGui import QColor as _QColor
-            self.setBackgroundColor(_QColor("#0f172a"))
+            self.setBackgroundColor(_QColor("#070c0d"))
         except Exception:
             pass
 
@@ -205,7 +205,7 @@ class DashboardWidget(QWidget):
         self.view = QWebEngineView()
         _install_media_handler()
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.view.setStyleSheet("background:#0f172a;")
+        self.view.setStyleSheet("background:#070c0d;")
         layout.addWidget(self.view, 1)
 
         self._pages = {}
@@ -225,9 +225,9 @@ class DashboardWidget(QWidget):
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip(tip)
         b.setStyleSheet(
-            "QPushButton { background:transparent; color:#cbd5e1; border:1px solid #334155; "
+            "QPushButton { background:transparent; color:#cbd5e1; border:1px solid #1d2f36; "
             "border-radius:6px; padding:3px 10px; font-size:12px; } "
-            "QPushButton:hover { background:#1e293b; color:#e6edf7; }")
+            "QPushButton:hover { background:#0e171a; color:#e6edf7; }")
         b.clicked.connect(slot)
         self._bar.addWidget(b)
         return b

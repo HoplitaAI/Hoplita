@@ -304,22 +304,22 @@ def usage_html(d, t):
     total = int(d.get("total") or 0)
     since = (d.get("since") or "")[:16].replace("T", " ")
     css = """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-  html,body{margin:0;padding:14px;background:#0f172a;color:#e2e8f0;
+  html,body{margin:0;padding:14px;background:#070c0d;color:#e2e8f0;
     font-family:-apple-system,'Segoe UI',Roboto,sans-serif;}
   *{box-sizing:border-box;}
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px;}
-  .tile{background:#1e293b;border:1px solid #334155;border-radius:12px;
+  .tile{background:#0e171a;border:1px solid #1d2f36;border-radius:12px;
     padding:10px 14px;}
   .tile .v{font-size:24px;font-weight:700;color:#f1f5f9;}
   .tile .k{font-size:12px;color:#e6edf7;margin-top:2px;}
   .grid{display:grid;grid-template-columns:280px 1fr;gap:10px;}
-  .card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:14px;}
+  .card{background:#0e171a;border:1px solid #1d2f36;border-radius:12px;padding:14px;}
   .card h3{margin:0 0 10px;font-size:12px;color:#e6edf7;font-weight:600;
     text-transform:uppercase;letter-spacing:.5px;}
   .donutwrap{display:flex;align-items:center;gap:14px;flex-direction:column;}
   .donut{width:170px;height:170px;border-radius:50%;position:relative;}
   .donut::after{content:attr(data-total);position:absolute;inset:26px;
-    background:#1e293b;border-radius:50%;display:flex;align-items:center;
+    background:#0e171a;border-radius:50%;display:flex;align-items:center;
     justify-content:center;font-size:17px;font-weight:700;color:#f1f5f9;}
   .leg{width:100%;font-size:12px;}
   .leg div{display:flex;align-items:center;gap:7px;margin:3px 0;}
@@ -328,19 +328,19 @@ def usage_html(d, t):
   .bar-row{display:grid;grid-template-columns:150px 1fr 90px;gap:8px;
     align-items:center;margin:7px 0;font-size:12px;}
   .bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#cbd5e1;}
-  .bar{height:16px;border-radius:5px;background:#0f172a;overflow:hidden;
+  .bar{height:16px;border-radius:5px;background:#070c0d;overflow:hidden;
     display:flex;}
   .bar .in{height:100%;}
   .bar .out{height:100%;opacity:.45;}
   .bar-tot{text-align:right;color:#94a3b8;font-variant-numeric:tabular-nums;}
   table{width:100%;border-collapse:collapse;margin-top:2px;font-size:12px;}
-  th,td{padding:6px 10px;text-align:right;border-bottom:1px solid #334155;
+  th,td{padding:6px 10px;text-align:right;border-bottom:1px solid #1d2f36;
     font-variant-numeric:tabular-nums;}
   th:first-child,td:first-child{text-align:left;}
   th{color:#94a3b8;font-weight:600;}
   .tl-head{display:flex;align-items:center;gap:6px;margin-bottom:10px;}
   .tl-head h3{margin:0;flex:1;}
-  .tl-btn{background:#0f172a;color:#94a3b8;border:1px solid #334155;
+  .tl-btn{background:#070c0d;color:#94a3b8;border:1px solid #1d2f36;
     border-radius:7px;padding:3px 12px;font-size:12px;cursor:pointer;}
   .tl-btn.on{background:#1d3a5f;color:#e2e8f0;border-color:#3b82f6;}
   .tl{display:flex;align-items:flex-end;gap:4px;height:170px;
@@ -711,12 +711,12 @@ class ConfigEditorDialog(QDialog):
         self.resize(1060, 760)
         self.setModal(True)
         self.setStyleSheet("""
-            QDialog { background:#0b1220; }
+            QDialog { background:#0b1214; }
             QLabel { color:#e6edf7; font-size:12px; }
             QLabel#cfgsection { color:#38bdf8; font-weight:800; font-size:12px;
                                 letter-spacing:1px; }
             QLabel#cfgkey { color:#e6edf7; font-family:monospace; font-size:12px; }
-            QWidget#cfgcard { background:#0f172a; border:1px solid #1e293b;
+            QWidget#cfgcard { background:#070c0d; border:1px solid #0e171a;
                               border-radius:10px; }
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {
                 background:#131c2e; color:#e6edf7; border:1px solid #2a3547;
@@ -724,19 +724,19 @@ class ConfigEditorDialog(QDialog):
             QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
                 border-color:#38bdf8; }
             QCheckBox { color:#e6edf7; }
-            QPushButton { background:#1e293b; color:#e6edf7; border:1px solid #334155;
+            QPushButton { background:#0e171a; color:#e6edf7; border:1px solid #1d2f36;
                           border-radius:8px; padding:7px 16px; font-weight:600; }
-            QPushButton:hover { background:#334155; }
+            QPushButton:hover { background:#1d2f36; }
             QPushButton:default { background:#2563eb; border-color:#2563eb; }
             QPushButton:default:hover { background:#1d4ed8; }
-            QTabWidget::pane { border:1px solid #1e293b; border-radius:8px; top:-1px; }
-            QTabBar::tab { background:#0f172a; color:#94a3b8; border:1px solid #1e293b;
+            QTabWidget::pane { border:1px solid #0e171a; border-radius:8px; top:-1px; }
+            QTabBar::tab { background:#070c0d; color:#94a3b8; border:1px solid #0e171a;
                            padding:7px 14px; margin-right:2px;
                            border-top-left-radius:8px; border-top-right-radius:8px; }
             QTabBar::tab:selected { background:#131c2e; color:#e6edf7;
                                     border-bottom:2px solid #38bdf8; }
             QScrollArea { border:none; background:transparent; }
-            QWidget#cfgpage { background:#0b1220; }
+            QWidget#cfgpage { background:#0b1214; }
         """)
         v = QVBoxLayout(self)
         v.setContentsMargins(12, 12, 12, 12)
@@ -1330,9 +1330,9 @@ class ConfigEditorDialog(QDialog):
             "QRadioButton { color:#e6edf7; font-weight:800; } "
             "QRadioButton:disabled { color:#64748b; } "
             "QRadioButton::indicator { width:14px; height:14px; border-radius:9px; "
-            "border:2px solid #64748b; background:#0b1220; } "
+            "border:2px solid #64748b; background:#0b1214; } "
             "QRadioButton::indicator:checked { border:2px solid #93c5fd; background:#2563eb; } "
-            "QRadioButton::indicator:disabled { border-color:#334155; }")
+            "QRadioButton::indicator:disabled { border-color:#1d2f36; }")
         summary = QLabel("")
         summary.setStyleSheet("color:#cbd5e1;")
         chk = QCheckBox(self._t("cfg.enabled"))

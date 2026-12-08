@@ -45,9 +45,9 @@ except ImportError:
     _MARKDOWN_OK = False
 
 _CODE_STYLE = "github-dark"
-_CODE_BG = "#0f172a"
+_CODE_BG = "#070c0d"
 _CODE_HEAD_BG = "#111d33"
-_CODE_BORDER = "#334155"
+_CODE_BORDER = "#1d2f36"
 
 _MD_CELL = re.compile(r'<(th|td)(?: style="text-align: ?(left|right|center);?")?>')
 
@@ -587,7 +587,7 @@ class CurtainGrip(QWidget):
     def paintEvent(self, ev):
         from PyQt6.QtGui import QPainter, QColor
         p = QPainter(self)
-        p.fillRect(0, 0, 1, self.height(), QColor("#334155"))
+        p.fillRect(0, 0, 1, self.height(), QColor("#1d2f36"))
         p.end()
 
 
@@ -1099,7 +1099,7 @@ class MetalLabel(QWidget):
             c = QColor(hexcol)
             if not self._dim:
                 return c
-            b_ = QColor("#0b1220")
+            b_ = QColor("#0b1214")
             k = self._dim
             return QColor(int(c.red() * (1 - k) + b_.red() * k),
                           int(c.green() * (1 - k) + b_.green() * k),
@@ -1549,21 +1549,21 @@ class _GlowFrame(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(QColor("#0f172a")))
+        p.setBrush(QBrush(QColor("#070c0d")))
         p.drawRoundedRect(content, r, r)
-        base = QColor(self._accent)
+        base = QColor(0, 0, 0)
         layers = 12
         p.setBrush(Qt.BrushStyle.NoBrush)
         for i in range(layers):
             grow = (i + 1) * (m / layers)
-            alpha = int(70 * (1.0 - i / layers) ** 1.8)
+            alpha = int(110 * (1.0 - i / layers) ** 1.8)
             pen = QPen(QColor(base.red(), base.green(), base.blue(), alpha))
             pen.setWidthF(1.4)
             p.setPen(pen)
             p.drawRoundedRect(content.adjusted(-grow, -grow, grow, grow),
                               r + grow, r + grow)
-        pen = QPen(base)
-        pen.setWidthF(1.6)
+        pen = QPen(QColor("#1d2f36"))
+        pen.setWidthF(1.0)
         p.setPen(pen)
         p.drawRoundedRect(content, r, r)
         p.end()
@@ -1891,6 +1891,121 @@ class ChatCtx:
         self.council_run_seq = 0
         self.council_run_live = 0
         self.council_ack = None
+
+
+UI = {"bg": "#070c0d", "panel": "#0b1214", "panel2": "#0e171a",
+      "line": "#16242a", "line2": "#1d2f36", "line3": "#2a4049",
+      "ink": "#e9efee", "ink2": "#a9b6b5", "dim": "#6b7b7b",
+      "faint": "#3f4e4f", "acc": "#eecb88", "teal": "#5fd4c4",
+      "red": "#f08a7e", "green": "#7fd6a4"}
+
+
+def _msg_head_html(label, color=None, ts=None, sub=""):
+    import html as _h
+    ts = ts or datetime.now().strftime("%H:%M")
+    return (f'<br><p style="margin:0 0 2px 0;">'
+            f'<span style="color:{color or UI["ink2"]};">●</span>&nbsp;&nbsp;'
+            f'<span style="color:{UI["ink"]};font-weight:600;">{_h.escape(str(label))}</span>'
+            + (f'&nbsp;&nbsp;<span style="color:{UI["dim"]};font-size:11px;">{_h.escape(str(sub))}</span>' if sub else "")
+            + f'&nbsp;&nbsp;<span style="color:{UI["faint"]};font-size:11px;">{ts}</span></p>')
+
+
+def _msg_html(label, body, color=None, ts=None, sub=""):
+    return _msg_head_html(label, color, ts, sub) + f'<div>{body}</div>'
+
+
+def _quiet_html(body, color=None):
+    return (f'<p style="margin:5px 0 5px 0;color:{color or UI["dim"]};'
+            f'font-size:12px;">{body}</p>')
+
+
+def _assistant_label_of(win, tab_id=None):
+    try:
+        return win._seat_label(win._own_seat())
+    except Exception:
+        return t("label.assistant")
+
+
+def app_stylesheet():
+    u = UI
+    return f"""
+        QMainWindow, QWidget {{ background: {u['bg']}; color: {u['ink']}; }}
+        #header_box {{ background: {u['panel']}; border-bottom: 1px solid {u['line']}; }}
+        QPushButton {{
+            background: transparent; color: {u['ink2']}; border: 1px solid {u['line2']};
+            border-radius: 8px; padding: 7px 14px; font-weight: 500; min-height: 26px;
+        }}
+        QPushButton:hover {{ background: {u['panel2']}; color: {u['ink']}; border-color: {u['line3']}; }}
+        QPushButton:disabled {{ color: {u['faint']}; border-color: {u['line']}; }}
+        #api_button {{ color: {u['ink']}; border-color: {u['line3']}; font-weight: 600; }}
+        #api_button:hover {{ border-color: {u['acc']}; }}
+        #send_button {{ background: rgba(238,203,136,0.08); border: 1px solid {u['acc']}; color: {u['acc']}; font-weight: 600; min-width: 90px; }}
+        #send_button:hover {{ background: rgba(238,203,136,0.16); }}
+        #stop_button {{ background: rgba(240,138,126,0.08); border: 1px solid {u['red']}; color: {u['red']}; font-weight: 600; min-width: 90px; }}
+        #stop_button:hover {{ background: rgba(240,138,126,0.16); }}
+        #enchant_bar {{ background: {u['bg']}; border-top: 1px solid {u['line']}; }}
+        #enchant_text {{ color: {u['acc']}; font-size: 12px; font-weight: 600; letter-spacing: 2px; }}
+        #chat_display {{ background: {u['bg']}; color: {u['ink']}; border: none; border-radius: 0; font-family: 'Inter', 'Noto Sans', 'Segoe UI', sans-serif; font-size: 14px; padding: 18px 24px; }}
+        QToolTip {{ background: {u['panel2']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 6px; padding: 5px 9px; font-size: 12px; }}
+        QLineEdit {{ background: {u['panel']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 10px; padding: 9px 13px; font-size: 14px; }}
+        QLineEdit:focus {{ border-color: {u['acc']}; }}
+        QTextEdit {{ background: {u['panel']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 8px; padding: 8px; }}
+        QTabWidget::pane {{ border: none; background: {u['bg']}; }}
+        QTabBar::tab {{ background: transparent; color: {u['ink2']}; padding: 12px 14px; font-weight: 500; border-bottom: 2px solid transparent; }}
+        QTabBar::tab:selected {{ color: {u['ink']}; border-bottom: 2px solid {u['acc']}; background: transparent; }}
+        QTabBar::tab:hover {{ color: {u['ink']}; }}
+        QComboBox {{ background: {u['panel']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 8px; padding: 7px 14px; }}
+        QComboBox QAbstractItemView {{ background: {u['panel2']}; color: {u['ink']}; selection-background-color: {u['line2']}; }}
+        QSlider::groove:horizontal {{ background: {u['line']}; height: 6px; border-radius: 3px; }}
+        QSlider::handle:horizontal {{ background: {u['acc']}; width: 16px; height: 16px; margin: -5px 0; border-radius: 8px; }}
+        QListWidget {{ background: {u['bg']}; color: {u['ink']}; border: 1px solid {u['line']}; border-radius: 8px; }}
+        QListWidget::item {{ padding: 8px; border-bottom: 1px solid {u['line']}; }}
+        QListWidget::item:selected {{ background: {u['panel2']}; color: {u['ink']}; }}
+        QLabel {{ color: {u['ink']}; }}
+        #status_label {{ color: {u['ink']}; font-size: 12px; }}
+        QScrollBar:vertical {{ background: transparent; width: 8px; }}
+        QScrollBar::handle:vertical {{ background: {u['line2']}; border-radius: 4px; min-height: 30px; }}
+        QScrollBar::handle:vertical:hover {{ background: {u['line3']}; }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+        QScrollBar:horizontal {{ background: transparent; height: 8px; }}
+        QScrollBar::handle:horizontal {{ background: {u['line2']}; border-radius: 4px; min-width: 30px; }}
+        QScrollBar::handle:horizontal:hover {{ background: {u['line3']}; }}
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+        QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
+        QSplitter::handle {{ background: {u['line']}; width: 1px; }}
+        QCalendarWidget {{ background: {u['panel2']}; color: {u['ink']}; }}
+        QDateTimeEdit {{ background: {u['panel']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 8px; padding: 6px 10px; }}
+        QDateTimeEdit::drop-down {{ border: none; width: 22px; }}
+        QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: {u['bg']}; }}
+        QCalendarWidget QToolButton {{ color: {u['ink']}; background: transparent; border: none; padding: 4px 8px; }}
+        QCalendarWidget QToolButton:hover {{ background: {u['line2']}; border-radius: 6px; }}
+        QCalendarWidget QMenu {{ background: {u['panel2']}; color: {u['ink']}; }}
+        QCalendarWidget QSpinBox {{ background: {u['panel2']}; color: {u['ink']}; }}
+        QCalendarWidget QAbstractItemView {{ background: {u['bg']}; color: {u['ink']}; selection-background-color: {u['acc']}; selection-color: #071012; alternate-background-color: {u['bg']}; }}
+        QCalendarWidget QAbstractItemView:disabled {{ color: {u['dim']}; }}
+        QSpinBox {{ background: {u['panel']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 6px; padding: 4px; }}
+        QMenu {{ background: {u['panel2']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 8px; padding: 4px; }}
+        QMenu::item {{ padding: 6px 14px; border-radius: 6px; }}
+        QMenu::item:selected {{ background: {u['line2']}; }}
+        QMessageBox {{ background: {u['panel2']}; color: {u['ink']}; }}
+        QDialog {{ background: {u['panel']}; color: {u['ink']}; }}
+        QGroupBox {{ border: 1px solid {u['line']}; border-radius: 8px; margin-top: 8px; padding-top: 12px; }}
+        QGroupBox::title {{ color: {u['acc']}; subcontrol-origin: margin; left: 10px; padding: 0 4px; }}
+        QCheckBox {{ color: {u['ink']}; }}
+        QCheckBox::indicator {{ width: 16px; height: 16px; }}
+        QCheckBox::indicator:unchecked {{ border: 1px solid {u['line3']}; border-radius: 4px; background: {u['panel']}; }}
+        QCheckBox::indicator:checked {{ border: 1px solid {u['acc']}; border-radius: 4px; background: {u['acc']}; }}
+        #input_area {{ background: {u['bg']}; border-top: none; }}
+        #title_bar {{ background: {u['bg']}; border-bottom: 1px solid {u['line']}; }}
+        #title_label {{ color: {u['ink']}; font-size: 12px; font-weight: 600; }}
+        #title_min, #title_max, #title_close {{
+            background: transparent; border: none; color: {u['ink2']};
+            font-size: 13px; border-radius: 6px; padding: 0;
+        }}
+        #title_min:hover, #title_max:hover {{ background: {u['panel2']}; color: {u['ink']}; }}
+        #title_close:hover {{ background: #b4473c; color: white; }}
+        """
 
 
 _CMD_USAGE = {
@@ -2816,7 +2931,7 @@ class ChatAssistantWindow(QMainWindow):
             return
         cap = _h.escape(str(info.get("prompt") or ""))
         fig = (f'<figure style="display:inline-block;margin:12px;max-width:46%;'
-               f'vertical-align:top;background:#0f172a;border:1px solid #1e293b;'
+               f'vertical-align:top;background:#070c0d;border:1px solid #0e171a;'
                f'border-radius:10px;padding:8px;">'
                f'<img src="{_h.escape(src)}" style="max-width:100%;border-radius:6px;display:block;">'
                f'<figcaption style="color:#94a3b8;font:12px sans-serif;margin-top:6px;">{cap}</figcaption>'
@@ -3657,9 +3772,9 @@ class ChatAssistantWindow(QMainWindow):
             end_cursor.movePosition(end_cursor.MoveOperation.End)
             self._stream_start_pos = end_cursor.position()
             self._stream_ts = datetime.now().strftime("%H:%M:%S")
-            header = (f'<span style="color:#64748b">[{self._stream_ts}]</span> '
-                      f'<span style="color:#e2e8f0;font-weight:bold">IA:</span> '
-                      f'<span style="color:#e2e8f0">')
+            header = (_msg_head_html(_assistant_label_of(self, tab_id), UI["teal"],
+                                     self._stream_ts[:5])
+                      + f'<span style="color:{UI["ink"]}">')
             view.append_block(header)
         cursor = QTextCursor(view.document())
         cursor.movePosition(cursor.MoveOperation.End)
@@ -3684,20 +3799,18 @@ class ChatAssistantWindow(QMainWindow):
                 cursor.movePosition(cursor.MoveOperation.End,
                                     cursor.MoveMode.KeepAnchor)
                 cursor.removeSelectedText()
-                body = self._render_markdown(buf, "#e2e8f0")
-                html = (f'<span style="color:#64748b">[{ts}]</span> '
-                        f'<span style="color:#e2e8f0;font-weight:bold">IA:</span> '
-                        f'{body}{rate}<br>')
+                body = self._render_markdown(buf, UI["ink"])
+                html = _msg_html(_assistant_label_of(self, tab_id), body + rate,
+                                      UI["teal"], ts[:5])
                 cursor.insertHtml(html)
                 cursor.movePosition(cursor.MoveOperation.End)
                 cursor.insertHtml('</span><br>')
                 if keep is not None:
                     view.verticalScrollBar().setValue(keep)
         elif buf.strip():
-            body = self._render_markdown(buf, "#e2e8f0") if _MARKDOWN_OK else buf
-            html = (f'<span style="color:#64748b">[{ts}]</span> '
-                    f'<span style="color:#e2e8f0;font-weight:bold">IA:</span> '
-                    f'{body}{rate}<br>')
+            body = self._render_markdown(buf, UI["ink"]) if _MARKDOWN_OK else buf
+            html = _msg_html(_assistant_label_of(self, tab_id), body + rate,
+                                  UI["teal"], ts[:5])
             self._append_html_to_tab(tab_id, html)
         if self._stream_live_tab == tab_id:
             self._active_stream_live = False
@@ -3775,8 +3888,8 @@ class ChatAssistantWindow(QMainWindow):
         what = QPlainTextEdit(f"» {rec['goal'][:300]}\n\n{rec['result'][:800]}")
         what.setReadOnly(True)
         what.setFixedHeight(110)
-        what.setStyleSheet("QPlainTextEdit { background:#0f172a; color:#8296b1; "
-                           "border:1px solid #334155; font-size:12px; padding:6px; }")
+        what.setStyleSheet("QPlainTextEdit { background:#070c0d; color:#8296b1; "
+                           "border:1px solid #1d2f36; font-size:12px; padding:6px; }")
         v.addWidget(what)
         boxes = []
         steps = rec.get("steps") or []
@@ -3807,8 +3920,8 @@ class ChatAssistantWindow(QMainWindow):
         v.addWidget(QLabel(t("rate.why_ok" if verdict == "ok" else "rate.why_bad")))
         box = QPlainTextEdit()
         box.setPlaceholderText(t("rate.why_ph"))
-        box.setStyleSheet("QPlainTextEdit { background:#1e293b; color:#f1f5f9; "
-                          "border:1px solid #334155; padding:6px; }")
+        box.setStyleSheet("QPlainTextEdit { background:#0e171a; color:#f1f5f9; "
+                          "border:1px solid #1d2f36; padding:6px; }")
         v.addWidget(box, 1)
         row = QHBoxLayout()
         row.addStretch()
@@ -3933,7 +4046,7 @@ class ChatAssistantWindow(QMainWindow):
         if self.whiteboard is not None:
             self.whiteboard.refresh()
 
-    _WB_BG, _WB_SEG, _WB_LINE, _WB_ON = "#0f172a", "#0b1224", "#1f2a44", "#1b2744"
+    _WB_BG, _WB_SEG, _WB_LINE, _WB_ON = "#070c0d", "#0b1224", "#1f2a44", "#1b2744"
 
     def _code_build_wb_page(self, _btn):
         page = QWidget()
@@ -3965,7 +4078,7 @@ class ChatAssistantWindow(QMainWindow):
         self._wb_model_css = (
             "QComboBox { background:%s; color:#e6edf7; border:1px solid %%s; border-radius:10px;"
             " padding:5px 4px 5px 12px; font-size:12px; }"
-            "QComboBox:hover { border-color:#334155; }"
+            "QComboBox:hover { border-color:#1d2f36; }"
             "QComboBox:disabled { color:#b6c2d6; }"
             "QComboBox::drop-down { border:none; width:24px; }"
             "QComboBox::down-arrow { image:url(%s); width:11px; height:11px; }"
@@ -4695,11 +4808,6 @@ class ChatAssistantWindow(QMainWindow):
         threading.Thread(target=_go, daemon=True).start()
 
     def thread_msg(self, text, sender="system", keep=False):
-        _ktab = getattr(self._tls, "council_tab", None)
-        if _ktab and sender != "assistant":
-            self.signals.council_event.emit(
-                _ktab, {"type": "step", "text": str(text), "kind": sender})
-            return
         tid = getattr(self._tls, "tab_id", None) or ""
         rid = 0 if keep else getattr(self._tls, "tu_rid", 0)
         if sender == "thought" and not rid:
@@ -5004,13 +5112,8 @@ enabled = true
         if hasattr(QFont, "setFeature"):
             _gf.setFeature(QFont.Tag("pnum"), 1)
         _gen.setFont(_gf)
-        _gen.setStyleSheet("QLabel { color:#e9d5ff; background:#31184d; "
-                           "border:1px solid #6d3fa6; border-radius:7px; padding:0px 7px; }")
-        _glow = QGraphicsDropShadowEffect(_gen)
-        _glow.setOffset(0, 0)
-        _glow.setBlurRadius(12)
-        _glow.setColor(QColor(168, 85, 247, 200))
-        _gen.setGraphicsEffect(_glow)
+        _gen.setStyleSheet("QLabel { color:#a9b6b5; background:transparent; "
+                           "border:1px solid #1d2f36; border-radius:7px; padding:0px 7px; }")
         _gen.setToolTip(t("app.build_tip"))
         _gen.setCursor(Qt.CursorShape.PointingHandCursor)
         _gen.mousePressEvent = lambda _e: self._show_build_panel()
@@ -6330,7 +6433,7 @@ enabled = true
         model = self._base_model_name()
         self.api_button = QPushButton(" " + t("ui.config_button"))
         self.api_button.setObjectName("api_button")
-        self.api_button.setIcon(self._svg_icon("config", "#38bdf8", 18))
+        self.api_button.setIcon(self._svg_icon("config", UI["ink2"], 18))
         self.api_button.setToolTip(t("ui.api_button_tip", model=model))
         self.api_button.clicked.connect(self.open_config_editor)
         hl.add(self.api_button)
@@ -6344,7 +6447,8 @@ enabled = true
         self.sync_push_btn.clicked.connect(lambda: self._do_sync(pull=False, manual=True))
         hl.add(self.sync_push_btn, drop=7)
 
-        self.stats_btn = QPushButton(t("ui.usage_btn"))
+        self.stats_btn = QPushButton(" " + t("ui.usage_btn"))
+        self.stats_btn.setIcon(self._svg_icon("stats", UI["ink2"], 18))
         self.stats_btn.setToolTip(t("ui.stats_btn_tip"))
         self.stats_btn.clicked.connect(self._open_usage_dialog)
         hl.add(self.stats_btn, drop=6)
@@ -6379,7 +6483,8 @@ enabled = true
             ("chat",   "Chat",    self.clear_chat,          t("btn.chat_tip"),   "#f87171", 9),
         ]:
             btn = QPushButton(f" {label}")
-            btn.setIcon(self._svg_icon(icon_name, icon_color, 18))
+            btn.setIcon(self._svg_icon(icon_name, UI["red"] if icon_name == "chat"
+                                       else UI["ink2"], 18))
             btn.setToolTip(tip)
             btn.clicked.connect(slot)
             hl.add(btn, drop=rank)
@@ -6478,23 +6583,23 @@ enabled = true
         self._sticky_head = ElidedButton(pad=26)
         self._sticky_head.setCursor(Qt.CursorShape.PointingHandCursor)
         self._sticky_head.setStyleSheet(
-            "QPushButton{background:#3a3413;border:1px solid #6b5d18;"
-            "border-radius:8px;padding:5px 10px;color:#f5e6a3;font-size:13px;"
+            "QPushButton{background:#0b1214;border:1px solid #16242a;"
+            "border-radius:8px;padding:5px 10px;color:#a9b6b5;font-size:13px;"
             "text-align:left;min-height:0;}"
-            "QPushButton:hover{border-color:#c9a227;}")
+            "QPushButton:hover{border-color:#2a4049;color:#e9efee;}")
         self._sticky_head.clicked.connect(self._sticky_toggle)
         _sb.addWidget(self._sticky_head)
         self._sticky_edit = PlainTextEditor()
         self._sticky_edit.setStyleSheet(
-            "QTextEdit{background:#2e2910;color:#f5e6a3;border:1px solid "
-            "#6b5d18;border-radius:8px;font-size:13px;}")
+            "QTextEdit{background:#0b1214;color:#e9efee;border:1px solid "
+            "#1d2f36;border-radius:8px;font-size:13px;}")
         self._sticky_edit.setMaximumHeight(230)
         self._sticky_edit.setVisible(False)
         self._sticky_edit.textChanged.connect(self._sticky_user_edited)
         self._zoom_targets.append((
             self._sticky_edit,
-            "QTextEdit{background:#2e2910;color:#f5e6a3;border:1px solid "
-            "#6b5d18;border-radius:8px;}", 0))
+            "QTextEdit{background:#0b1214;color:#e9efee;border:1px solid "
+            "#1d2f36;border-radius:8px;}", 0))
         _sb.addWidget(self._sticky_edit)
         self._sticky_open = False
         _cp.addWidget(self._sticky_bar)
@@ -6504,7 +6609,7 @@ enabled = true
         self._chat_split = QSplitter(Qt.Orientation.Horizontal)
         self._chat_split.setChildrenCollapsible(False)
         self._chat_split.setHandleWidth(6)
-        self._chat_split.setStyleSheet("QSplitter::handle { background:#0b1220; }")
+        self._chat_split.setStyleSheet("QSplitter::handle { background:#0b1214; }")
         self._chat_split.addWidget(self._chat_views)
         _cp.addWidget(self._chat_split, 1)
         self._curtain_host = _chat_page
@@ -6620,8 +6725,8 @@ enabled = true
                 pass
 
     def _chat_tab_color(self, kind):
-        return {"local": "#3b82f6", "green": "#22c55e", "red": "#ef4444",
-                "cron": "#f59e0b"}.get(kind, "#3b82f6")
+        return {"local": "#eecb88", "green": "#7fd6a4", "red": "#f08a7e",
+                "cron": "#f0c89a"}.get(kind, "#eecb88")
 
     def _hex_rgba(self, hexcol, a):
         h = hexcol.lstrip("#")
@@ -6630,19 +6735,19 @@ enabled = true
 
     def _chat_tab_css(self, col, active, bg=None):
         if bg is None:
-            bg = self._hex_rgba(col, 0.12) if active else "transparent"
+            bg = "#0e171a" if active else "transparent"
         return (f"#chatTab {{ background:{bg}; border:none; "
                 f"border-bottom:2px solid {col if active else 'transparent'}; "
                 f"border-top-left-radius:6px; border-top-right-radius:6px; }} "
-                f"#chatTab:hover {{ background:{bg if active else '#1b2536'}; }} "
+                f"#chatTab:hover {{ background:{bg if active else '#0e171a'}; }} "
                 f"#chatTab QPushButton#tabTitle {{ background:transparent; border:none; "
-                f"color:{'#e6edf7' if active else self._hex_rgba(col, 0.82)}; "
+                f"color:{'#e9efee' if active else '#a9b6b5'}; "
                 f"padding:4px 6px 4px 11px; font-size:12px; font-weight:600; }} "
                 f"#chatTab QPushButton#tabClose, #chatTab QPushButton#tabReset {{ "
                 f"background:transparent; border:none; border-radius:9px; "
-                f"color:{'#cbd5e1' if active else '#8796ad'}; font-size:14px; padding:0; }} "
+                f"color:{'#a9b6b5' if active else '#6b7b7b'}; font-size:14px; padding:0; }} "
                 f"#chatTab QPushButton#tabClose:hover {{ background:#3a1d24; color:#f87171; }} "
-                f"#chatTab QPushButton#tabReset:hover {{ background:#1b2744; color:#93c5fd; }}")
+                f"#chatTab QPushButton#tabReset:hover {{ background:#16242a; color:#e9efee; }}")
 
     _TAB_MIN_W = 124
     _TAB_MAX_W = 300
@@ -6799,9 +6904,9 @@ enabled = true
             more.setCursor(Qt.CursorShape.PointingHandCursor)
             more.setToolTip(t("chat.tab_more_tip", n=len(_hidden)))
             more.setStyleSheet(
-                "QPushButton { background:#1e293b; color:#cbd5e1; border:1px solid "
-                "#334155; border-radius:8px; padding:3px 10px; margin-left:4px; } "
-                "QPushButton:hover { background:#334155; color:#ffffff; }")
+                "QPushButton { background:#0e171a; color:#cbd5e1; border:1px solid "
+                "#1d2f36; border-radius:8px; padding:3px 10px; margin-left:4px; } "
+                "QPushButton:hover { background:#1d2f36; color:#ffffff; }")
             more.clicked.connect(lambda _=False, b=more, h=list(_hidden):
                                  self._chat_tabs_more_menu(b, h))
             lay.addWidget(more, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -6810,11 +6915,11 @@ enabled = true
         plus.setCursor(Qt.CursorShape.PointingHandCursor)
         plus.setToolTip(t("chat.tab_new_tip"))
         plus.setStyleSheet(
-            "QPushButton { background:rgba(59,130,246,0.22); color:#bfdbfe; "
-            "border:1px solid #3b82f6; border-radius:12px; font-size:16px; "
-            "font-weight:700; padding:0 0 2px 0; min-width:22px; max-width:22px; "
+            "QPushButton { background:transparent; color:#a9b6b5; "
+            "border:1px solid #1d2f36; border-radius:12px; font-size:16px; "
+            "font-weight:500; padding:0 0 2px 0; min-width:22px; max-width:22px; "
             "min-height:22px; max-height:22px; } "
-            "QPushButton:hover { background:#3b82f6; color:#ffffff; }")
+            "QPushButton:hover { border-color:#eecb88; color:#eecb88; }")
         plus.clicked.connect(self._new_local_tab)
         plus.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         plus.customContextMenuRequested.connect(
@@ -6829,125 +6934,54 @@ enabled = true
             if w:
                 w.hide()
                 w.deleteLater()
+        def _strip_btn(key, text, tip, slot, on=False, attention=False):
+            b = QPushButton(text)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setToolTip(tip)
+            b.setStyleSheet(self._ghost_css(on, attention))
+            self._strip_icon(b, key, self._ghost_ink(on, attention))
+            b.clicked.connect(slot)
+            lay.addWidget(b)
+            return b
         for key, tip, slot in (
                 ("strip.history", t("sess.history_tip"), self._open_sessions_dialog),
                 ("strip.save", t("sess.save_tip"), self._save_current_session)):
-            b = QPushButton(t(key))
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setToolTip(tip)
-            b.setStyleSheet(
-                "QPushButton { background:#1e293b; color:#cbd5e1; border:1px solid #334155; "
-                "border-radius:8px; padding:3px 10px; margin-left:4px; } "
-                "QPushButton:hover { background:#334155; color:#e6edf7; }")
-            self._strip_icon(b, key, "#cbd5e1")
-            b.clicked.connect(slot)
-            lay.addWidget(b)
+            _strip_btn(key, t(key), tip, slot)
         if getattr(self, "_overview_page_idx", None) is not None:
-            ocol = "#93c5fd"
             _n = len(self._chat_tabs)
             _b = len(getattr(self, "_working_seen", ()) or ())
-            oon = self._chat_stack.currentIndex() == self._overview_page_idx
-            ob = QPushButton(f"{t('strip.tabs')} {_b}/{_n}" if _b else t("strip.tabs"))
-            self._strip_icon(ob, "strip.tabs", ocol)
-            ob.setCursor(Qt.CursorShape.PointingHandCursor)
-            ob.setToolTip(t("ovw.toggle_tip"))
-            ob.setStyleSheet(
-                (f"QPushButton {{ background:{self._hex_rgba(ocol, 0.18)}; color:{ocol}; "
-                 f"border:1px solid {ocol}; border-radius:8px; padding:3px 12px; "
-                 f"font-weight:700; }}") if oon else
-                (f"QPushButton {{ background:#1e293b; color:{ocol}; border:1px solid {ocol}; "
-                 f"border-radius:8px; padding:3px 12px; }} "
-                 f"QPushButton:hover {{ background:#334155; }}"))
-            ob.clicked.connect(self._toggle_overview)
-            lay.addWidget(ob)
+            _strip_btn("strip.tabs",
+                       f"{t('strip.tabs')} {_b}/{_n}" if _b else t("strip.tabs"),
+                       t("ovw.toggle_tip"), self._toggle_overview,
+                       on=self._chat_stack.currentIndex() == self._overview_page_idx)
         if getattr(self, "dashboard", None) is not None:
             _crec = self._canvas(self._active_tab_id)
-            vcol = "#f5b800" if _crec["unseen"] and not _crec["open"] else "#93c5fd"
-            vb = QPushButton(t("strip.canvas"))
-            self._strip_icon(vb, "strip.canvas", vcol)
-            vb.setCursor(Qt.CursorShape.PointingHandCursor)
-            vb.setToolTip(t("canvas.toggle_tip"))
-            vb.setStyleSheet(
-                (f"QPushButton {{ background:{self._hex_rgba(vcol, 0.18)}; color:{vcol}; "
-                 f"border:1px solid {vcol}; border-radius:8px; padding:3px 12px; "
-                 f"font-weight:700; }}") if _crec["open"] else
-                (f"QPushButton {{ background:#1e293b; color:{vcol}; border:1px solid {vcol}; "
-                 f"border-radius:8px; padding:3px 12px; }} "
-                 f"QPushButton:hover {{ background:#334155; }}"))
-            vb.clicked.connect(self._toggle_canvas)
-            lay.addWidget(vb)
+            _strip_btn("strip.canvas", t("strip.canvas"), t("canvas.toggle_tip"),
+                       self._toggle_canvas, on=bool(_crec["open"]),
+                       attention=bool(_crec["unseen"] and not _crec["open"]))
         if getattr(self, "machine_view", None) is not None:
-            mcol = "#93c5fd"
-            mon = bool(getattr(self, "_machine_on", False))
-            mb = QPushButton(t("strip.machine"))
-            self._strip_icon(mb, "strip.machine", mcol)
-            mb.setCursor(Qt.CursorShape.PointingHandCursor)
-            mb.setToolTip(t("machine.toggle_tip"))
-            mb.setStyleSheet(
-                (f"QPushButton {{ background:{self._hex_rgba(mcol, 0.18)}; color:{mcol}; "
-                 f"border:1px solid {mcol}; border-radius:8px; padding:3px 12px; "
-                 f"font-weight:700; }}") if mon else
-                (f"QPushButton {{ background:#1e293b; color:{mcol}; border:1px solid {mcol}; "
-                 f"border-radius:8px; padding:3px 12px; }} "
-                 f"QPushButton:hover {{ background:#334155; }}"))
-            mb.clicked.connect(self._toggle_machine)
-            lay.addWidget(mb)
+            _strip_btn("strip.machine", t("strip.machine"), t("machine.toggle_tip"),
+                       self._toggle_machine, on=bool(getattr(self, "_machine_on", False)))
         if getattr(self, "agents_panel", None) is not None:
             n = len(self._agents_cards_for_active())
-            showing = (getattr(self, "_chat_stack", None) is not None
-                       and self._chat_stack.currentIndex() == 1)
-            col = "#a855f7"
-            tgl = QPushButton(f"{t('strip.agents')} {n}" if n else t("strip.agents"))
-            self._strip_icon(tgl, "strip.agents", col)
-            tgl.setCursor(Qt.CursorShape.PointingHandCursor)
-            tgl.setToolTip(t("agents.toggle_tip"))
-            if showing:
-                tgl.setStyleSheet(
-                    f"QPushButton {{ background:{self._hex_rgba(col, 0.18)}; "
-                    f"color:{col}; border:1px solid {col}; border-radius:8px; "
-                    f"padding:3px 12px; font-weight:700; }}")
-            else:
-                tgl.setStyleSheet(
-                    f"QPushButton {{ background:#1e293b; color:{col}; "
-                    f"border:1px solid {col}; border-radius:8px; padding:3px 12px; }} "
-                    f"QPushButton:hover {{ background:#334155; }}")
-            tgl.clicked.connect(self._toggle_agents_view)
-            lay.addWidget(tgl)
+            _strip_btn("strip.agents",
+                       f"{t('strip.agents')} {n}" if n else t("strip.agents"),
+                       t("agents.toggle_tip"), self._toggle_agents_view,
+                       on=(getattr(self, "_chat_stack", None) is not None
+                           and self._chat_stack.currentIndex() == 1))
         if getattr(self, "_code_page_idx", None) is not None:
-            ccol = "#38bdf8"
-            on = self._chat_stack.currentIndex() == self._code_page_idx
-            cb = QPushButton(t("strip.code"))
-            self._strip_icon(cb, "strip.code", ccol)
-            cb.setCursor(Qt.CursorShape.PointingHandCursor)
-            cb.setToolTip(t("code.toggle_tip"))
-            cb.setStyleSheet(
-                (f"QPushButton {{ background:{self._hex_rgba(ccol, 0.18)}; color:{ccol}; "
-                 f"border:1px solid {ccol}; border-radius:8px; padding:3px 12px; "
-                 f"font-weight:700; }}") if on else
-                (f"QPushButton {{ background:#1e293b; color:{ccol}; border:1px solid {ccol}; "
-                 f"border-radius:8px; padding:3px 12px; }} "
-                 f"QPushButton:hover {{ background:#334155; }}"))
-            cb.clicked.connect(self._toggle_code_view)
-            lay.addWidget(cb)
-        if True:
-            kcol = self._COUNCIL_COL
-            _kc = self._chat_ctxs.get(self._active_tab_id)
-            _others = (len(self._seats_of(_kc)) - 1) if _kc is not None else 0
-            _waiting = getattr(_kc, "council_ack", None) is not None
-            if _waiting:
-                kcol = "#f5b800"
-            kb = QPushButton(f"{t('strip.council')} {_others}" if _others else t("strip.council"))
-            self._strip_icon(kb, "strip.council", kcol)
-            kb.setCursor(Qt.CursorShape.PointingHandCursor)
-            kb.setToolTip(t("council.ack_waiting_tip") if _waiting
-                          else t("council.toggle_tip"))
-            kb.setStyleSheet(
-                f"QPushButton {{ background:#1e293b; color:{kcol}; "
-                f"border:1px solid {kcol}; border-radius:8px; "
-                f"padding:3px 12px; }} "
-                f"QPushButton:hover {{ background:#334155; }}")
-            kb.clicked.connect(lambda _c=False, b=kb: self._participants_add_menu(b))
-            lay.addWidget(kb)
+            _strip_btn("strip.code", t("strip.code"), t("code.toggle_tip"),
+                       self._toggle_code_view,
+                       on=self._chat_stack.currentIndex() == self._code_page_idx)
+        _kc = self._chat_ctxs.get(self._active_tab_id)
+        _others = (len(self._seats_of(_kc)) - 1) if _kc is not None else 0
+        _waiting = getattr(_kc, "council_ack", None) is not None
+        _kb = _strip_btn("strip.council",
+                         f"{t('strip.council')} {_others}" if _others else t("strip.council"),
+                         t("council.ack_waiting_tip") if _waiting else t("council.toggle_tip"),
+                         lambda: None, on=_others > 0, attention=_waiting)
+        _kb.clicked.disconnect()
+        _kb.clicked.connect(lambda _c=False, b=_kb: self._participants_add_menu(b))
         self._start_pin_pulse()
         self._start_work_pulse()
 
@@ -7012,9 +7046,37 @@ enabled = true
 
     _STICKY_MAX_LINES = 15
 
-    _COUNCIL_COL = "#d4a54a"
-    _SEAT_COLOURS = ("#38bdf8", "#a78bfa", "#2dd4bf", "#fb7185", "#f59e0b",
-                     "#818cf8", "#a3e635", "#f472b6")
+    _COUNCIL_COL = "#eecb88"
+    UI = UI
+
+    def _ghost_ink(self, on=False, attention=False):
+        u = UI
+        return u["acc"] if attention else (u["ink"] if on else u["ink2"])
+
+    def _ghost_css(self, on=False, attention=False):
+        u = UI
+        col = self._ghost_ink(on, attention)
+        border = u["acc"] if attention else (u["line3"] if on else u["line2"])
+        bg = "rgba(238,203,136,0.08)" if attention else (u["panel2"] if on else "transparent")
+        return (f"QPushButton {{ background:{bg}; color:{col}; border:1px solid {border}; "
+                f"border-radius:8px; padding:3px 11px; margin-left:4px; "
+                f"font-weight:{600 if on else 500}; }} "
+                f"QPushButton:hover {{ color:{u['ink']}; border-color:{u['line3']}; "
+                f"background:{u['panel2']}; }}")
+
+    def _msg_head(self, label, color=None, ts=None, sub=""):
+        return _msg_head_html(label, color, ts, sub)
+
+    def _msg_html(self, label, body, color=None, ts=None, sub=""):
+        return _msg_html(label, body, color, ts, sub)
+
+    def _quiet_html(self, body, color=None):
+        return _quiet_html(body, color)
+
+    def _assistant_label(self, tab_id=None):
+        return _assistant_label_of(self, tab_id)
+    _SEAT_COLOURS = ("#5fd4c4", "#eecb88", "#a7b8f0", "#f0a8b8", "#9fd98a",
+                     "#d9b3f0", "#f0c89a", "#8fd0e8")
 
     def _council_pool_names(self):
         pool = self._model_pool()
@@ -7094,14 +7156,14 @@ enabled = true
                 (t("council.gate_again"), t("council.gate_again_tip"),
                  "again", "#a16207"),
                 (t("council.gate_stop"), t("council.gate_stop_tip"),
-                 "stop", "#334155")):
+                 "stop", "#1d2f36")):
             b = QPushButton(_txt)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setToolTip(_tip)
             b.setStyleSheet(
                 f"QPushButton{{background:{_bg}; color:#f8fafc; border:none; "
                 f"border-radius:7px; padding:6px 14px; font-weight:600;}}"
-                f"QPushButton:hover{{background:#475569;}}")
+                f"QPushButton:hover{{background:#2a4049;}}")
             b.clicked.connect(lambda _c=False, d=_dec: self._council_gate_answer(d))
             gl.addWidget(b)
         self._council_gate_bar.setVisible(False)
@@ -7109,7 +7171,7 @@ enabled = true
         self._pstrip.setVisible(False)
         parent_layout.addWidget(self._pstrip)
 
-    def _round_button(self, text, colour, tip, ring=None, fg="#0b1220"):
+    def _round_button(self, text, colour, tip, ring=None, fg="#0b1214"):
         from PyQt6.QtWidgets import QToolButton
         b = QToolButton()
         b.setText(text)
@@ -7154,11 +7216,11 @@ enabled = true
                 b.clicked.connect(lambda _c=False, n=n, b=b, own=(i == 0):
                                   self._seat_menu(n, b, own))
                 row.addWidget(b)
-            add = self._round_button("+", "#1e293b", t("council.p_add_tip"),
+            add = self._round_button("+", "#0e171a", t("council.p_add_tip"),
                                      fg="#e6edf7")
             add.clicked.connect(lambda _c=False, a=add: self._participants_add_menu(a))
             row.addWidget(add)
-            vote = self._round_button("", "#1e293b", t("council.p_vote_tip"),
+            vote = self._round_button("", "#0e171a", t("council.p_vote_tip"),
                                       ring=self._COUNCIL_COL)
             try:
                 vote.setIcon(self._svg_icon("tab_council", self._COUNCIL_COL, 16))
@@ -7715,9 +7777,11 @@ enabled = true
                     self.thread_msg(t("council.chat_silent", member=who),
                                     "system", keep=True)
                 else:
-                    self.thread_msg(t("council.chat_line", member=who,
-                                      text=str(ev.get("text") or "").strip()),
-                                    "assistant")
+                    _c = self._chat_ctxs.get(tab)
+                    _seats = self._seats_of(_c) if _c is not None else []
+                    _i = _seats.index(ev.get("member")) if ev.get("member") in _seats else 0
+                    self.thread_msg(str(ev.get("text") or "").strip(),
+                                    f"seat|{who}|{self._SEAT_COLOURS[_i % len(self._SEAT_COLOURS)]}")
             elif et == "speak_failed":
                 self.thread_msg(t("council.member_failed", member=who,
                                   e=ev.get("error", "")), "error")
@@ -7764,7 +7828,7 @@ enabled = true
             w.load(evs)
         except Exception:
             w = QTextBrowser()
-            w.setStyleSheet("QTextBrowser{background:#0b1220; color:#e6edf7; padding:12px;}")
+            w.setStyleSheet("QTextBrowser{background:#0b1214; color:#e6edf7; padding:12px;}")
             w.setMarkdown("\n\n".join(
                 f"**{e.get('member', '?')} · {t(self._COUNCIL_PHASE.get(e.get('phase'), '')) if e.get('phase') in self._COUNCIL_PHASE else e.get('phase', '')}**\n\n{e.get('text', '')}"
                 for e in evs if e.get("type") == "speak_done"))
@@ -8399,7 +8463,7 @@ enabled = true
         dlg = QDialog(self)
         dlg.setWindowTitle(t("sess.dialog_title"))
         dlg.resize(540, 640)
-        dlg.setStyleSheet("QDialog{background:#0b1220;}")
+        dlg.setStyleSheet("QDialog{background:#0b1214;}")
         outer = QVBoxLayout(dlg)
         outer.setContentsMargins(18, 16, 18, 14)
         outer.setSpacing(10)
@@ -8943,7 +9007,7 @@ enabled = true
             dele = QPushButton(t("ui.delete"))
             dele.clicked.connect(lambda _=False, u=uid: self._delete_canvas(u, dlg))
             rl.addWidget(dele)
-            row.setStyleSheet("QWidget { background:#0f172a; border:1px solid #1e293b; border-radius:8px; }")
+            row.setStyleSheet("QWidget { background:#070c0d; border:1px solid #0e171a; border-radius:8px; }")
             il.addWidget(row)
         il.addStretch(); scroll.setWidget(inner); outer.addWidget(scroll, 1)
         close = QPushButton(t("btn.cancel")); close.clicked.connect(dlg.reject)
@@ -9249,7 +9313,10 @@ enabled = true
         v.setReadOnly(True)
         v.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         v.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        v.setFont(QFont("Consolas" if IS_WINDOWS else "Monospace", 12))
+        _f = QFont()
+        _f.setFamilies(["Inter", "Noto Sans", "Segoe UI", "Helvetica Neue", "sans-serif"])
+        _f.setPointSize(11)
+        v.setFont(_f)
         v.setObjectName("chat_display")
         self._zoom_targets.append((v, "", 0))
         self._apply_zoom()
@@ -9461,9 +9528,7 @@ enabled = true
         else:
             body = (f'<span style="color:{color}">'
                     f'{_html.escape(text).replace(chr(10), "<br>")}</span>')
-        return (f'<span style="color:#64748b">[{ts}]</span> '
-                f'<span style="color:{color};font-weight:bold">{label}:</span> '
-                f'{body}<br>')
+        return _msg_html(label, body, color, ts[:5])
 
     def _load_memory_experience(self):
         if not hasattr(self, "exp_table"):
@@ -9497,8 +9562,8 @@ enabled = true
         v = QVBoxLayout(dlg)
         box = QPlainTextEdit(rows[row].get("doc", ""))
         box.setReadOnly(True)
-        box.setStyleSheet("QPlainTextEdit { background:#0f172a; color:#e6edf7; "
-                          "border:1px solid #334155; font-family:monospace; "
+        box.setStyleSheet("QPlainTextEdit { background:#070c0d; color:#e6edf7; "
+                          "border:1px solid #1d2f36; font-family:monospace; "
                           "font-size:12px; padding:8px; }")
         v.addWidget(box, 1)
         b = QPushButton(t("btn.close"))
@@ -9622,7 +9687,7 @@ enabled = true
         self.queue_box.setObjectName("queue_box")
         self.queue_box.setFrameShape(QFrame.Shape.NoFrame)
         self.queue_box.setStyleSheet(
-            "#queue_box { background:#1e293b; border:1px solid #f59e0b; border-radius:8px; } "
+            "#queue_box { background:#0e171a; border:1px solid #f59e0b; border-radius:8px; } "
             "#queue_box > QWidget > QWidget { background:transparent; }")
         self.queue_box.setWidgetResizable(True)
         self.queue_box.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -9814,7 +9879,7 @@ enabled = true
 
         act = QWidget()
         act.setFixedWidth(64)
-        act.setStyleSheet("background:#0b1220; border-right:1px solid #1f2937;")
+        act.setStyleSheet("background:#0b1214; border-right:1px solid #1f2937;")
         al = QVBoxLayout(act)
         al.setContentsMargins(0, 8, 0, 8)
         al.setSpacing(2)
@@ -9865,8 +9930,8 @@ enabled = true
         self.code_left_stack = _ShrinkStack()
         sv.addWidget(self.code_left_stack, 1)
 
-        _FIELD = ("QLineEdit { background:#0f172a; color:#e6edf7; border:1px "
-                  "solid #334155; border-radius:6px; padding:4px 8px; }")
+        _FIELD = ("QLineEdit { background:#070c0d; color:#e6edf7; border:1px "
+                  "solid #1d2f36; border-radius:6px; padding:4px 8px; }")
 
         def _title(text):
             lb = QLabel(text)
@@ -9883,7 +9948,7 @@ enabled = true
                  "QPushButton:disabled { background:#111a2b; color:#44536b; "
                  "border-color:#25334a; }") %
                 (("#065f46", "#d1fae5", "#10b981") if green
-                 else ("#1e293b", "#cbd5e1", "#334155")))
+                 else ("#0e171a", "#cbd5e1", "#1d2f36")))
             b.clicked.connect(slot)
             return b
 
@@ -9978,7 +10043,7 @@ enabled = true
         self.code_sym_find = QLineEdit()
         self.code_sym_find.setPlaceholderText(t("code.sym_find_ph"))
         self.code_sym_find.setStyleSheet(
-            "QLineEdit { background:#0f172a; color:#e6edf7; border:1px solid "
+            "QLineEdit { background:#070c0d; color:#e6edf7; border:1px solid "
             "#1f2937; border-radius:6px; padding:4px 8px; font-size:12px; }")
         self.code_sym_find.returnPressed.connect(self._code_find_symbol)
         self.code_sym_find.textChanged.connect(
@@ -10042,10 +10107,10 @@ enabled = true
         self.code_tabs.tabCloseRequested.connect(self._code_close_tab)
         self.code_tabs.currentChanged.connect(self._code_tab_clicked)
         self.code_tabs.setStyleSheet(
-            "QTabBar { background:#0b1220; } "
+            "QTabBar { background:#0b1214; } "
             "QTabBar::tab { background:transparent; color:#e6edf7; "
             "padding:7px 14px; border-top:2px solid transparent; } "
-            "QTabBar::tab:selected { background:#0f172a; color:#e6edf7; "
+            "QTabBar::tab:selected { background:#070c0d; color:#e6edf7; "
             "border-top:2px solid #3b82f6; }")
         rv.addWidget(self.code_tabs)
 
@@ -10054,7 +10119,7 @@ enabled = true
         self.code_diff.setReadOnly(True)
         self.code_diff.viewport().setMouseTracking(True)
         self.code_diff.viewport().installEventFilter(self)
-        _diff_css = ("QTextEdit { background:#0f172a; color:#e6edf7; "
+        _diff_css = ("QTextEdit { background:#070c0d; color:#e6edf7; "
                      "border:none; padding:8px; }")
         self.code_diff.setStyleSheet(_diff_css)
         self._zoom_targets = getattr(self, "_zoom_targets", [])
@@ -10073,8 +10138,8 @@ enabled = true
         self.code_find.setPlaceholderText(t("code.find_ph"))
         self.code_find.setClearButtonEnabled(True)
         self.code_find.setStyleSheet(
-            "QLineEdit { background:#0f172a; color:#e6edf7; border:1px solid "
-            "#334155; border-radius:6px; padding:3px 8px; font-family:monospace; }")
+            "QLineEdit { background:#070c0d; color:#e6edf7; border:1px solid "
+            "#1d2f36; border-radius:6px; padding:3px 8px; font-family:monospace; }")
         self.code_find.textChanged.connect(lambda _t: self._code_find_run(0))
         _fb.addWidget(self.code_find, 1)
 
@@ -10084,8 +10149,8 @@ enabled = true
             _b.setCheckable(checkable)
             _b.setFixedWidth(30)
             _b.setStyleSheet(
-                "QPushButton { background:#1e293b; color:#cbd5e1; border:1px "
-                "solid #334155; border-radius:6px; padding:3px 0; }"
+                "QPushButton { background:#0e171a; color:#cbd5e1; border:1px "
+                "solid #1d2f36; border-radius:6px; padding:3px 0; }"
                 "QPushButton:checked { background:#1d4ed8; color:#eff6ff; "
                 "border-color:#3b82f6; }")
             _b.clicked.connect(slot)
@@ -10130,8 +10195,8 @@ enabled = true
                             (t("code.replace_all"), self._code_replace_all)):
             _b = QPushButton(_txt)
             _b.setStyleSheet(
-                "QPushButton { background:#1e293b; color:#cbd5e1; border:1px "
-                "solid #334155; border-radius:6px; padding:3px 12px; }")
+                "QPushButton { background:#0e171a; color:#cbd5e1; border:1px "
+                "solid #1d2f36; border-radius:6px; padding:3px 12px; }")
             _b.clicked.connect(_slot)
             _rb.addWidget(_b)
         self.code_replace_row.setVisible(False)
@@ -10147,8 +10212,8 @@ enabled = true
         self.code_editor.setFont(_f)
         self.code_editor.setTabStopDistance(
             4 * self.code_editor.fontMetrics().horizontalAdvance(" "))
-        _ed_css = ("QTextEdit { background:#0f172a; color:#e6edf7; "
-                   "border:1px solid #334155; border-radius:6px; padding:8px; }")
+        _ed_css = ("QTextEdit { background:#070c0d; color:#e6edf7; "
+                   "border:1px solid #1d2f36; border-radius:6px; padding:8px; }")
         self.code_editor.setStyleSheet(_ed_css)
         self._zoom_targets.append((self.code_editor, _ed_css, 1))
         self.code_editor.viewport().installEventFilter(self)
@@ -10247,7 +10312,7 @@ enabled = true
 
         head = QWidget()
         head.setStyleSheet(
-            "background:#0b1220; border-bottom:1px solid #1f2937;")
+            "background:#0b1214; border-bottom:1px solid #1f2937;")
         hb = QHBoxLayout(head)
         hb.setContentsMargins(14, 8, 14, 8)
         hb.setSpacing(10)
@@ -10320,7 +10385,7 @@ enabled = true
         split.addWidget(left)
 
         right = QWidget()
-        right.setStyleSheet("background:#0f172a;")
+        right.setStyleSheet("background:#070c0d;")
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
         rv.setSpacing(0)
@@ -10827,7 +10892,7 @@ enabled = true
                 + (f'<div style="color:{"#c8d6ea" if passed else "#f85149"};'
                    f'font-family:monospace;white-space:pre-wrap;">'
                    f'{_h.escape(body)}</div>' if body else "")
-                + '<div style="color:#334155;">─</div>')
+                + '<div style="color:#1d2f36;">─</div>')
             con.verticalScrollBar().setValue(
                 con.verticalScrollBar().maximum())
         self._code_verify_paint()
@@ -11002,8 +11067,8 @@ enabled = true
                                                key=lambda kv: -kv[1]))))
         box = QPlainTextEdit("\n".join(lines).strip() or t("code.tc_nothing"))
         box.setReadOnly(True)
-        box.setStyleSheet("QPlainTextEdit { background:#0f172a; color:#e6edf7; "
-                          "border:1px solid #334155; font-family:monospace; "
+        box.setStyleSheet("QPlainTextEdit { background:#070c0d; color:#e6edf7; "
+                          "border:1px solid #1d2f36; font-family:monospace; "
                           "font-size:12px; padding:8px; }")
         v.addWidget(box, 1)
         row = QHBoxLayout()
@@ -11138,8 +11203,8 @@ enabled = true
         v = QVBoxLayout(dlg)
         box = QTextEdit()
         box.setReadOnly(True)
-        box.setStyleSheet("QTextEdit { background:#0f172a; color:#e6edf7; "
-                          "border:1px solid #334155; font-family:monospace; "
+        box.setStyleSheet("QTextEdit { background:#070c0d; color:#e6edf7; "
+                          "border:1px solid #1d2f36; font-family:monospace; "
                           "font-size:13px; padding:10px; }")
         v.addWidget(box, 1)
         row = QHBoxLayout()
@@ -11231,7 +11296,7 @@ enabled = true
         pv.setSpacing(0)
         head = QWidget()
         head.setStyleSheet(
-            "background:#0b1220; border-bottom:1px solid #1f2937;")
+            "background:#0b1214; border-bottom:1px solid #1f2937;")
         hb = QHBoxLayout(head)
         hb.setContentsMargins(14, 8, 14, 8)
         _h1 = QLabel("\U0001F91D  " + t("code.cowork_title"))
@@ -13310,8 +13375,8 @@ enabled = true
         clear_att_btn.setToolTip(t("notes.attach_clear_tip"))
         clear_att_btn.clicked.connect(self.clear_attachment)
         clear_att_btn.setStyleSheet(
-            "QPushButton { background:#1e293b; color:#f87171; border:1px "
-            "solid #334155; border-radius:6px; padding:4px 8px; "
+            "QPushButton { background:#0e171a; color:#f87171; border:1px "
+            "solid #1d2f36; border-radius:6px; padding:4px 8px; "
             "min-height:0; font-size:12px; }")
         title_row.addWidget(clear_att_btn)
         editor_layout.addLayout(title_row)
@@ -13326,8 +13391,8 @@ enabled = true
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(
-                "QPushButton { background:#1e293b; color:#cbd5e1; border:1px "
-                "solid #334155; border-radius:6px; padding:4px 10px; "
+                "QPushButton { background:#0e171a; color:#cbd5e1; border:1px "
+                "solid #1d2f36; border-radius:6px; padding:4px 10px; "
                 "min-height:0; font-size:12px; %s } "
                 "QPushButton:hover { background:#1d4ed8; color:#eff6ff; }"
                 % css)
@@ -13357,8 +13422,8 @@ enabled = true
         self.note_raw_btn.setToolTip(t("notes.raw_tip"))
         self.note_raw_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.note_raw_btn.setStyleSheet(
-            "QPushButton { background:#1e293b; color:#cbd5e1; border:1px "
-            "solid #334155; border-radius:6px; padding:4px 10px; "
+            "QPushButton { background:#0e171a; color:#cbd5e1; border:1px "
+            "solid #1d2f36; border-radius:6px; padding:4px 10px; "
             "min-height:0; font-size:12px; font-family:monospace; } "
             "QPushButton:checked { background:#1d4ed8; color:#eff6ff; }")
         self.note_raw_btn.toggled.connect(self._note_raw_toggle)
@@ -13369,7 +13434,7 @@ enabled = true
         self.note_content_text.setAcceptRichText(True)
         self.note_content_text.setPlaceholderText(t("notes.content_placeholder"))
         self.note_content_text.setStyleSheet(
-            "QTextEdit { background:#0f172a; color:#e2e8f0; font-size:13px; "
+            "QTextEdit { background:#070c0d; color:#e2e8f0; font-size:13px; "
             "border:1px solid #1f2937; border-radius:8px; }")
         self.note_content_text.document().setDocumentMargin(12)
         self._note_loaded_md = None
@@ -13449,7 +13514,7 @@ enabled = true
         def _on(f):
             f.setFontFixedPitch(True)
             f.setFontFamilies(["monospace"])
-            f.setBackground(QColor("#1e293b"))
+            f.setBackground(QColor("#0e171a"))
         def _off(f):
             f.setFontFixedPitch(False)
             f.setFontFamilies([self.note_content_text.font().family()])
@@ -13765,7 +13830,7 @@ enabled = true
                 if lvl:
                     cf.setForeground(QColor("#e6edf7"))
                 elif frag.charFormat().fontFixedPitch():
-                    cf.setBackground(QColor("#1e293b"))
+                    cf.setBackground(QColor("#0e171a"))
                     cf.setForeground(QColor("#7dd3fc"))
                 else:
                     continue
@@ -13995,79 +14060,7 @@ enabled = true
 
 
     def _apply_dark_theme(self):
-        self.setStyleSheet("""
-        QMainWindow, QWidget { background: #0f172a; color: #f1f5f9; }
-        #header_box { background: #1e293b; border-bottom: 1px solid #334155; }
-        QPushButton {
-            background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #334155, stop:1 #1e293b);
-            color: #f1f5f9; border: 1px solid #475569; border-radius: 8px;
-            padding: 8px 16px; font-weight: 600; min-height: 28px;
-        }
-        QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #475569, stop:1 #334155); }
-        #api_button { background: #1e293b; border: 1px solid #0ea5e9; color: #38bdf8; font-weight: 700; }
-        #api_button:hover { background: #223349; border-color: #38bdf8; }
-        #send_button { background: #10b981; border: 1px solid #10b981; color: white; font-weight: 700; min-width: 90px; }
-        #send_button:hover { background: #14c98e; }
-        #stop_button { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #ef4444, stop:1 #b91c1c); border-color: #ef4444; color: white; font-weight: 700; min-width: 90px; }
-        #enchant_bar { background: rgba(15,23,42,0.85); border-top: 1px solid #1e293b; }
-        #enchant_text { color: #7dd3fc; font-size: 12px; font-weight: 700; letter-spacing: 2px; }
-        #chat_display { background: #0f172a; color: #f1f5f9; border: none; border-radius: 12px; font-family: 'Consolas', 'JetBrains Mono', monospace; font-size: 13px; padding: 16px; }
-        QToolTip { background: #1e293b; color: #e6edf7; border: 1px solid #475569; border-radius: 4px; padding: 4px 8px; font-size: 12px; }
-        QLineEdit { background: #1e293b; color: #f1f5f9; border: 2px solid #334155; border-radius: 10px; padding: 10px 14px; font-size: 14px; }
-        QLineEdit:focus { border-color: #10b981; }
-        QTextEdit { background: #1e293b; color: #f1f5f9; border: 1px solid #334155; border-radius: 6px; padding: 8px; }
-        QTabWidget::pane { border: none; background: #0f172a; }
-        QTabBar::tab { background: transparent; color: #94a3b8; padding: 12px 14px; font-weight: 600; border-bottom: 2px solid transparent; }
-        QTabBar::tab:selected { color: #10b981; border-bottom: 2px solid #10b981; background: #1e293b; }
-        QTabBar::tab:hover { color: #f1f5f9; background: rgba(51,65,85,0.5); }
-        QComboBox { background: #334155; color: #f1f5f9; border: 1px solid #475569; border-radius: 8px; padding: 8px 16px; }
-        QComboBox QAbstractItemView { background: #1e293b; color: #f1f5f9; selection-background-color: #334155; }
-        QSlider::groove:horizontal { background: #1e293b; height: 8px; border-radius: 4px; border: 1px solid #334155; }
-        QSlider::handle:horizontal { background: #10b981; width: 20px; height: 20px; margin: -6px 0; border-radius: 10px; }
-        QListWidget { background: #0f172a; color: #f1f5f9; border: 1px solid #334155; border-radius: 6px; }
-        QListWidget::item { padding: 8px; border-bottom: 1px solid #1e293b; }
-        QListWidget::item:selected { background: #334155; }
-        QLabel { color: #f1f5f9; }
-        #status_label { color: #e6edf7; font-size: 12px; }
-        QScrollBar:vertical { background: transparent; width: 10px; }
-        QScrollBar::handle:vertical { background: #475569; border-radius: 5px; min-height: 30px; }
-        QScrollBar::handle:vertical:hover { background: #10b981; }
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-        QScrollBar:horizontal { background: transparent; height: 10px; }
-        QScrollBar::handle:horizontal { background: #475569; border-radius: 5px; min-width: 30px; }
-        QScrollBar::handle:horizontal:hover { background: #10b981; }
-        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-        QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
-        QSplitter::handle { background: #334155; width: 2px; }
-        QCalendarWidget { background: #1e293b; color: #f1f5f9; }
-        QDateTimeEdit { background: #1e293b; color: #f1f5f9; border: 1px solid #334155; border-radius: 8px; padding: 6px 10px; }
-        QDateTimeEdit::drop-down { border: none; width: 22px; }
-        QCalendarWidget QWidget#qt_calendar_navigationbar { background: #0f172a; }
-        QCalendarWidget QToolButton { color: #f1f5f9; background: transparent; border: none; padding: 4px 8px; }
-        QCalendarWidget QToolButton:hover { background: #334155; border-radius: 6px; }
-        QCalendarWidget QMenu { background: #1e293b; color: #f1f5f9; }
-        QCalendarWidget QSpinBox { background: #1e293b; color: #f1f5f9; }
-        QCalendarWidget QAbstractItemView { background: #0f172a; color: #f1f5f9; selection-background-color: #3b82f6; selection-color: #ffffff; alternate-background-color: #0f172a; }
-        QCalendarWidget QAbstractItemView:disabled { color: #64748b; }
-        QSpinBox { background: #1e293b; color: #f1f5f9; border: 1px solid #334155; border-radius: 4px; padding: 4px; }
-        QMessageBox { background: #1e293b; color: #f1f5f9; }
-        QDialog { background: #1e293b; color: #f1f5f9; }
-        QGroupBox { border: 1px solid #334155; border-radius: 6px; margin-top: 8px; padding-top: 12px; }
-        QGroupBox::title { color: #10b981; subcontrol-origin: margin; left: 10px; padding: 0 4px; }
-        QCheckBox { color: #f1f5f9; }
-        QCheckBox::indicator { width: 18px; height: 18px; }
-        QCheckBox::indicator:unchecked { border: 2px solid #475569; border-radius: 4px; background: #1e293b; }
-        QCheckBox::indicator:checked { border: 2px solid #10b981; border-radius: 4px; background: #10b981; }
-        #input_area { background: #0f172a; border-top: 1px solid #334155; }
-        #title_bar { background: #0b1120; border-bottom: 1px solid #1e293b; }
-        #title_label { color: #e6edf7; font-size: 12px; font-weight: 600; }
-        #title_min, #title_max, #title_close {
-            background: transparent; border: none; color: #94a3b8;
-            font-size: 13px; border-radius: 6px; padding: 0;
-        }
-        #title_min:hover, #title_max:hover { background: #1e293b; color: #f1f5f9; }
-        #title_close:hover { background: #dc2626; color: white; }
-        """)
+        self.setStyleSheet(app_stylesheet())
 
 
     def _edge_at(self, pos):
@@ -14214,7 +14207,7 @@ enabled = true
             return
         okv = rec.get("ok")
         accent = "#10b981" if okv is True else ("#fbbf24" if okv is None else "#f87171")
-        ink, label_c, card_bg, inset_bg, line = "#e6edf7", "#8296b1", "#111a2e", "#0b1220", "#1f2a44"
+        ink, label_c, card_bg, inset_bg, line = "#e6edf7", "#8296b1", "#111a2e", "#0b1214", "#1f2a44"
 
         def _label(key):
             return (f'<p style="margin:10px 0 4px 0;color:{label_c};font-size:12px;'
@@ -14287,8 +14280,8 @@ enabled = true
         cur.insertHtml(self._qa_link_html(rid))
         sb.setValue(keep)
 
-    TU_COLOR = "#a5b4fc"
-    TU_ERROR_COLOR = "#f87171"
+    TU_COLOR = "#6b7b7b"
+    TU_ERROR_COLOR = "#f08a7e"
     _UNFOLDED_TURNS = ("_compact_run",)
 
     def _tu_store(self):
@@ -14398,10 +14391,7 @@ enabled = true
                 return
         rec["painted"] = True
         ts = datetime.now().strftime("%H:%M:%S")
-        self._append_html_to_tab(tab_id, (
-            f'<span style="color:#64748b">[{ts}]</span> '
-            f'<span style="color:#22d3ee;font-weight:bold">{t("label.system")}:</span> '
-            + self._tu_link_html(rid) + "<br>"))
+        self._append_html_to_tab(tab_id, _quiet_html(self._tu_link_html(rid)))
 
     def _tu_heading(self, rec):
         when = datetime.fromtimestamp(rec.get("t0") or time.time()).strftime("%H:%M:%S")
@@ -14715,12 +14705,15 @@ enabled = true
     def _update_headless_button(self):
         if self.browser_headless:
             self.headless_button.setText(" HIDE")
-            self.headless_button.setIcon(self._svg_icon("show", "#64748b", 18))
+            self.headless_button.setIcon(self._svg_icon("show", UI["dim"], 18))
             self.headless_button.setStyleSheet("")
         else:
             self.headless_button.setText(" SHOW")
-            self.headless_button.setIcon(self._svg_icon("show", "#fbbf24", 18))
-            self.headless_button.setStyleSheet("background: #2a2416; color: #fbbf24; border: 1px solid #f59e0b; font-weight: bold; border-radius: 8px; padding: 8px 16px;")
+            self.headless_button.setIcon(self._svg_icon("show", UI["acc"], 18))
+            self.headless_button.setStyleSheet(
+                f"background: rgba(238,203,136,0.08); color: {UI['acc']}; "
+                f"border: 1px solid {UI['acc']}; font-weight: 600; border-radius: 8px; "
+                f"padding: 7px 14px;")
 
 
     def _resolve_endpoint(self, section):
@@ -14928,6 +14921,12 @@ enabled = true
         }
         color = colors.get(sender, "#94a3b8")
         label = labels.get(sender, t("label.system"))
+        if isinstance(sender, str) and sender.startswith("seat|"):
+            _, _name, _col = (sender.split("|") + ["", ""])[:3]
+            self._append_html_to_tab(tab_id or self._active_tab_id, _msg_html(
+                _name, self._render_markdown(self.clean_ai_response(message), UI["ink"]),
+                _col or UI["acc"]))
+            return
         rich_senders = ("assistant", "summary", "rag", "web", "browser")
         if sender == "tool_usage":
             try:
@@ -14948,18 +14947,28 @@ enabled = true
                 verdict = t("qa.fail", why=rec.get("why", ""))
                 color, label = colors["error"], t("label.error")
             body = (f'<span style="color:{color}">{_h.escape(verdict)}</span>'
-                    f'&nbsp;&nbsp;<span style="color:#475569">·</span>&nbsp;&nbsp;'
+                    f'&nbsp;&nbsp;<span style="color:#2a4049">·</span>&nbsp;&nbsp;'
                     + self._qa_link_html(int(message)))
         elif sender in rich_senders:
             body = self._render_markdown(message, color)
         else:
             safe = message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
-            body = f'<span style="color:{color}">{safe}</span>'
+            body = (f'<span style="color:{UI["ink"]}">{safe}</span>' if sender == "user"
+                    else safe if sender in ("system", "error")
+                    else f'<span style="color:{color}">{safe}</span>')
         rate = (self._rating_footer(tab_id or self._active_tab_id, message)
                 if sender == "assistant" else "")
-        html = (f'<span style="color:#64748b">[{timestamp}]</span> '
-                f'<span style="color:{color};font-weight:bold">{label}:</span> '
-                f'{body}{rate}<br>')
+        u = UI
+        if sender in ("system", "qa_review"):
+            html = _quiet_html(body)
+        elif sender == "error":
+            html = _quiet_html(body, u["red"])
+        elif sender == "user":
+            html = _msg_html(label, body, u["ink2"])
+        elif sender == "assistant":
+            html = _msg_html(_assistant_label_of(self, tab_id), body + rate, u["teal"])
+        else:
+            html = _msg_html(label, body + rate, color)
         self._append_html_to_tab(tab_id or self._active_tab_id, html)
 
 
@@ -15552,7 +15561,7 @@ enabled = true
         dlg = QDialog(self)
         dlg.setWindowTitle(t("fed.pending_appts"))
         dlg.setMinimumWidth(480)
-        dlg.setStyleSheet("QDialog { background:#1e293b; }")
+        dlg.setStyleSheet("QDialog { background:#0e171a; }")
         lay = QVBoxLayout(dlg); lay.setSpacing(10)
         if not apps:
             lbl = QLabel(t("fed.pending_appts_empty"))
@@ -16031,7 +16040,7 @@ enabled = true
 
     def _populate_share_submenu(self, submenu, folder_name, is_project=False):
         submenu.setStyleSheet(
-            "QMenu { background:#1e293b; color:#e2e8f0; border:1px solid #334155; "
+            "QMenu { background:#0e171a; color:#e2e8f0; border:1px solid #1d2f36; "
             "border-radius:6px; padding:4px; }"
             "QMenu::item { padding:6px 20px; border-radius:4px; }"
             "QMenu::item:selected { background:#3b82f6; }")
@@ -18729,13 +18738,13 @@ enabled = true
         head.setStyleSheet("color:#e6edf7; font-weight:600; padding:2px 2px 6px 2px;")
         v.addWidget(head)
         dlg.setStyleSheet(
-            "QDialog { background:#0b1220; }"
+            "QDialog { background:#0b1214; }"
             "QLabel { color:#e6edf7; }"
             "QLineEdit, QComboBox { background:#131c2e; color:#e6edf7;"
             " border:1px solid #2a3547; border-radius:7px; padding:5px 8px; }"
-            "QPushButton { background:#1e293b; color:#e6edf7; border:1px solid #334155;"
+            "QPushButton { background:#0e171a; color:#e6edf7; border:1px solid #1d2f36;"
             " border-radius:8px; padding:7px 15px; font-weight:600; }"
-            "QPushButton:hover { background:#334155; }"
+            "QPushButton:hover { background:#1d2f36; }"
             "QPushButton:default { background:#2563eb; border-color:#2563eb; }"
             "QScrollArea { border:none; background:transparent; }")
         sc = QScrollArea(); sc.setWidgetResizable(True)
@@ -18745,7 +18754,7 @@ enabled = true
         rows = []
         for s in subs:
             card = QWidget()
-            card.setStyleSheet("QWidget { background:#0f172a; border:1px solid #1e293b;"
+            card.setStyleSheet("QWidget { background:#070c0d; border:1px solid #0e171a;"
                                " border-radius:9px; }")
             cv = QVBoxLayout(card); cv.setContentsMargins(12, 8, 12, 10)
             top = QHBoxLayout()

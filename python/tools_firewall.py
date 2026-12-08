@@ -380,7 +380,7 @@ class TabFirewallDialog(QDialog):
         self.setWindowTitle(t("fwtab.title", tab=tab_title or ""))
         self.setModal(True)
         self.resize(960, 640)
-        self.setStyleSheet("QDialog { background:#0b1220; }")
+        self.setStyleSheet("QDialog { background:#0b1214; }")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 12)
         lay.setSpacing(8)
