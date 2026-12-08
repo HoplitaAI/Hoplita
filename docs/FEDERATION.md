@@ -513,6 +513,10 @@ Right-click a chat tab:
   machine and none of their tools are used.
 - **In this conversation (n)** lists who is in it; choosing one removes them.
   Closing the tab ends it for everyone; a guest closing theirs leaves it.
+- With other models or your local children in the conversation (`/add`), a
+  guest's message is answered by all of them in turn, as yours is, and the
+  guest sees each answer as it lands. Commands stay yours: a guest's
+  `/command` is not run.
 - The conversation is kept by the host only: it is the host's own tab, saved
   after every turn, the guests' messages in it signed with their names. A
   guest's tab is a view of it and is not saved; right-click it (or the link

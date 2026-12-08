@@ -32,7 +32,7 @@ purpose.
 | `/notes <category>` | Load a category's notes into the RAG |
 | `/browse <instruction>` | Autonomous browser (`browse_web`) |
 | `/skill <search>` | Find a skill and run it as a prompt; `/skill <category> <search>` looks in another notes category (`/skill add`, `/skill pin`, `/skill unpin`, `/skill pinned` manage them) |
-| `/add <model>` | Bring another model of your pool into this conversation (several at once too). From then on a message is answered by the tab's own model and by each added one, in turn, in the same transcript, each signed and reading what the ones before it said; `@name` asks one of them alone. The 🏛 button and the + of the strip over the input box do the same |
+| `/add <model>` | Bring another model of your pool into this conversation (several at once too). From then on a message is answered by the tab's own model and by each added one, in turn, in the same transcript, each signed and reading what the ones before it said; `@name` asks one of them alone. A local child of yours joins the same way (`/add <name>`, 🧒) and answers with its own role, model and scope; children do not vote. The 🏛 button and the + of the strip over the input box do the same |
 | `/remove <model>` | Take a model out of this conversation |
 | `/vote [matter]` | The models in this conversation deliberate on the matter, or on the last thing you said: the first answers, the others examine it, the first reformulates, the others vote. The verdict lands in the transcript with a link to the whole deliberation; a split vote asks over the input box whether to spend another round |
 | `/multi <task>` | Force the multi-agent orchestrator (planner → parallel sub-agents → synthesis) |

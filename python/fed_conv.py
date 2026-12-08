@@ -12,7 +12,8 @@ COPY, INVITE, STATE, EVENT, SAY, END = (
     "conv.copy", "conv.invite", "conv.state", "conv.event", "conv.say", "conv.end")
 MAILBOX_KINDS = [COPY, INVITE, STATE, SAY, END]
 OFFER_KINDS = [COPY, INVITE]
-LIVE_EVENTS = {"user_message", "tool_call", "reply", "error", "cancelled", "turn_start"}
+LIVE_EVENTS = {"user_message", "tool_call", "reply", "error", "cancelled", "turn_start",
+               "council"}
 MAX_PACKED = 3_400_000
 
 _lock = threading.RLock()
@@ -150,6 +151,11 @@ def tee(conv, ev):
         return
     small = {k: v for k, v in ev.items()
              if k in ("event", "text", "author", "tool", "reply", "error", "model")}
+    if ev.get("event") == "council":
+        c = ev.get("council") or {}
+        if c.get("phase") != "chat" or c.get("type") != "speak_done":
+            return
+        small["council"] = {k: c.get(k) for k in ("type", "phase", "member", "passed", "text")}
     for g in list(h["guests"]):
         try:
             pub = fed_session._peer_pubkey(url, tok, g)

@@ -7427,7 +7427,14 @@ enabled = true
                     (m.get("model") or "").strip()) == _key
                    for n, m in pool.items() if n in names):
             names.append("base")
+        names += [f"child:{c}" for c in self._local_children()]
         return names
+
+    def _local_children(self):
+        return sorted({str(c.get("handle")) for c in
+                       ((getattr(self, "_fed_cache", None) or {}).get("contacts") or [])
+                       if isinstance(c, dict) and c.get("kind") == "local_child"
+                       and c.get("handle")})
 
     def _own_seat(self):
         try:
@@ -7447,6 +7454,8 @@ enabled = true
                 return self._chat_base_endpoint()[2] or "base"
             except Exception:
                 return "base"
+        if str(name).startswith("child:"):
+            return "🧒 " + str(name).split(":", 1)[1]
         return name
 
     def _seats_of(self, ctx):
@@ -7604,7 +7613,10 @@ enabled = true
             a = menu.addAction(t("council.p_none"))
             a.setEnabled(False)
         for n in cands:
-            a = menu.addAction(f"+  {n}  ·  {(pool.get(n) or {}).get('model') or ''}")
+            a = menu.addAction(f"+  {self._seat_label(n)}  ·  "
+                               f"{(pool.get(n) or {}).get('model') or t('council.p_child')}"
+                               if n.startswith("child:") or (pool.get(n) or {}).get("model")
+                               else f"+  {n}")
             a.triggered.connect(lambda _c=False, n=n: self._participants_add(n))
         inside = [n for n in seats[1:]]
         if inside:
@@ -7626,7 +7638,9 @@ enabled = true
         if ctx is None:
             return False
         chairs = [n for n in self._council_pool_names() if n != "base"]
-        hit = next((n for n in chairs if n.lower() == str(name).strip().lower()), None)
+        _want = str(name).strip().lower()
+        hit = next((n for n in chairs if n.lower() == _want), None) or next(
+            (n for n in chairs if n.startswith("child:") and n[6:].lower() == _want), None)
         if hit is None:
             self.add_message(t("council.p_unknown", name=name,
                                avail=", ".join(chairs) or "—"), "error")
@@ -7635,7 +7649,8 @@ enabled = true
             self.add_message(t("council.p_already", name=hit), "system")
             return False
         ctx.participants = list(ctx.participants or []) + [hit]
-        self.add_message(t("council.p_added", name=hit), "system")
+        self.add_message(t("council.p_added", name=self._seat_label(hit),
+                           tag=hit.split(":", 1)[-1]), "system")
         self._render_participants()
         self._mp_show_active()
         self._render_chat_tabs()
@@ -7645,15 +7660,17 @@ enabled = true
         ctx = self._chat_ctxs.get(self._active_tab_id)
         if ctx is None:
             return False
+        _want = str(name).strip().lower()
         hit = next((n for n in (ctx.participants or [])
-                    if n.lower() == str(name).strip().lower()), None)
+                    if n.lower() == _want or (n.startswith("child:") and n[6:].lower() == _want)),
+                   None)
         if hit is None:
             self.add_message(t("council.p_not_here", name=name), "error")
             return False
         ctx.participants = [n for n in ctx.participants if n != hit]
         if ctx.council_first == hit:
             ctx.council_first = ""
-        self.add_message(t("council.p_removed", name=hit), "system")
+        self.add_message(t("council.p_removed", name=self._seat_label(hit)), "system")
         self._render_participants()
         self._mp_show_active()
         self._render_chat_tabs()
@@ -8330,6 +8347,9 @@ enabled = true
                                    "first": first, "context": ""},
                        "endpoint": {"base_url": base_url, "api_key": api_key,
                                     "model": model}}
+            if (getattr(ctx, "conv", None) or {}).get("guests"):
+                payload["conv"] = ctx.conv["id"]
+                payload["conv_author"] = getattr(ctx, "conv_author", "") or ""
             self._tls.table_painted = 0
             final = self._stream_turn(payload, model=model)
             if not already_in_history:
@@ -8351,6 +8371,9 @@ enabled = true
         ctx = self._chat_ctxs.get(tab)
         if ctx is None or len(self._seats_of(ctx)) < 2:
             self.add_message(t("council.p_need_one"), "system")
+            return
+        if len([n for n in self._seats_of(ctx) if not n.startswith("child:")]) < 2:
+            self.add_message(t("council.p_children_no_vote"), "system")
             return
         topic, already = (matter or "").strip(), False
         if not topic:
@@ -17524,8 +17547,7 @@ enabled = true
                        and not (self._tab_by_id(self._active_tab_id) or {}).get("kind") == "cron")
 
         active = self._tab_by_id(self._active_tab_id)
-        if active is not None and active.get("kind") == "shared" and msg.strip() \
-                and not msg.strip().startswith("/"):
+        if active is not None and active.get("kind") == "shared" and msg.strip():
             import conv_share as _cs
             _cs.guest_send(self, active, msg.strip())
             if _queued is None:

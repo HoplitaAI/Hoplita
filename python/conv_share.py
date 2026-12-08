@@ -345,7 +345,10 @@ def run_guest(w, tab_id, who, text):
     content = f"[{who}] {text}"
     ctx.history.append({"role": "user", "content": content})
     ctx.conv_author = who
-    if not w._spawn_turn(tab_id, w.call_normal_ai, content):
+    started = (w._spawn_turn(tab_id, w._handle_table_message, content, True)
+               if w._table_active(tab_id)
+               else w._spawn_turn(tab_id, w.call_normal_ai, content))
+    if not started:
         ctx.history.pop()
         ctx.conv_waiting.insert(0, (who, text))
 
@@ -404,6 +407,9 @@ def open_shared(w, conv, host, title, mode, html="", canvas="", switch=True, his
 
 def guest_send(w, tab, msg):
     tid = tab["id"]
+    if msg.startswith("/"):
+        _say(w, tid, t("conv.no_commands"), "#f59e0b")
+        return
     if tab.get("ended"):
         _say(w, tid, t("conv.ended_here"), "#f59e0b")
         return
@@ -470,7 +476,8 @@ def take(w, offer_id, accept=True):
             _say(w, tid, t("conv.declined"))
             return
         if r.get("kind") == "copy":
-            new = w._make_local_tab(f'{r.get("title") or t("conv.copy")} · {r.get("from")}')
+            _title = f'{r.get("title") or t("conv.copy")} · {r.get("from")}'
+            new = w._make_local_tab(_title)
             ctx = w._chat_ctxs[new]
             ctx.history = list(r.get("history") or [])
             if r.get("html"):
@@ -478,7 +485,7 @@ def take(w, offer_id, accept=True):
             if r.get("canvas"):
                 w._canvas(new)["html"] = r["canvas"]
             _say(w, new, t("conv.copy_opened", who=r.get("from")))
-            w._autosave_tab(new)
+            w._persist_tab(new, _title, quiet=True)
         else:
             new = open_shared(w, r["conv"], r["host"], r.get("title", ""), r.get("mode", "read"),
                               r.get("html", ""), r.get("canvas", ""),
@@ -529,6 +536,14 @@ def on_event(w, peer, ev):
             if author == tab.get("_me") or (author != host and e.get("text") == tab.get("_said")):
                 return
             w._append_html_to_tab(tid, w._chat_frag(e.get("text", ""), GUEST_COLOR, author))
+        elif k == "council":
+            c = e.get("council") or {}
+            if c.get("phase") == "chat" and c.get("type") == "speak_done" \
+                    and c.get("text") and not c.get("passed"):
+                m = str(c.get("member") or "?")
+                who = "🧒 " + m.split(":", 1)[1] if m.startswith("child:") else m
+                w._append_html_to_tab(tid, w._chat_frag(str(c["text"]), "#5fd4c4", who,
+                                                        rich=True))
         elif k == "tool_call":
             w._append_html_to_tab(tid, w._chat_frag(f"🔧 {e.get('tool', '')}", "#94a3b8", host))
         elif k == "reply":
@@ -569,5 +584,5 @@ def keep_copy(w, tid):
     if cv:
         w._canvas(new)["html"] = cv
     _say(w, new, t("conv.kept", who=tab.get("peer", "")))
-    w._autosave_tab(new)
+    w._persist_tab(new, tab.get("title", ""), quiet=True)
     return new

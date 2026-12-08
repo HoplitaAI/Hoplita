@@ -316,7 +316,8 @@ def is_pass(text):
 
 
 def addressed(message, names):
-    known = {str(n).lower(): n for n in (names or [])}
+    known = ({str(k).lower(): v for k, v in names.items()} if isinstance(names, dict)
+             else {str(n).lower(): n for n in (names or [])})
     out = []
     for w in _MENTION.findall(str(message or "")):
         w = w.rstrip(".-")

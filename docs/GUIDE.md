@@ -727,7 +727,9 @@ reading the conversation and what the ones before it said to that same
 message, so the second voice can build on, correct or contradict the first. A
 model with nothing to add says so in one quiet line instead of a paragraph that
 repeats the others. Write **`@name`** and only that one answers (and, named, it
-may not pass); `@all` is everybody. `/remove <model>`, or its button, takes it
+may not pass); `@all` is everybody. Your local children join the same way
+(`/add <name>`, shown as 🧒): each answers with its own role, model and scope,
+and none of them votes. `/remove <model>`, or its button, takes it
 out, and with nobody else left the tab is its own model's again. The models
 are different models, not one model given different roles: one model told it
 is two people disagrees with itself in the same places. Every one is a full

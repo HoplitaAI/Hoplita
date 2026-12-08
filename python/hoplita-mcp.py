@@ -16138,12 +16138,35 @@ _COUNCIL_MAX_ROUNDS = 4
 _COUNCIL_GATE_TIMEOUT_S = 900
 
 
+def _is_child_seat(name):
+    return str(name or "").lower().startswith("child:")
+
+
+def _child_seat(name):
+    return f"child:{name}"
+
+
+def _child_of_seat(seat):
+    try:
+        import hoplita_children
+        return hoplita_children.find(str(seat).split(":", 1)[1])
+    except Exception:
+        return None
+
+
 def _council_members(names, first=""):
     pool = _model_pool()
     members, unknown, benched = [], [], []
     for raw in (names or []):
         n = (raw or "").strip()
         if not n:
+            continue
+        if _is_child_seat(n):
+            _p = _child_of_seat(n)
+            if _p is None:
+                unknown.append(raw)
+            elif _child_seat(_p["name"]) not in members:
+                members.append(_child_seat(_p["name"]))
             continue
         if n.lower() in ("base", "default"):
             n = "base"
@@ -16217,7 +16240,11 @@ def _council_seating(members, first, ctx, by_model=False):
 
     where, clash, asker = {}, {}, ""
     for m in seats:
-        _url, _key, _mdl = _orch_model_endpoint(m, ctx)
+        if _is_child_seat(m):
+            _p = _child_of_seat(m) or {}
+            _url, _key, _mdl = _orch_model_endpoint(_p.get("model") or "base", ctx)
+        else:
+            _url, _key, _mdl = _orch_model_endpoint(m, ctx)
         where[m] = {"base_url": _url, "model": _mdl}
     if by_model:
         _au, _ak, _am = _orch_base_endpoint(ctx)
@@ -16232,6 +16259,8 @@ def _council_seating(members, first, ctx, by_model=False):
             first = seats[0]
         where = {m: where[m] for m in seats}
     for m in seats:
+        if _is_child_seat(m):
+            continue
         clash.setdefault((where[m]["base_url"], where[m]["model"]), []).append(m)
     _dupes = [ms for ms in clash.values() if len(ms) > 1]
     if _dupes:
@@ -16247,6 +16276,14 @@ def _council_seating(members, first, ctx, by_model=False):
 def _council_speaker(ctx):
     def speak(member, phase, prompt, rnd):
         import fed_agent as _fa
+        if _is_child_seat(member):
+            import hoplita_children
+            _p = _child_of_seat(member)
+            if _p is None:
+                return {"text": "", "ok": False}
+            with _plan_subtask(ctx):
+                text = hoplita_children.run(_p, prompt, terminal=False)
+            return {"text": text, "ok": not _fa.produced_nothing(text)}
         sid = f"{member}·{phase}{rnd}·{uuid.uuid4().hex[:4]}"
         with _plan_subtask(ctx):
             text = _subagent_local(prompt, "full", member, ctx, sid,
@@ -16263,6 +16300,9 @@ def _run_council(topic, members, first="", context="", ctx=None,
         from hoplita_council import Council
     except Exception as e:
         return {"error": f"council unavailable (hoplita_council.py): {e}"}
+    members = [m for m in (members or []) if not _is_child_seat(m)]
+    if _is_child_seat(first):
+        first = ""
     seated = _council_seating(members, first, ctx, by_model=by_model)
     if isinstance(seated, dict):
         return seated
@@ -16293,7 +16333,11 @@ def _run_council_chat(message, thread, members, first="", context="",
     except Exception as e:
         return {"error": f"council unavailable (hoplita_council.py): {e}"}
     members = [str(m) for m in (members or []) if m]
-    named = _hc.addressed(message, set(_model_pool()) | {"base"} | set(members))
+    _cands = {n: n for n in set(_model_pool()) | {"base"} | set(members)}
+    for m in members:
+        if _is_child_seat(m):
+            _cands[m.split(":", 1)[1]] = m
+    named = _hc.addressed(message, _cands)
     seated = _council_seating(members + [n for n in named if n not in members],
                               first, ctx)
     if isinstance(seated, dict):
@@ -16310,6 +16354,9 @@ def _run_council_chat(message, thread, members, first="", context="",
     if "base" in seats:
         _bu, _bk, _bm = _orch_base_endpoint(ctx)
         names["base"] = _pool_label_of(_bu, _bm) or "base"
+    for m in seats:
+        if _is_child_seat(m):
+            names[m] = "🧒 " + m.split(":", 1)[1]
     council = _hc.Council(speak_fn=_council_speaker(ctx), progress_fn=progress,
                           cancel_fn=ctx.cancel)
     return council.converse(message, _thread,
@@ -16785,8 +16832,9 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
         try:
             if _mirror and _said:
                 _fs.mirror_live(_mirror, {"event": "user_message", "text": _said})
-            if _conv and _said:
-                _fc.tee(_conv, {"event": "user_message", "text": _said,
+            _conv_said = _said or str((req.council or {}).get("message") or "")
+            if _conv and _conv_said:
+                _fc.tee(_conv, {"event": "user_message", "text": _conv_said,
                                 "author": req.conv_author or ""})
             while True:
                 ev = events.get()
