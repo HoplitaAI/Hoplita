@@ -16249,11 +16249,16 @@ def _run_council_chat(message, thread, members, first="", context="",
     def progress(ev):
         ctx.emit({"event": "council", "council": ev})
 
+    names = {}
+    if "base" in seats:
+        _bu, _bk, _bm = _orch_base_endpoint(ctx)
+        names["base"] = _pool_label_of(_bu, _bm) or "base"
     council = _hc.Council(speak_fn=_council_speaker(ctx), progress_fn=progress,
                           cancel_fn=ctx.cancel)
     return council.converse(message, _thread,
                             [m for m in members if m in seats], first,
-                            context=context, where=where, named=named)
+                            context=context, where=where, named=named,
+                            names=names)
 
 
 def tool_call_council(topic, members=None, first="", context=""):
@@ -16590,6 +16595,7 @@ def _agent_turn_events(req):
                                         "reply": _txt, "chatted": True,
                                         "table": [
                                             {"member": r.get("member"),
+                                             "name": r.get("name") or r.get("member"),
                                              "text": r.get("text", ""),
                                              "produced": bool(r.get("produced")),
                                              "passed": bool(r.get("passed"))}

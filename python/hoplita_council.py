@@ -263,7 +263,8 @@ class Council:
                 "members": members, "first": first}
 
     def converse(self, message, thread, members, first, context="",
-                 where=None, named=None):
+                 where=None, named=None, names=None):
+        names = dict(names or {})
         members = [m for m in (members or []) if m]
         named = [m for m in (named or []) if m]
         if not members and not named:
@@ -276,7 +277,7 @@ class Council:
         table = list(members) + [m for m in named if m not in members]
         self._emit(type="chat_open", members=table, first=first,
                    message=message, named=list(named),
-                   where=dict(where or {}))
+                   where=dict(where or {}), names=names)
         replies = []
         for m in order:
             if self.cancel():
@@ -285,7 +286,7 @@ class Council:
                         "message": message, "cancelled": True}
             may_pass = m not in named
             prompt = _chat_prompt(m, table, thread, message, replies,
-                                  context, may_pass)
+                                  context, may_pass, names)
 
             def _extra(text, produced, _may=may_pass):
                 return {"passed": bool(_may and produced and is_pass(text))}
@@ -293,7 +294,8 @@ class Council:
             text, produced = self._one(m, PHASE_CHAT, prompt, 1,
                                        extra_of=_extra)
             passed = bool(may_pass and produced and is_pass(text))
-            replies.append({"member": m, "text": "" if passed else text,
+            replies.append({"member": m, "name": names.get(m, m),
+                            "text": "" if passed else text,
                             "produced": produced, "passed": passed})
         self._emit(type="chat_done",
                    spoke=[r["member"] for r in replies
@@ -326,14 +328,18 @@ def addressed(message, names):
     return out
 
 
-def _chat_prompt(member, table, thread, message, replies, context, may_pass):
+def _chat_prompt(member, table, thread, message, replies, context, may_pass,
+                 names=None):
     person = _t("prompts.council_chat_person")
+    names = names or {}
 
     def line(who, text):
-        return f"{person if who == 'person' else who}: {str(text).strip()}"
+        if not who:
+            return str(text).strip()
+        return f"{person if who == 'person' else names.get(who, who)}: {str(text).strip()}"
 
-    others = [m for m in table if m != member]
-    parts = [_t("prompts.council_chat_user", member=member,
+    others = [names.get(m, m) for m in table if m != member]
+    parts = [_t("prompts.council_chat_user", member=names.get(member, member),
                 others=", ".join(others) or "—")]
     if (context or "").strip():
         parts.append(_t("prompts.council_context", context=str(context).strip()))
@@ -359,7 +365,7 @@ def render_chat(res):
         return str(res["error"])
     out = []
     for r in res.get("replies") or []:
-        m = r.get("member", "?")
+        m = r.get("name") or r.get("member", "?")
         if r.get("passed"):
             out.append(_t("council.chat_passed", member=m))
         elif not r.get("produced"):

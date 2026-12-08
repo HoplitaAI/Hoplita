@@ -659,14 +659,13 @@ The main window's tabs:
 | **Contacts** | Federation: identity, contacts, presence, permissions |
 | **Research** | Autoresearch: a way in that shows what a challenge is; your challenges as stories (the gain, its line, what it does now), each with its measure and curve, what got better in words, a model to ask about it, and every attempt whole inside; the federation's challenges, read whole before joining; and a new challenge talked through with a model, measured or judged in words, its evaluator tried before it runs. Its own section below |
 
-On the federation line, the line above the chat tabs, three buttons (Agents, Code,
-Council) switch the chat area to a page of the active tab, and pressing one again returns to the conversation:
+On the federation line, the line above the chat tabs, two buttons (Agents, Code)
+switch the chat area to a page of the active tab, and pressing one again returns to the conversation; a third, **Council**, brings other models into the conversation itself (its own section below):
 
 | Page | What it holds |
 |------|---------------|
 | **Agents** | The multi-agent board: sub-task cards + dependency graph, with the model assigned to each. On top, the 🧭 band with the turn's intent list (metacognition), crossed out live |
 | **Code** | The code view of the active chat tab: project, changes, editor, symbols, history, search, the VERIFY and CO-WORK pages, and the 🧭 whiteboard page. Its own section below |
-| **Council** | A table where you talk with your models, and the deliberation that puts a matter to their vote. Its own section below |
 
 And one special chat tab, **⏰ CRON**: where the crons land — their output, and a supervisor scoped to your jobs. It is born when something happens, not at startup.
 
@@ -706,41 +705,38 @@ takes it back to edit (out of the turn's hands while it has not read it) and
 and the session is stored encrypted and synced. The ⏰ CRON tab is a special case:
 a singleton, and it only exists from the moment a cron fires or you open it.
 
-## The 🏛 COUNCIL — several models, one table, and a vote
+## The 🏛 COUNCIL — other models in the conversation, and a vote
 
-It is not a tab. It is a **page of the chat**, reached with **Council** on the federation line,
-next to **Agents** and **Code**, so it shares the chat's input, `/commands`, history and
-loop. What you type with the page open does not go to the chat model: it goes
-to the table, where the models you seated sit.
+It is not a page. Other models of your pool join **the chat tab you are in**:
+`/add <model>` (several at once too), the **Council** button on the federation
+line, or the **+** of the strip that appears over the input box. From then on
+the strip shows a small round button per model in the conversation, the input
+box says who you are talking to, and every message you write is answered by
+all of them **in turn**, in the same transcript, each signed with its name: the
+tab's own model first (or the one marked to answer first), then the rest, each
+reading the conversation and what the ones before it said to that same
+message, so the second voice can build on, correct or contradict the first. A
+model with nothing to add says so in one quiet line instead of a paragraph that
+repeats the others. Write **`@name`** and only that one answers (and, named, it
+may not pass); `@all` is everybody. `/remove <model>`, or its button, takes it
+out, and with nobody else left the tab is its own model's again. The models
+are different models, not one model given different roles: one model told it
+is two people disagrees with itself in the same places. Every one is a full
+sub-agent with its tools. What they say stays in the conversation, signed, so
+it can be asked about later.
 
-**The table is a conversation you take part in.** Every message you write is
-answered by the seats **in turn**: the one that opens first, then the rest,
-each reading what the ones before it said to that same message, so the second
-voice can build on, correct or contradict the first. A seat with nothing to
-add says so and is shown as a single quiet line instead of a paragraph that
-repeats the others. Write **`@name`** and only that seat answers (and, named,
-it may not pass); name a model of the pool that is not sitting and it sits for
-that message; `@all` is everybody. The seats are different models, not one
-model given different roles: one model told it is two people disagrees with
-itself in the same places, which is why a seat is always a model of its own.
-Every seat is a full sub-agent with its tools, as in a deliberation. What they
-say lands in the conversation too, signed, so the chat can be asked about it
-later. **New table** empties it; what was said stays in the chat.
-
-**Put it to the vote** turns the last thing you said at the table into a
-matter for the deliberation below, with the table's conversation as its
-background; the verdict comes back to the table and you stay there.
+**`/vote`**, or the strip's vote button, puts the last thing you said (or
+`/vote <matter>`) to their **deliberation**, below. Its verdict lands in the
+transcript with a link that opens the whole deliberation in a window of its
+own; a split vote asks over the input box whether to spend another round.
 
 **It is not about code, nor about anything else in particular.** A decision,
 a text, a plan, a diagnosis, a doubt, a purchase, an argument. Nothing in the
 prompts names a subject, so nothing slants the deliberation toward one.
 
-**You pick who sits and who starts.** The bench is your model pool, plus `base`
-— the model this chat is already talking to, which is as entitled to a seat as
-any other. It is stored per TAB, like the project and the pin: one conversation
-can keep a bench of two for one kind of question while another keeps a
-different one. Marking somebody as «starts» seats them; choosing an opener who
-is not sitting is a contradiction the page resolves instead of reporting.
+**Who sits is who is in the conversation**, stored per TAB like the project
+and the pin: the tab's own model and the ones you added. A model the config
+keeps off councils (`council = false`) cannot be added.
 
 **The round**:
 
@@ -759,7 +755,7 @@ is one giving an opinion.
 
 **The reviewer stays on inside every member.** The council and the quality reviewer do different jobs and neither replaces the other: the members judge the content against two criteria, while the reviewer refuses an answer that is not an answer — a turn reporting on itself, a pasted record — so a status report never reaches the bench as the first speaker's answer.
 
-**Nobody sitting has read your conversation.** Each member receives the matter framed explicitly as somebody else's request, so no member mistakes an earlier turn for its own history and replies that it already answered. With the page's context tick on, the tail of the conversation goes in as a briefing, shown on the page before anyone speaks, and the whole of it sits behind `search_conversation` for any seat that wants to look something up; untick it and the seats come in clean, with the matter alone.
+**Nobody sitting has read your conversation.** Each member receives the matter framed explicitly as somebody else's request, so no member mistakes an earlier turn for its own history and replies that it already answered. The tail of the conversation goes in as a briefing, shown at the top of the deliberation's window, and the whole of it sits behind `search_conversation` for any seat that wants to look something up.
 
 **A split vote does not silently repeat.** The council stops and asks: another
 round, or leave it here? Spending more models is the one thing here that is
@@ -772,9 +768,9 @@ agreed with itself.
 deliberation — who examined it, what they argued, who voted and why — goes
 into the conversation's context, the same split `/multi` uses. Ask «and why
 did that one not accept it?» a message later and the chat knows, instead of
-the arguments having lived on a page it never sees. The answers themselves
+the arguments having lived in a window it never sees. The answers themselves
 are not duplicated into it: the final one is right there, and a superseded
-draft was replaced on purpose. The page keeps everything, whole.
+draft was replaced on purpose. The deliberation's window keeps everything, whole.
 
 **The model can convene it too.** `call_council` is always in the model's tool
 list from the first turn, never left for the model to discover, because it is the
@@ -1620,7 +1616,7 @@ HOPLITA can use **several models at once**, each on its own endpoint, assigning 
 
    With a project open in git, each local sub-task works in a git worktree of its own, made from the project folder as it is (its last commit, its changes not committed, its untracked files), so they run at once without sharing files, build or tests; its paths into the folder, and its commands, are moved into its worktree, and only what is drawn on the screen goes to the window. When it ends, what it changed is applied to the folder, one sub-task at a time, and the chat says so; what does not apply over the folder as it is then stays committed on the sub-task's branch, in its worktree, named in the chat and in the result; a sub-task that did not finish has its changes thrown away, said. A sub-task that depends on another starts after that one's changes are in the folder. With a project outside git they run one at a time, said. A command with a project open and no folder given runs in the project. In the plan, `code` is reading and analysing code and `write` is creating or changing files, code included.
 
-4. **The council** (the 🏛 page of the chat, or the `call_council` tool): the same pool, but nothing is routed and nothing is split. YOU pick who sits and who starts, and they deliberate on ONE matter — the first answers, the others examine that answer on two criteria (are there errors? can it be done better?), the first reformulates, the others vote *placet*. Where the orchestrator asks «who is best for each piece», this asks «what do several of you make of this one thing». Its own section above.
+4. **The council** (`/add` and `/vote` in a chat tab, or the `call_council` tool): the same pool, but nothing is routed and nothing is split. YOU pick who is in the conversation and who answers first, and they deliberate on ONE matter — the first answers, the others examine that answer on two criteria (are there errors? can it be done better?), the first reformulates, the others vote *placet*. Where the orchestrator asks «who is best for each piece», this asks «what do several of you make of this one thing». Its own section above.
 
 The planner and the router READ each pool model's `profile` to decide. The clearer the profile (e.g. "for heavy CODE work"), the better the routing.
 

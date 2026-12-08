@@ -735,7 +735,7 @@ class ChatInput(QTextEdit):
     def _show_indicator(self):
         n = len(self.pending_files)
         if n == 0:
-            self.setPlaceholderText(t("gui.chat_placeholder"))
+            self.setPlaceholderText(self.default_placeholder())
         elif n == 1:
             name, _, _, size = self.pending_files[0]
             self.setPlaceholderText(f"📎 {name} ({size/1024:.0f}KB) — " + t("gui.attach_placeholder"))
@@ -743,9 +743,11 @@ class ChatInput(QTextEdit):
             total_kb = sum(f[3] for f in self.pending_files) / 1024
             self.setPlaceholderText(t("ui.attach_ph", n=n, kb=f"{total_kb:.0f}"))
 
+    default_placeholder = staticmethod(lambda: t("gui.chat_placeholder"))
+
     def clear_pending(self):
         self.pending_files = []
-        self.setPlaceholderText(t("gui.chat_placeholder"))
+        self.setPlaceholderText(self.default_placeholder())
 
 
 class ElidedLabel(QLabel):
@@ -1883,16 +1885,12 @@ class ChatCtx:
         self.draft_hist = []
         self.verify_cmd = ""
         self.turn_live = False
-        self.council_members = None
+        self.participants = []
         self.council_first = ""
-        self.council_context = True
-        self.council_html = ""
-        self.council_events = []
+        self.council_runs = {}
+        self.council_run_seq = 0
+        self.council_run_live = 0
         self.council_ack = None
-        self.council_table = []
-        self.council_chat_events = []
-        self.council_brief = None
-        self.council_mode = ""
 
 
 _CMD_USAGE = {
@@ -1903,9 +1901,11 @@ _CMD_USAGE = {
     "notes": lambda: t("usage.notes"), "multi": lambda: t("usage.multi"),
     "browse": lambda: t("usage.browse"), "skill": lambda: t("skill.usage"),
     "alert": lambda: t("usage.alert"),
+    "add": lambda: t("usage.add"), "remove": lambda: t("usage.remove"),
 }
 _CMD_NO_ARGS = {"summary", "todo", "verify", "goal", "pin", "why", "model",
-                "creds", "help", "queue", "qa", "compact", "context", "watch"}
+                "creds", "help", "queue", "qa", "compact", "context", "watch",
+                "vote"}
 _GUI_CMDS = set(_CMD_USAGE) | _CMD_NO_ARGS
 
 CRON_TAB_ID = "cron"
@@ -6545,11 +6545,7 @@ enabled = true
         _cl.setContentsMargins(0, 8, 0, 0)
         self._setup_code_page(_cl)
         self._code_page_idx = self._chat_stack.addWidget(_code_page)
-        _council_page = QWidget()
-        _kl = QVBoxLayout(_council_page)
-        _kl.setContentsMargins(0, 8, 0, 0)
-        self._setup_council_page(_kl)
-        self._council_page_idx = self._chat_stack.addWidget(_council_page)
+        self._council_page_idx = None
         from tabs_overview import TabsOverview
         self.tabs_overview = TabsOverview()
         self.tabs_overview.open_tab.connect(self._overview_open)
@@ -6933,33 +6929,24 @@ enabled = true
                  f"QPushButton:hover {{ background:#334155; }}"))
             cb.clicked.connect(self._toggle_code_view)
             lay.addWidget(cb)
-        if getattr(self, "_council_page_idx", None) is not None:
+        if True:
             kcol = self._COUNCIL_COL
             _kc = self._chat_ctxs.get(self._active_tab_id)
-            _seated = getattr(_kc, "council_members", None)
-            _chairs = self._council_pool_names()
-            if _seated is None:
-                _seated = [n for n in _chairs if n != "base"]
-            else:
-                _seated = [n for n in _seated if n in _chairs]
+            _others = (len(self._seats_of(_kc)) - 1) if _kc is not None else 0
             _waiting = getattr(_kc, "council_ack", None) is not None
             if _waiting:
                 kcol = "#f5b800"
-            kon = self._chat_stack.currentIndex() == self._council_page_idx
-            kb = QPushButton(f"{t('strip.council')} {len(_seated)}" if _seated else t("strip.council"))
+            kb = QPushButton(f"{t('strip.council')} {_others}" if _others else t("strip.council"))
             self._strip_icon(kb, "strip.council", kcol)
             kb.setCursor(Qt.CursorShape.PointingHandCursor)
             kb.setToolTip(t("council.ack_waiting_tip") if _waiting
                           else t("council.toggle_tip"))
             kb.setStyleSheet(
-                (f"QPushButton {{ background:{self._hex_rgba(kcol, 0.18)}; "
-                 f"color:{kcol}; border:1px solid {kcol}; border-radius:8px; "
-                 f"padding:3px 12px; font-weight:700; }}") if kon else
-                (f"QPushButton {{ background:#1e293b; color:{kcol}; "
-                 f"border:1px solid {kcol}; border-radius:8px; "
-                 f"padding:3px 12px; }} "
-                 f"QPushButton:hover {{ background:#334155; }}"))
-            kb.clicked.connect(self._toggle_council_view)
+                f"QPushButton {{ background:#1e293b; color:{kcol}; "
+                f"border:1px solid {kcol}; border-radius:8px; "
+                f"padding:3px 12px; }} "
+                f"QPushButton:hover {{ background:#334155; }}")
+            kb.clicked.connect(lambda _c=False, b=kb: self._participants_add_menu(b))
             lay.addWidget(kb)
         self._start_pin_pulse()
         self._start_work_pulse()
@@ -7026,106 +7013,76 @@ enabled = true
     _STICKY_MAX_LINES = 15
 
     _COUNCIL_COL = "#d4a54a"
+    _SEAT_COLOURS = ("#38bdf8", "#a78bfa", "#2dd4bf", "#fb7185", "#f59e0b",
+                     "#818cf8", "#a3e635", "#f472b6")
 
-    def _setup_council_page(self, parent_layout):
-        from PyQt6.QtWidgets import (QCheckBox, QRadioButton, QButtonGroup,
-                                     QTextBrowser)
-
-        outer = QVBoxLayout()
-        outer.setContentsMargins(14, 4, 14, 8)
-        outer.setSpacing(8)
-
-        head = QHBoxLayout()
-        head.setSpacing(12)
-        glyph = QLabel()
-        glyph.setPixmap(self._svg_icon("tab_council", self._COUNCIL_COL,
-                                       46).pixmap(46, 46))
-        glyph.setFixedSize(52, 52)
-        head.addWidget(glyph)
-        _tt = QVBoxLayout()
-        _tt.setSpacing(1)
-        _title = QLabel(t("council.title"))
-        _title.setStyleSheet(f"color:{self._COUNCIL_COL}; font-size:19px; "
-                             f"font-weight:700; letter-spacing:.5px;")
-        _sub = QLabel(t("council.subtitle"))
-        _sub.setStyleSheet("color:#e6edf7; font-size:12px;")
-        _sub.setWordWrap(True)
-        _tt.addWidget(_title)
-        _tt.addWidget(_sub)
-        head.addLayout(_tt, 1)
-        outer.addLayout(head)
-
-        bench = QWidget()
-        bench.setStyleSheet(
-            "QWidget#bench{background:#0f1626; border:1px solid #26324a; "
-            "border-radius:10px;}")
-        bench.setObjectName("bench")
-        bl = QVBoxLayout(bench)
-        bl.setContentsMargins(12, 9, 12, 9)
-        bl.setSpacing(5)
-        _bh = QLabel(t("council.bench_head"))
-        _bh.setStyleSheet("color:#e6edf7; font-size:12px; font-weight:600;")
-        bl.addWidget(_bh)
-        self._council_rows = []
-        self._council_first_group = QButtonGroup(bench)
-        self._council_first_group.setExclusive(True)
-        _seats = QVBoxLayout()
-        _seats.setSpacing(3)
-        bl.addLayout(_seats)
-        self._council_seats_layout = _seats
-        self._council_bench_empty = QLabel(t("council.pool_empty"))
-        self._council_bench_empty.setStyleSheet("color:#ef4444; font-size:12px;")
-        self._council_bench_empty.setWordWrap(True)
-        self._council_bench_empty.setVisible(False)
-        bl.addWidget(self._council_bench_empty)
-        self._council_ctx_chk = QCheckBox(t("council.carry_context"))
-        self._council_ctx_chk.setToolTip(t("council.carry_context_tip"))
-        self._council_ctx_chk.setChecked(True)
-        self._council_ctx_chk.setStyleSheet("color:#e6edf7; font-size:12px;")
-        self._council_ctx_chk.toggled.connect(self._council_store_bench)
-        bl.addWidget(self._council_ctx_chk)
-        outer.addWidget(bench)
-
-        self.council_view = QTextBrowser()
-        self.council_view.setOpenExternalLinks(False)
-        self.council_view.setStyleSheet(
-            "QTextBrowser{background:#0b1220; border:1px solid #1f2937; "
-            "border-radius:10px; padding:10px; color:#e6edf7;}")
-        outer.addWidget(self.council_view, 1)
-        self.council_web = None
+    def _council_pool_names(self):
+        pool = self._model_pool()
+        names = sorted(n for n, m in pool.items() if m.get("council", True))
         try:
-            from council_widget import CouncilWidget, labels as _council_labels
-            self.council_web = CouncilWidget()
-            self.council_web.set_labels(_council_labels(t))
-            self.council_web.bench_changed.connect(self._council_web_bench_changed)
-            self.council_web.action.connect(self._council_web_action)
-            outer.addWidget(self.council_web, 1)
-            self.council_view.setVisible(False)
-            for _w in (glyph, _title, _sub, bench):
-                _w.setVisible(False)
-            outer.setContentsMargins(0, 0, 0, 8)
-        except Exception as e:
-            print(f"[council] drawn agora unavailable: {e}", file=sys.stderr)
-        if self.council_web is None:
-            _acts = QHBoxLayout()
-            _acts.setSpacing(8)
-            for _key, _tip, _fn in (("council.v_vote", "council.v_vote_tip",
-                                     self._council_vote),
-                                    ("council.v_new_table",
-                                     "council.v_new_table_tip",
-                                     self._council_new_table)):
-                _b = QPushButton(t(_key))
-                _b.setToolTip(t(_tip))
-                _b.clicked.connect(_fn)
-                _acts.addWidget(_b)
-            _acts.addStretch(1)
-            outer.addLayout(_acts)
+            _bu, _, _bm = self._chat_base_endpoint()
+        except Exception:
+            _bu, _bm = "", ""
+        _key = ((_bu or "").rstrip("/").lower(), (_bm or "").strip())
+        if not any(((m.get("base_url") or "").rstrip("/").lower(),
+                    (m.get("model") or "").strip()) == _key
+                   for n, m in pool.items() if n in names):
+            names.append("base")
+        return names
 
+    def _own_seat(self):
+        try:
+            _bu, _, _bm = self._chat_base_endpoint()
+        except Exception:
+            _bu, _bm = "", ""
+        key = ((_bu or "").rstrip("/").lower(), (_bm or "").strip())
+        for n, m in self._model_pool().items():
+            if ((m.get("base_url") or "").rstrip("/").lower(),
+                    (m.get("model") or "").strip()) == key:
+                return n
+        return "base"
+
+    def _seat_label(self, name):
+        if name == "base":
+            try:
+                return self._chat_base_endpoint()[2] or "base"
+            except Exception:
+                return "base"
+        return name
+
+    def _seats_of(self, ctx):
+        own = self._own_seat()
+        chairs = set(self._council_pool_names())
+        return [own] + [p for p in (getattr(ctx, "participants", None) or [])
+                        if p != own and p in chairs]
+
+    def _opener_of(self, ctx, seats):
+        first = getattr(ctx, "council_first", "") or ""
+        return first if first in seats else (seats[0] if seats else "")
+
+    def _table_active(self, tab_id=None):
+        ctx = self._chat_ctxs.get(tab_id or self._active_tab_id)
+        return ctx is not None and len(self._seats_of(ctx)) > 1
+
+    @staticmethod
+    def _initials(name):
+        s = re.sub(r"[^A-Za-z0-9]", "", str(name or "?"))
+        return (s[:2] or "?").upper()
+
+    def _setup_participants_strip(self, parent_layout):
+        self._pstrip = QWidget()
+        self._pstrip.setObjectName("pstrip")
+        v = QVBoxLayout(self._pstrip)
+        v.setContentsMargins(16, 8, 16, 0)
+        v.setSpacing(6)
+        self._pstrip_row = QHBoxLayout()
+        self._pstrip_row.setSpacing(6)
+        v.addLayout(self._pstrip_row)
         self._council_gate_bar = QWidget()
+        self._council_gate_bar.setObjectName("gate")
         self._council_gate_bar.setStyleSheet(
             "QWidget#gate{background:#2a2210; border:1px solid #a16207; "
             "border-radius:10px;}")
-        self._council_gate_bar.setObjectName("gate")
         gl = QHBoxLayout(self._council_gate_bar)
         gl.setContentsMargins(12, 8, 12, 8)
         gl.setSpacing(10)
@@ -7148,147 +7105,179 @@ enabled = true
             b.clicked.connect(lambda _c=False, d=_dec: self._council_gate_answer(d))
             gl.addWidget(b)
         self._council_gate_bar.setVisible(False)
-        outer.addWidget(self._council_gate_bar)
+        v.addWidget(self._council_gate_bar)
+        self._pstrip.setVisible(False)
+        parent_layout.addWidget(self._pstrip)
 
-        parent_layout.addLayout(outer)
-        self._council_welcome()
+    def _round_button(self, text, colour, tip, ring=None, fg="#0b1220"):
+        from PyQt6.QtWidgets import QToolButton
+        b = QToolButton()
+        b.setText(text)
+        b.setFixedSize(30, 30)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setToolTip(tip)
+        _ring = f"2px solid {ring}" if ring else "none"
+        b.setStyleSheet(
+            f"QToolButton{{background:{colour}; color:{fg}; border:{_ring}; "
+            f"border-radius:15px; font-weight:700; font-size:11px;}}"
+            f"QToolButton:hover{{border:2px solid #e6edf7;}}")
+        return b
 
-    def _council_pool_names(self):
-        pool = self._model_pool()
-        names = sorted(n for n, m in pool.items() if m.get("council", True))
-        try:
-            _bu, _, _bm = self._chat_base_endpoint()
-        except Exception:
-            _bu, _bm = "", ""
-        _key = ((_bu or "").rstrip("/").lower(), (_bm or "").strip())
-        if not any(((m.get("base_url") or "").rstrip("/").lower(),
-                    (m.get("model") or "").strip()) == _key
-                   for n, m in pool.items() if n in names):
-            names.append("base")
-        return names
-
-    def _council_build_bench(self, ctx):
-        from PyQt6.QtWidgets import QCheckBox, QRadioButton
-        lay = self._council_seats_layout
-        while lay.count():
-            _row = lay.takeAt(0).layout()
-            if _row is None:
-                continue
-            while _row.count():
-                w = _row.takeAt(0).widget()
-                if w is None:
-                    continue
-                if isinstance(w, QRadioButton):
-                    self._council_first_group.removeButton(w)
+    def _render_participants(self):
+        row = getattr(self, "_pstrip_row", None)
+        if row is None:
+            return
+        while row.count():
+            it = row.takeAt(0)
+            w = it.widget()
+            if w is not None:
                 w.deleteLater()
-            _row.deleteLater()
-        self._council_rows = []
-        pool = self._model_pool()
-        names = self._council_pool_names()
-        chosen = ctx.council_members
-        if chosen is None:
-            chosen = [n for n in names if n != "base"] or list(names)
-        first = ctx.council_first or (chosen[0] if chosen else "")
-        self._council_bench_empty.setVisible(len(names) <= 1)
-        for n in names:
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            chk = QCheckBox(n)
-            chk.setChecked(n in chosen)
-            chk.setStyleSheet("QCheckBox{color:#e6edf7; font-size:13px; "
-                              "font-weight:600;}")
-            row.addWidget(chk)
-            _m = pool.get(n) or {}
-            if n == "base":
-                _bu, _, _bm = self._chat_base_endpoint()
-                _lbl, _url = t("council.seat_base") + f"  ·  {_bm}", _bu
-            else:
-                _lbl, _url = (_m.get("model") or "—"), (_m.get("base_url") or "")
-            _host = _council_host(_url)
-            _prof = (_m.get("profile") or "").strip()
-            m = QLabel(_lbl + (f"  ·  {_prof[:34]}" if _prof else ""))
-            m.setStyleSheet("color:#e6edf7; font-size:12px;")
-            row.addWidget(m, 1)
-            h = QLabel(_host or "?")
-            h.setToolTip(t("council.seat_host_tip", url=_url or "?"))
-            h.setStyleSheet("color:#e6edf7; font-size:12px; "
-                            "font-family:monospace;")
-            row.addWidget(h)
-            rad = QRadioButton(t("council.first_mark"))
-            rad.setToolTip(t("council.first_tip"))
-            rad.setChecked(n == first)
-            rad.setStyleSheet("QRadioButton{color:#e6edf7; font-size:12px;}"
-                              "QRadioButton:checked{color:" +
-                              self._COUNCIL_COL + ";}")
-            self._council_first_group.addButton(rad)
-            row.addWidget(rad)
-            rad.toggled.connect(
-                lambda on, c=chk: (c.setChecked(True) if on else None))
-            chk.toggled.connect(self._council_seat_toggled)
-            rad.toggled.connect(self._council_store_bench)
-            lay.addLayout(row)
-            self._council_rows.append((n, chk, rad))
-        self._council_ctx_chk.setChecked(bool(ctx.council_context))
+        ctx = self._chat_ctxs.get(self._active_tab_id)
+        seats = self._seats_of(ctx) if ctx is not None else []
+        waiting = getattr(ctx, "council_ack", None) is not None
+        self._council_show_gate(getattr(ctx, "council_ack", None))
+        talking = len(seats) > 1
+        self._pstrip.setVisible(talking or waiting)
+        if talking:
+            pool = self._model_pool()
+            opener = self._opener_of(ctx, seats)
+            for i, n in enumerate(seats):
+                _m = pool.get(n) or {}
+                _model = (_m.get("model") or self._seat_label(n))
+                tip = f"{self._seat_label(n)} · {_model}"
+                if n == opener:
+                    tip += " · " + t("council.p_opens")
+                b = self._round_button(
+                    self._initials(self._seat_label(n)),
+                    self._SEAT_COLOURS[i % len(self._SEAT_COLOURS)], tip,
+                    ring=(self._COUNCIL_COL if n == opener else None))
+                b.clicked.connect(lambda _c=False, n=n, b=b, own=(i == 0):
+                                  self._seat_menu(n, b, own))
+                row.addWidget(b)
+            add = self._round_button("+", "#1e293b", t("council.p_add_tip"),
+                                     fg="#e6edf7")
+            add.clicked.connect(lambda _c=False, a=add: self._participants_add_menu(a))
+            row.addWidget(add)
+            vote = self._round_button("", "#1e293b", t("council.p_vote_tip"),
+                                      ring=self._COUNCIL_COL)
+            try:
+                vote.setIcon(self._svg_icon("tab_council", self._COUNCIL_COL, 16))
+            except Exception:
+                vote.setText("✓")
+            vote.clicked.connect(lambda _c=False: self._council_vote_now())
+            row.addWidget(vote)
+            who = QLabel(t("council.p_who", who=", ".join(
+                self._seat_label(n) for n in seats)))
+            who.setStyleSheet("color:#e6edf7; font-size:12px; padding-left:6px;")
+            row.addWidget(who)
+        row.addStretch(1)
+        self._sync_input_placeholder()
 
-    def _council_bench(self):
-        members = [n for n, chk, _ in self._council_rows if chk.isChecked()]
-        first = next((n for n, _, rad in self._council_rows
-                      if rad.isChecked() and n in members), "")
-        return members, (first or (members[0] if members else ""))
+    def _seat_menu(self, name, anchor, own):
+        menu = QMenu(self)
+        a = menu.addAction(t("council.p_opens"))
+        a.triggered.connect(lambda _c=False: self._participants_set_opener(name))
+        if not own:
+            r = menu.addAction(t("council.p_remove"))
+            r.triggered.connect(lambda _c=False: self._participants_remove(name))
+        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
-    def _council_seat_toggled(self, *_a):
-        self._council_keep_first_seated()
-        self._council_store_bench()
-
-    def _council_keep_first_seated(self):
-        if getattr(self, "_council_fixing", False):
-            return
-        rows = self._council_rows
-        seated = [(n, chk, rad) for n, chk, rad in rows if chk.isChecked()]
-        if not seated or any(rad.isChecked() for _n, _c, rad in seated):
-            return
-        self._council_fixing = True
-        try:
-            seated[0][2].setChecked(True)
-        finally:
-            self._council_fixing = False
-
-    def _council_store_bench(self, *_a):
-        if getattr(self, "_council_building", False):
-            return
+    def _participants_add_menu(self, anchor=None):
         ctx = self._chat_ctxs.get(self._active_tab_id)
         if ctx is None:
             return
-        members, first = self._council_bench()
-        ctx.council_members = members
-        ctx.council_first = first
-        ctx.council_context = self._council_ctx_chk.isChecked()
+        seats = self._seats_of(ctx)
+        pool = self._model_pool()
+        cands = [n for n in self._council_pool_names()
+                 if n != "base" and n not in seats]
+        menu = QMenu(self)
+        if not cands:
+            a = menu.addAction(t("council.p_none"))
+            a.setEnabled(False)
+        for n in cands:
+            a = menu.addAction(f"{n}  ·  {(pool.get(n) or {}).get('model') or ''}")
+            a.triggered.connect(lambda _c=False, n=n: self._participants_add(n))
+        if anchor is not None:
+            menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+        else:
+            from PyQt6.QtGui import QCursor
+            menu.exec(QCursor.pos())
 
-    def _council_welcome(self):
-        self.council_view.setHtml(
-            "<div style='color:#7c8aa3; font-size:13px; line-height:1.7; "
-            "padding:14px 6px;'>"
-            f"<div style='color:{self._COUNCIL_COL}; font-weight:700; "
-            f"font-size:14px; margin-bottom:6px;'>{_esc(t('council.how_head'))}</div>"
-            f"{_esc(t('council.how_1'))}<br>{_esc(t('council.how_2'))}<br>"
-            f"{_esc(t('council.how_3'))}<br>{_esc(t('council.how_4'))}"
-            f"<div style='margin-top:12px; color:#8fa0b8;'>"
-            f"{_esc(t('council.how_ask'))}</div></div>")
+    def _participants_add(self, name):
+        ctx = self._chat_ctxs.get(self._active_tab_id)
+        if ctx is None:
+            return False
+        chairs = [n for n in self._council_pool_names() if n != "base"]
+        hit = next((n for n in chairs if n.lower() == str(name).strip().lower()), None)
+        if hit is None:
+            self.add_message(t("council.p_unknown", name=name,
+                               avail=", ".join(chairs) or "—"), "error")
+            return False
+        if hit in self._seats_of(ctx):
+            self.add_message(t("council.p_already", name=hit), "system")
+            return False
+        ctx.participants = list(ctx.participants or []) + [hit]
+        self.add_message(t("council.p_added", name=hit), "system")
+        self._render_participants()
+        self._render_chat_tabs()
+        return True
 
-    def _council_view_placeholder(self, on_council):
-        if hasattr(self, "entry"):
-            self.entry.setPlaceholderText(
-                t("council.input_ph") if on_council
-                else t("gui.chat_placeholder"))
+    def _participants_remove(self, name):
+        ctx = self._chat_ctxs.get(self._active_tab_id)
+        if ctx is None:
+            return False
+        hit = next((n for n in (ctx.participants or [])
+                    if n.lower() == str(name).strip().lower()), None)
+        if hit is None:
+            self.add_message(t("council.p_not_here", name=name), "error")
+            return False
+        ctx.participants = [n for n in ctx.participants if n != hit]
+        if ctx.council_first == hit:
+            ctx.council_first = ""
+        self.add_message(t("council.p_removed", name=hit), "system")
+        self._render_participants()
+        self._render_chat_tabs()
+        return True
 
-    def _sync_input_placeholder(self):
+    def _participants_set_opener(self, name):
+        ctx = self._chat_ctxs.get(self._active_tab_id)
+        if ctx is None:
+            return
+        ctx.council_first = name
+        self._render_participants()
+
+    def _handle_add_command(self, arg):
+        names = [x for x in re.split(r"[\s,]+", arg or "") if x]
+        if not names:
+            self.add_message(t("usage.add"), "system")
+            return
+        for n in names:
+            self._participants_add(n)
+
+    def _handle_remove_command(self, arg):
+        names = [x for x in re.split(r"[\s,]+", arg or "") if x]
+        if not names:
+            self.add_message(t("usage.remove"), "system")
+            return
+        for n in names:
+            self._participants_remove(n)
+
+    def _placeholder_text(self):
         stack = getattr(self, "_chat_stack", None)
         idx = stack.currentIndex() if stack is not None else 0
-        if idx == getattr(self, "_council_page_idx", None):
-            self._council_view_placeholder(True)
-        else:
-            self._code_view_placeholder(idx == getattr(self, "_code_page_idx",
-                                                       None))
+        if idx == getattr(self, "_code_page_idx", None) and idx is not None:
+            return t("chat.input_ph_code")
+        _kc = self._chat_ctxs.get(self._active_tab_id) if hasattr(self, "_chat_ctxs") else None
+        if _kc is not None:
+            seats = self._seats_of(_kc)
+            if len(seats) > 1:
+                return t("council.input_ph", who=", ".join(
+                    self._seat_label(n) for n in seats))
+        return t("gui.chat_placeholder")
+
+    def _sync_input_placeholder(self):
+        if hasattr(self, "entry") and not getattr(self.entry, "pending_files", None):
+            self.entry.setPlaceholderText(self._placeholder_text())
 
     def _machine(self, tab_id):
         m = self._machines.get(tab_id)
@@ -7699,255 +7688,52 @@ enabled = true
                 "agents": self._agents_cards_for(tab), "tree": tree})
         return rows
 
-    def _toggle_council_view(self):
-        idx = getattr(self, "_council_page_idx", None)
-        if getattr(self, "_chat_stack", None) is None or idx is None:
-            return
-        if self._chat_stack.currentIndex() == idx:
-            self._chat_stack.setCurrentIndex(0)
-        else:
-            ctx = self._chat_ctxs.get(self._active_tab_id)
-            if ctx is not None:
-                self._council_building = True
-                try:
-                    self._council_build_bench(ctx)
-                finally:
-                    self._council_building = False
-                if ctx.council_html:
-                    self.council_view.setHtml(ctx.council_html)
-                else:
-                    self._council_welcome()
-                if self.council_web is not None:
-                    self.council_web.set_bench(self._council_web_bench(ctx))
-                    self.council_web.load(ctx.council_events)
-                    self.council_web.load_chat(ctx.council_chat_events)
-                self._council_show_gate(ctx.council_ack)
-            self._chat_stack.setCurrentIndex(idx)
-        _on = self._chat_stack.currentIndex() == idx
-        self._council_view_placeholder(_on)
-        self._render_chat_tabs()
-
-    _COUNCIL_PHASE = {"answer": ("council.ph_answer", "#38bdf8"),
-                      "critique": ("council.ph_critique", "#f97316"),
-                      "reform": ("council.ph_reform", "#a855f7"),
-                      "vote": ("council.ph_vote", "#22c55e"),
-                      "chat": ("council.v_table", "#38bdf8")}
+    _COUNCIL_PHASE = {"answer": "council.ph_answer",
+                      "critique": "council.ph_critique",
+                      "reform": "council.ph_reform",
+                      "vote": "council.ph_vote"}
 
     def _paint_council_event(self, ev):
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
         ev = dict(ev or {})
-        if (ev.get("type") == "speak_done" and ev.get("phase") == "chat"
-                and ev.get("produced", True) and not ev.get("passed")
-                and str(ev.get("text") or "").strip()):
-            ctx = self._chat_ctxs.get(tab)
-            if ctx is not None:
-                ctx.council_table.append({"who": str(ev.get("member") or "?"),
-                                          "text": str(ev.get("text"))})
+        et = ev.get("type")
+        if et == "chat_open":
+            self._tls.table_names = dict(ev.get("names") or {})
+            self._tls.table_painted = 0
+            return
+        names = getattr(self._tls, "table_names", None) or {}
+        who = names.get(ev.get("member"), ev.get("member") or "?")
+        if ev.get("phase") == "chat":
+            if et == "speak_start":
+                self.thread_msg(t("council.p_writing", name=who), "system")
+            elif et == "speak_done":
+                self._tls.table_painted = getattr(self._tls, "table_painted", 0) + 1
+                if ev.get("passed"):
+                    self.thread_msg(t("council.chat_passed", member=who),
+                                    "system", keep=True)
+                elif not ev.get("produced", True):
+                    self.thread_msg(t("council.chat_silent", member=who),
+                                    "system", keep=True)
+                else:
+                    self.thread_msg(t("council.chat_line", member=who,
+                                      text=str(ev.get("text") or "").strip()),
+                                    "assistant")
+            elif et == "speak_failed":
+                self.thread_msg(t("council.member_failed", member=who,
+                                  e=ev.get("error", "")), "error")
+            return
+        if et in ("chat_done", "chat_cancelled"):
+            return
+        if et == "speak_start":
+            self.thread_msg(f"{who} · {t(self._COUNCIL_PHASE.get(ev.get('phase'), '')) if ev.get('phase') in self._COUNCIL_PHASE else ev.get('phase', '')}…",
+                            "system")
+        elif et == "vote":
+            self.thread_msg(f"{who} · {ev.get('verdict') or '?'}", "system")
+        _c = self._chat_ctxs.get(tab)
+        ev["_run"] = getattr(_c, "council_run_live", 0) if _c is not None else 0
         self.signals.council_event.emit(tab, ev)
 
-    def _council_append(self, tab_id, html):
-        ctx = self._chat_ctxs.get(tab_id)
-        if ctx is None:
-            return
-        ctx.council_html = (ctx.council_html or "") + html
-        if tab_id != self._active_tab_id:
-            return
-        idx = getattr(self, "_council_page_idx", None)
-        if idx is None or self._chat_stack.currentIndex() != idx:
-            return
-        self.council_view.setHtml(ctx.council_html)
-        _sb = self.council_view.verticalScrollBar()
-        _sb.setValue(_sb.maximum())
-
-    def _council_block(self, who, phase, body, colour=None, badge=""):
-        key, col = self._COUNCIL_PHASE.get(phase, ("", "#7c8aa3"))
-        col = colour or col
-        try:
-            _body = self._render_markdown(str(body or ""), "#dbe4f0")
-        except Exception:
-            _body = _esc(body).replace("\n", "<br>")
-        return (
-            f"<div style='margin:10px 0 0; border-left:3px solid {col}; "
-            f"padding:2px 0 2px 10px;'>"
-            f"<div style='font-size:12px; color:{col}; font-weight:700; "
-            f"letter-spacing:.3px;'>{_esc(who)}"
-            f"<span style='color:#7c8aa3; font-weight:400;'> · "
-            f"{_esc(t(key) if key else phase)}</span>{badge}</div>"
-            f"<div style='color:#dbe4f0; font-size:13px; line-height:1.55; "
-            f"margin-top:3px;'>{_body}</div></div>")
-
     def _on_council_event(self, tab_id, ev):
-        self._council_record(tab_id, ev)
-        et = ev.get("type")
-        if et == "convene":
-            members = ev.get("members") or []
-            _where = ev.get("where") or {}
-            _rows = ""
-            for m in members:
-                w = _where.get(m) or {}
-                _host = _council_host(w.get("base_url"))
-                _rows += (
-                    f"<div style='color:#e6edf7; font-size:12px; "
-                    f"margin-left:2px;'>· <b style='color:#93a1b5;'>{_esc(m)}</b>"
-                    f"{' ← ' + _esc(t('council.first_mark')) if m == ev.get('first') else ''}"
-                    f" &nbsp;{_esc(w.get('model') or '?')}"
-                    f" &nbsp;<span style='color:#5b6b82;'>{_esc(_host or '?')}"
-                    f"</span></div>")
-            _topic = str(ev.get("topic") or "").strip()
-            _tq = (f"<div style='margin:2px 0 8px; padding:8px 11px; "
-                   f"border-radius:8px; background:#131b2c; "
-                   f"border-left:3px solid {self._COUNCIL_COL};'>"
-                   f"<div style='color:#e6edf7; font-size:12px; "
-                   f"font-weight:700; letter-spacing:.4px;'>"
-                   f"{_esc(t('council.the_matter'))}</div>"
-                   f"<div style='color:#e6edf7; font-size:13px; "
-                   f"margin-top:2px; white-space:pre-wrap;'>{_esc(_topic)}"
-                   f"</div></div>") if _topic else ""
-            self._council_append(tab_id, (
-                f"<div style='color:{self._COUNCIL_COL}; font-size:13px; "
-                f"font-weight:700; padding-bottom:4px;'>"
-                f"{_esc(t('council.convened', n=len(members), first=ev.get('first', '?'), who=', '.join(members)))}"
-                f"</div>{_rows}"
-                f"<div style='border-bottom:1px solid #26324a; "
-                f"margin:6px 0 8px;'></div>{_tq}"))
-        elif et == "briefing":
-            _b = str(ev.get("text") or "").strip()
-            if _b:
-                self._council_append(tab_id, (
-                    f"<div style='margin:2px 0 6px; padding:7px 10px; "
-                    f"border-radius:8px; background:#101728; "
-                    f"border:1px dashed #2b3550;'>"
-                    f"<div style='color:#e6edf7; font-size:12px; "
-                    f"font-weight:700; letter-spacing:.4px;'>"
-                    f"{_esc(t('council.briefing_head', n=len(_b)))}</div>"
-                    f"<div style='color:#e6edf7; font-size:12px; "
-                    f"margin-top:3px; white-space:pre-wrap; "
-                    f"font-family:monospace;'>{_esc(_b[:1800])}"
-                    f"{'…' if len(_b) > 1800 else ''}</div></div>"))
-            else:
-                self._council_append(tab_id, (
-                    f"<div style='color:#e6edf7; font-size:12px; "
-                    f"margin:2px 0 6px;'>{_esc(t('council.briefing_none'))}"
-                    f"</div>"))
-        elif et == "step":
-            _col = "#ef4444" if ev.get("kind") == "error" else "#5b6b82"
-            self._council_append(tab_id, (
-                f"<div style='color:{_col}; font-size:12px; "
-                f"font-family:monospace; margin:1px 0 1px 4px; "
-                f"white-space:pre-wrap;'>{_esc(str(ev.get('text', ''))[:400])}"
-                f"</div>"))
-        elif et == "speak_start":
-            key, col = self._COUNCIL_PHASE.get(ev.get("phase"), ("", "#7c8aa3"))
-            self._council_append(tab_id, (
-                f"<div style='color:#e6edf7; font-size:12px; margin-top:8px;'>"
-                f"▸ {_esc(ev.get('member', '?'))} · "
-                f"{_esc(t(key) if key else ev.get('phase', ''))}…</div>"))
-        elif et == "speak_done":
-            _silent = not ev.get("produced", True)
-            _passed = bool(ev.get("passed"))
-            self._council_append(tab_id, self._council_block(
-                ev.get("member", "?"), ev.get("phase", ""),
-                "" if _passed else ev.get("text", ""),
-                colour="#ef4444" if _silent else ("#5b6b82" if _passed else None),
-                badge=("<span style='color:#ef4444; font-weight:700;'>  "
-                       f"{_esc(t('council.produced_nothing'))}</span>"
-                       if _silent else
-                       (f"<span style='color:#7c8aa3;'>  {_esc(t('council.v_passed'))}</span>"
-                        if _passed else ""))))
-        elif et == "speak_failed":
-            self._council_append(tab_id, self._council_block(
-                ev.get("member", "?"), ev.get("phase", ""),
-                ev.get("text") or t("council.member_failed",
-                                    member=ev.get("member", "?"),
-                                    e=ev.get("error", "")), colour="#ef4444"))
-        elif et == "vote":
-            placet = ev.get("verdict") == "placet"
-            unread = not ev.get("verdict")
-            col = "#22c55e" if placet else ("#f59e0b" if unread else "#ef4444")
-            mark = ("✓ " + t("council.vote_placet")) if placet else (
-                ("? " + t("council.vote_unreadable")) if unread
-                else ("✗ " + t("council.vote_no")))
-            self._council_append(tab_id, self._council_block(
-                ev.get("member", "?"), "vote", ev.get("why", ""), colour=col,
-                badge=(f"<span style='color:{col}; font-weight:700;'>"
-                       f"  {_esc(mark)}</span>")))
-        elif et == "round_done":
-            placet = bool(ev.get("placet"))
-            col = "#22c55e" if placet else "#f59e0b"
-            self._council_append(tab_id, (
-                f"<div style='margin:10px 0 2px; padding:6px 10px; "
-                f"border-radius:8px; background:{self._hex_rgba(col, 0.10)}; "
-                f"border:1px solid {col}; color:{col}; font-size:12px; "
-                f"font-weight:700;'>"
-                f"{_esc(t('council.round_placet', n=ev.get('round', 1)) if placet else t('council.round_split', n=ev.get('round', 1), d=len(ev.get('dissent') or [])))}"
-                f"</div>"))
-        elif et == "note":
-            self._council_append(tab_id, (
-                f"<div style='color:#e6edf7; font-size:12px; margin-top:8px;'>"
-                f"{_esc(t(ev.get('key', ''), **(ev.get('args') or {})))}</div>"))
-        elif et == "cancelled":
-            self._council_append(tab_id, (
-                "<div style='color:#ef4444; font-size:12px; margin-top:8px;'>"
-                f"{_esc(t('council.cancelled'))}</div>"))
-        elif et == "chat_you":
-            self._council_append(tab_id, self._council_block(
-                t("council.v_you"), "chat", ev.get("text", ""),
-                colour="#e6edf7"))
-        elif et == "chat_verdict":
-            self._council_append(tab_id, self._council_block(
-                t("council.v_verdict_entry"), "vote", ev.get("text", ""),
-                colour="#d4a54a"))
-        elif et == "chat_clear":
-            ctx = self._chat_ctxs.get(tab_id)
-            if ctx is not None:
-                ctx.council_html = ""
-            if tab_id == self._active_tab_id:
-                self._council_welcome()
-        elif et == "clear":
-            ctx = self._chat_ctxs.get(tab_id)
-            if ctx is not None:
-                ctx.council_html = ""
-            if tab_id == self._active_tab_id:
-                self._council_welcome()
-
-    def _council_web_bench(self, ctx):
-        pool = self._model_pool()
-        seats = []
-        for n, chk, _rad in self._council_rows:
-            _m = pool.get(n) or {}
-            if n == "base":
-                _url, _, _model = self._chat_base_endpoint()
-                _label = t("council.seat_base") + " · " + (_model or "")
-            else:
-                _url, _model, _label = (_m.get("base_url") or ""), (_m.get("model") or ""), ""
-            seats.append({"name": n, "model": _model, "label": _label,
-                          "url": _url, "seated": chk.isChecked()})
-        _members, first = self._council_bench()
-        return {"seats": seats, "first": first,
-                "context": bool(ctx.council_context)}
-
-    def _council_web_bench_changed(self, b):
-        ctx = self._chat_ctxs.get(self._active_tab_id)
-        if ctx is None:
-            return
-        ctx.council_members = [str(m) for m in (b.get("members") or [])]
-        ctx.council_first = str(b.get("first") or "")
-        ctx.council_context = bool(b.get("context", True))
-        self._council_building = True
-        try:
-            self._council_build_bench(ctx)
-        finally:
-            self._council_building = False
-
-    _TABLE_EVENTS = ("chat_open", "chat_done", "chat_cancelled", "chat_you",
-                     "chat_brief", "chat_verdict", "chat_clear")
-
-    def _council_is_table(self, ev, ctx):
-        et = ev.get("type")
-        return (et in self._TABLE_EVENTS or ev.get("phase") == "chat"
-                or (et == "step" and getattr(ctx, "council_mode", "") == "chat"))
-
-    def _council_record(self, tab_id, ev):
         ctx = self._chat_ctxs.get(tab_id)
         if ctx is None:
             return
@@ -7955,36 +7741,36 @@ enabled = true
         ev.setdefault("_t", time.time())
         if ev.get("type") == "note" and ev.get("key"):
             ev["text"] = t(ev["key"], **(ev.get("args") or {}))
-        if self._council_is_table(ev, ctx):
-            ev["_table"] = True
-            if ev.get("type") == "chat_clear":
-                ctx.council_chat_events = []
-            else:
-                ctx.council_chat_events.append(ev)
-            web = getattr(self, "council_web", None)
-            idx = getattr(self, "_council_page_idx", None)
-            if (web is None or tab_id != self._active_tab_id or idx is None
-                    or self._chat_stack.currentIndex() != idx):
-                return
-            if ev.get("type") == "chat_clear":
-                web.load_chat([])
-            else:
-                web.push(ev)
+        rid = ev.get("_run") or 0
+        if rid:
+            ctx.council_runs.setdefault(rid, []).append(ev)
+
+    def _open_council_run(self, rid):
+        ctx = self._chat_ctxs.get(self._active_tab_id)
+        evs = list((getattr(ctx, "council_runs", None) or {}).get(rid) or [])
+        if not evs:
+            self.add_message(t("council.run_gone"), "system")
             return
-        if ev.get("type") in ("clear", "convene"):
-            ctx.council_events = []
-        if ev.get("type") != "clear":
-            ctx.council_events.append(ev)
-        web = getattr(self, "council_web", None)
-        if web is None or tab_id != self._active_tab_id:
-            return
-        idx = getattr(self, "_council_page_idx", None)
-        if idx is None or self._chat_stack.currentIndex() != idx:
-            return
-        if ev.get("type") == "clear":
-            web.load([])
-        else:
-            web.push(ev)
+        dlg = QDialog(self)
+        dlg.setWindowTitle(t("council.title"))
+        dlg.resize(1180, 820)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(0, 0, 0, 0)
+        try:
+            from council_widget import CouncilWidget, labels as _council_labels
+            w = CouncilWidget()
+            w.set_labels(_council_labels(t))
+            w.set_readonly()
+            w.load(evs)
+        except Exception:
+            w = QTextBrowser()
+            w.setStyleSheet("QTextBrowser{background:#0b1220; color:#e6edf7; padding:12px;}")
+            w.setMarkdown("\n\n".join(
+                f"**{e.get('member', '?')} · {t(self._COUNCIL_PHASE.get(e.get('phase'), '')) if e.get('phase') in self._COUNCIL_PHASE else e.get('phase', '')}**\n\n{e.get('text', '')}"
+                for e in evs if e.get("type") == "speak_done"))
+        lay.addWidget(w)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.show()
 
     def _on_council_ack(self, box):
         tab = (box or {}).get("tab") or self._active_tab_id
@@ -7993,10 +7779,7 @@ enabled = true
             return
         ctx.council_ack = box
         if tab == self._active_tab_id:
-            idx = getattr(self, "_council_page_idx", None)
-            if idx is not None and self._chat_stack.currentIndex() != idx:
-                self._toggle_council_view()
-            self._council_show_gate(box)
+            self._render_participants()
         else:
             self.add_message(t("council.ack_waiting_tab"), "system")
         self._render_chat_tabs()
@@ -8013,6 +7796,8 @@ enabled = true
         self._council_gate_lbl.setText(
             t("council.gate_question", n=box.get("round", 1), d=len(d), who=who))
         bar.setVisible(True)
+        if getattr(self, "_pstrip", None) is not None:
+            self._pstrip.setVisible(True)
 
     def _council_gate_answer(self, decision):
         ctx = self._chat_ctxs.get(self._active_tab_id)
@@ -8021,7 +7806,7 @@ enabled = true
             self._council_show_gate(None)
             return
         ctx.council_ack = None
-        self._council_show_gate(None)
+        self._render_participants()
         self._render_chat_tabs()
         ack_id = box.get("ack_id")
 
@@ -8047,40 +7832,114 @@ enabled = true
             return
         ctx.council_ack = None
         if tab_id == self._active_tab_id:
-            self._council_show_gate(None)
+            self._render_participants()
         self._render_chat_tabs()
 
-    def _handle_council_convene(self, topic, already_in_history=False,
-                                from_table=False):
+    def _table_thread(self, ctx, already_in_history):
+        try:
+            from hoplita_council import strip_record as _strip
+        except Exception:
+            def _strip(x):
+                return x
+        hist = list(getattr(ctx, "history", None) or self.conversation_history)
+        if already_in_history and hist and hist[-1].get("role") == "user":
+            hist = hist[:-1]
+        own = self._seat_label(self._own_seat())
+        out = []
+        for m in hist:
+            role = m.get("role") if isinstance(m, dict) else None
+            txt = m.get("content") if isinstance(m, dict) else None
+            if role not in ("user", "assistant") or not isinstance(txt, str):
+                continue
+            txt = _strip(txt).strip() if role == "assistant" else txt.strip()
+            if not txt:
+                continue
+            if role == "user":
+                out.append({"who": "person", "text": txt})
+            elif re.match(r"\*\*[^*\n]{1,60}:\*\* ", txt):
+                out.append({"who": "", "text": txt})
+            else:
+                out.append({"who": own, "text": txt})
+        return out
+
+    def _handle_table_message(self, text, already_in_history=False):
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
         ctx = self._chat_ctxs.get(tab)
-        _chairs = self._council_pool_names()
-        members = [n for n in (getattr(ctx, "council_members", None) or [])
-                   if n in _chairs]
-        first = getattr(ctx, "council_first", "") or ""
-        if not members:
-            self.thread_msg(t("council.err_no_members"), "error")
+        seats = self._seats_of(ctx) if ctx is not None else []
+        if len(seats) < 2:
+            self.thread_msg(t("council.p_need_one"), "error")
             return
-        if ctx is not None:
-            ctx.council_mode = "vote"
-        context, _hist = "", None
-        if getattr(ctx, "council_context", True):
-            context = self._council_context_text(ctx)
-            _hist = self._council_messages(ctx, topic, already_in_history)
-        self.signals.council_event.emit(tab, {"type": "clear"})
-        self.signals.council_event.emit(tab, {"type": "briefing",
-                                              "text": context})
-        self.thread_msg(t("council.convening", n=len(members), first=first,
-                          topic=topic[:60]), "system")
+        first = self._opener_of(ctx, seats)
+        thread = self._table_thread(ctx, already_in_history)
         self._task_begin()
         try:
             base_url, api_key, model = self._chat_base_endpoint()
-            _payload = {"council": {"topic": topic, "members": members,
+            payload = {"council": {"mode": "chat", "message": text,
+                                   "thread": thread, "members": seats,
+                                   "first": first, "context": ""},
+                       "endpoint": {"base_url": base_url, "api_key": api_key,
+                                    "model": model}}
+            self._tls.table_painted = 0
+            final = self._stream_turn(payload, model=model)
+            if not already_in_history:
+                self.conversation_history.append({"role": "user", "content": text})
+            if final:
+                self.conversation_history.append({"role": "assistant",
+                                                  "content": final})
+            if final and not getattr(self._tls, "table_painted", 0):
+                self.thread_msg(final, "assistant")
+        except Exception as e:
+            self.thread_msg(t("council.error", e=e), "error")
+            print(f"[COUNCIL] conversation error: {e}", file=sys.stderr)
+        finally:
+            self._tls.table_names = None
+            self._task_end()
+
+    def _council_vote_now(self, matter=""):
+        tab = self._active_tab_id
+        ctx = self._chat_ctxs.get(tab)
+        if ctx is None or len(self._seats_of(ctx)) < 2:
+            self.add_message(t("council.p_need_one"), "system")
+            return
+        topic, already = (matter or "").strip(), False
+        if not topic:
+            hist = list(getattr(ctx, "history", None) or self.conversation_history)
+            said = [m.get("content") for m in hist
+                    if isinstance(m, dict) and m.get("role") == "user"
+                    and isinstance(m.get("content"), str) and m.get("content").strip()]
+            if not said:
+                self.add_message(t("council.err_vote_nothing"), "system")
+                return
+            topic, already = said[-1], True
+        if not self._spawn_turn(tab, self._handle_council_convene, topic,
+                                already):
+            self.add_message(t("queue.turn_busy"), "system")
+
+    def _handle_council_convene(self, topic, already_in_history=False):
+        tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
+        ctx = self._chat_ctxs.get(tab)
+        seats = self._seats_of(ctx) if ctx is not None else []
+        if len(seats) < 2:
+            self.thread_msg(t("council.p_need_one"), "error")
+            return
+        first = self._opener_of(ctx, seats)
+        context = self._council_context_text(ctx)
+        _hist = self._council_messages(ctx, topic, already_in_history)
+        ctx.council_run_seq = getattr(ctx, "council_run_seq", 0) + 1
+        rid = ctx.council_run_seq
+        ctx.council_runs[rid] = [{"type": "briefing", "text": context,
+                                  "_t": time.time()}]
+        ctx.council_run_live = rid
+        self.thread_msg(t("council.convening", n=len(seats), first=self._seat_label(first),
+                          topic=topic[:60]), "system", keep=True)
+        self._task_begin()
+        try:
+            base_url, api_key, model = self._chat_base_endpoint()
+            _payload = {"council": {"topic": topic, "members": seats,
                                     "first": first, "context": context},
                         "endpoint": {"base_url": base_url, "api_key": api_key,
-                                     "model": model}}
-            if _hist is not None:
-                _payload["messages"] = _hist
+                                     "model": model},
+                        "messages": _hist}
             final = self._stream_turn(_payload, model=model)
             if not already_in_history:
                 self.conversation_history.append({"role": "user",
@@ -8089,96 +7948,16 @@ enabled = true
             self.conversation_history.append(
                 {"role": "assistant",
                  "content": (final or "") + (("\n\n" + _rec) if _rec else "")})
-            self.thread_msg(final, "assistant")
-            if from_table:
-                if final:
-                    if ctx is not None:
-                        ctx.council_table.append(
-                            {"who": t("council.v_verdict_entry"), "text": final})
-                    self.signals.council_event.emit(
-                        tab, {"type": "chat_verdict", "text": final})
-            else:
-                self.signals.switch_to_chat.emit(self._emitting_tab())
+            if final:
+                self.thread_msg(final + "\n\n[" + t("council.see_deliberation")
+                                + f"](hoplita:council:{rid})", "assistant")
         except Exception as e:
             self.thread_msg(t("council.error", e=e), "error")
             print(f"[COUNCIL] error: {e}", file=sys.stderr)
         finally:
+            ctx.council_run_live = 0
             self._cancel_council_ack(tab)
             self._task_end()
-
-    def _handle_council_chat(self, text, already_in_history=False):
-        tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
-        ctx = self._chat_ctxs.get(tab)
-        _chairs = self._council_pool_names()
-        members = [n for n in (getattr(ctx, "council_members", None) or [])
-                   if n in _chairs]
-        first = getattr(ctx, "council_first", "") or ""
-        if ctx is None or not members:
-            self.thread_msg(t("council.err_no_members"), "error")
-            return
-        ctx.council_mode = "chat"
-        _hist = None
-        if ctx.council_brief is None:
-            ctx.council_brief = (self._council_context_text(ctx)
-                                 if ctx.council_context else "")
-            self.signals.council_event.emit(
-                tab, {"type": "chat_brief", "text": ctx.council_brief})
-        if ctx.council_context:
-            _hist = self._council_messages(ctx, text, already_in_history)
-        thread = list(ctx.council_table)
-        ctx.council_table.append({"who": "person", "text": text})
-        self.signals.council_event.emit(tab, {"type": "chat_you", "text": text})
-        self._task_begin()
-        try:
-            base_url, api_key, model = self._chat_base_endpoint()
-            _payload = {"council": {"mode": "chat", "message": text,
-                                    "thread": thread, "members": members,
-                                    "first": first,
-                                    "context": ctx.council_brief or ""},
-                        "endpoint": {"base_url": base_url, "api_key": api_key,
-                                     "model": model}}
-            if _hist is not None:
-                _payload["messages"] = _hist
-            final = self._stream_turn(_payload, model=model)
-            if not already_in_history:
-                self.conversation_history.append({"role": "user",
-                                                  "content": text})
-            self.conversation_history.append({"role": "assistant",
-                                              "content": final or ""})
-            self.thread_msg(final, "assistant")
-        except Exception as e:
-            self.thread_msg(t("council.error", e=e), "error")
-            print(f"[COUNCIL] table error: {e}", file=sys.stderr)
-        finally:
-            self._task_end()
-
-    def _council_web_action(self, a):
-        kind = str((a or {}).get("type") or "")
-        if kind == "vote":
-            self._council_vote()
-        elif kind == "new_table":
-            self._council_new_table()
-
-    def _council_vote(self):
-        tab = self._active_tab_id
-        ctx = self._chat_ctxs.get(tab)
-        said = [e["text"] for e in (getattr(ctx, "council_table", None) or [])
-                if e.get("who") == "person"]
-        if not said:
-            self.add_message(t("council.err_vote_nothing"), "system")
-            return
-        if not self._spawn_turn(tab, self._handle_council_convene, said[-1],
-                                True, True):
-            self.add_message(t("queue.turn_busy"), "system")
-
-    def _council_new_table(self):
-        tab = self._active_tab_id
-        ctx = self._chat_ctxs.get(tab)
-        if ctx is None:
-            return
-        ctx.council_table = []
-        ctx.council_brief = None
-        self.signals.council_event.emit(tab, {"type": "chat_clear"})
 
     def _council_context_text(self, ctx):
         try:
@@ -8227,7 +8006,7 @@ enabled = true
     def _code_view_placeholder(self, on_code):
         if hasattr(self, "entry"):
             self.entry.setPlaceholderText(
-                t("chat.input_ph_code") if on_code else t("gui.chat_placeholder"))
+                t("chat.input_ph_code") if on_code else self._placeholder_text())
 
     def _toggle_code_view(self):
         idx = getattr(self, "_code_page_idx", None)
@@ -9541,8 +9320,7 @@ enabled = true
                     self.agents_panel.close_ack()
                     self._ack_showing_tab = None
                 self._chat_stack.setCurrentIndex(0)
-                self._council_show_gate(None)
-        self._sync_input_placeholder()
+        self._render_participants()
         self._paint_token_meter()
         if getattr(self, "stop_btn", None) is not None:
             self.stop_btn.setVisible(self._task_running)
@@ -9796,6 +9574,7 @@ enabled = true
 
     def _setup_input_area(self, parent_layout):
         self._setup_enchant_bar(parent_layout)
+        self._setup_participants_strip(parent_layout)
         input_widget = QWidget()
         input_widget.setObjectName("input_area")
         il = QHBoxLayout(input_widget)
@@ -9803,6 +9582,7 @@ enabled = true
 
         self.entry = ChatInput()
         self.entry.setPlaceholderText(t("gui.chat_placeholder"))
+        self.entry.default_placeholder = self._placeholder_text
         self.entry.returnPressed.connect(self.send_message)
         il.addWidget(self.entry, 1)
 
@@ -14751,6 +14531,7 @@ enabled = true
                 _Qt.CursorShape.PointingHandCursor
                 if href.startswith(("hoplita:copy:", "hoplita:rate:",
                                     "hoplita:canvas:", "hoplita:qa:",
+                                    "hoplita:council:",
                                     "hoplita:qa-hide:", "hoplita:tu:",
                                     "hoplita:tu-hide:"))
                 else _Qt.CursorShape.IBeamCursor)
@@ -14776,6 +14557,12 @@ enabled = true
         if href.startswith("hoplita:qa:"):
             try:
                 self._expand_qa_review(int(href.rsplit(":", 1)[1]), event)
+            except ValueError:
+                return False
+            return True
+        if href.startswith("hoplita:council:"):
+            try:
+                self._open_council_run(int(href.rsplit(":", 1)[1]))
             except ValueError:
                 return False
             return True
@@ -17265,10 +17052,8 @@ enabled = true
             self._code_view_placeholder(False)
             self._render_chat_tabs()
 
-        _kidx = getattr(self, "_council_page_idx", None)
-        _on_council = (_kidx is not None
-                       and getattr(self, "_chat_stack", None) is not None
-                       and self._chat_stack.currentIndex() == _kidx)
+        _on_council = (self._table_active()
+                       and not (self._tab_by_id(self._active_tab_id) or {}).get("kind") == "cron")
 
         active = self._tab_by_id(self._active_tab_id)
         _in_session = bool(active and active.get("kind") in ("green", "red")
@@ -17472,6 +17257,12 @@ enabled = true
             self._handle_pin_command(msg[4:].strip())
         elif msg.startswith("/why"):
             self._handle_why_command(msg[4:].strip())
+        elif msg.startswith("/add "):
+            self._handle_add_command(msg[5:].strip())
+        elif msg.startswith("/remove"):
+            self._handle_remove_command(msg[7:].strip())
+        elif msg.startswith("/vote"):
+            self._council_vote_now(msg[5:].strip())
         elif msg.strip() == "/context":
             self._run_in_tab(_tab, self._handle_context_command)
         elif msg.strip() == "/compact" and getattr(self._view_ctx(), "engine", ""):
@@ -17511,7 +17302,7 @@ enabled = true
             self.add_message(help_text, "system")
         elif _on_council:
             if not self._spawn_turn(self._active_tab_id,
-                                    self._handle_council_chat, msg, True):
+                                    self._handle_table_message, msg, True):
                 self._msg_queue.append((msg, []))
                 self._update_queue_label()
                 self.add_message(t("queue.turn_busy"), "system")
@@ -17823,23 +17614,14 @@ enabled = true
             if getattr(self, "agents_panel", None) is not None:
                 self.agents_panel.update_state(self._agents_cards_for_active())
             self.signals.intent_changed.emit(self._active_tab_id or "")
-            _ctx.council_html = ""
-            _ctx.council_events = []
-            _ctx.council_table = []
-            _ctx.council_chat_events = []
-            _ctx.council_brief = None
-            if getattr(self, "council_web", None) is not None:
-                self.council_web.load([])
-                self.council_web.load_chat([])
+            _ctx.council_runs = {}
+            _ctx.council_run_live = 0
             _ctx.council_ack = None
             _ctx.sticky = ""
             self._sticky_paint(self._active_tab_id)
             if self._active_tab_id == getattr(_ctx, "tab_id", None) \
                     or _ctx is self._view_ctx():
-                if getattr(self, "council_view", None) is not None:
-                    self._council_welcome()
-                if getattr(self, "_council_gate_bar", None) is not None:
-                    self._council_show_gate(None)
+                self._render_participants()
                 self._render_chat_tabs()
         if getattr(self, "_chat_stack", None) is not None:
             self._chat_stack.setCurrentIndex(0)
@@ -19479,8 +19261,6 @@ enabled = true
         tool_idx = 0
         _prep_seen = False
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
-        if payload.get("council"):
-            self._tls.council_tab = tab
         _c0 = getattr(self, "_chat_ctxs", {}).get(tab)
         if _c0 is not None:
             _c0.turn_steps = []
