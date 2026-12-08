@@ -386,9 +386,12 @@ Extra parameters: `name_key` and `name_whatever`, passed to a stdio server as en
 tool = stdio:<command> <args>
 tool_key = <key>              # given to the process as TOOL_KEY
 
-# SSE: connects to a remote server
+# http: a remote server over Streamable HTTP (what hosted MCP servers speak)
+wiki = http:https://mcp.deepwiki.com/mcp
+
+# sse: an older remote server (tries Streamable HTTP first, then SSE)
 other = sse:https://mcp.example.com/sse
-other_key = key-xxxxx
+other_key = key-xxxxx         # sent as a bearer token; no sign-in then
 
 # Any name_xxx becomes NAME_XXX as an environment variable
 github = stdio:npx -y @modelcontextprotocol/server-github
@@ -397,7 +400,10 @@ github_key = ghp-xxxxx
 
 **Supported transports:**
 - `stdio:command` — spawns a subprocess, JSON-RPC over stdin/stdout
-- `sse:url` — connects over HTTP POST/SSE; `name_key` is sent as its API key
+- `http:url` — a remote server over Streamable HTTP, through the official MCP SDK (`mcp`)
+- `sse:url` — a remote server over SSE; it tries Streamable HTTP first, then SSE, then the plain JSON POST of the oldest servers, so a line written for any of them works
+- A remote server that asks for a **sign-in** (OAuth) waits for it without holding the start-up, and the window says so. **Configuration → MCPs → Sign in** opens the provider's page in the window's own browser (it is a Chromium): sign in there and the redirect is caught by itself, code and all, so nothing is copied or pasted, whichever machine the MCP runs on. Its tools arrive at once, no restart; the tokens are kept in the encrypted store and refreshed by themselves. A provider that refuses embedded browsers (Google often does) can be opened in your own browser from the same dialog, pasting back the address it ends on.
+- `name_key` is sent as a bearer token to a remote server (no sign-in then)
 
 **Environment variables (stdio):**
 - `name_key` → `NAME_API_KEY` (special case)
@@ -1803,14 +1809,14 @@ away — its tools are usable in that same turn, no restart.
 
 ```ini
 [MCP_SERVERS]
-; name = stdio:<command line>   or   name = sse:<url>
+; name = stdio:<command line>   or   name = http:<url>   or   name = sse:<url>
 files = stdio:uvx my-mcp-server --some-flag
 files_key = sk-...               ; passed as FILES_API_KEY (stdio) or as the auth key (sse)
 files_base_path = /tmp           ; any other name_xxx is passed as env var NAME_XXX
 remote = sse:http://localhost:9100/sse
 ```
 
-- Supports stdio (subprocess) and SSE (HTTP)
+- Supports stdio (subprocess), Streamable HTTP and SSE, with OAuth sign-in for remote servers
 - Generic env vars: `name_xxx` → `NAME_XXX`; `name_key` → `NAME_API_KEY`
 - Stdio processes are restarted automatically if they die
 - Process cleanup on exit (atexit)

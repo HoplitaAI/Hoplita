@@ -2360,6 +2360,21 @@ class ChatAssistantWindow(QMainWindow):
         except Exception:
             pass
 
+    def _warn_mcp_sign_in(self):
+        def work():
+            try:
+                return requests.get(f"{self._mcp_url}/agent/mcp_ext",
+                                    timeout=5).json().get("servers") or {}
+            except Exception:
+                return {}
+
+        def done(st):
+            names = sorted(n for n, v in (st or {}).items()
+                           if isinstance(v, dict) and v.get("state") == "sign_in")
+            if names:
+                self.add_message(t("mcp.sign_in_waiting", names=", ".join(names)), "system")
+        self._bg(work, done)
+
     def _fmt_sync_error(self, res):
         if res.get("error") == "quota_exceeded":
             return t("fed.quota_exceeded", resource=res.get("resource", "?"),
@@ -5249,6 +5264,7 @@ enabled = true
         QTimer.singleShot(6000, self._reopen_pinned)
         QTimer.singleShot(300, self.update_rag_status)
         QTimer.singleShot(4800, self._warn_last_push_error)
+        QTimer.singleShot(5200, self._warn_mcp_sign_in)
         QTimer.singleShot(1200, self._sync_firewall)
         _every = self.config.getint("MCP", "sync_every_min", fallback=15)
         if _every > 0:

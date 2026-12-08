@@ -289,14 +289,16 @@ returns both: one to read, the other to check it against.
 It is used three ways: automatic router (`[CHAT] auto_route_models`), manual (`/model <alias>`), or per planner sub-task. `/model X` makes X **the chat's base**: planner, synthesizer, "base" sub-agents and compaction all switch to it.
 
 ### `[MCP_SERVERS]` — external MCPs (as many as you like)
-One line per server: `name = stdio:<command args>` (a local process HOPLITA starts) or `name = sse:https://url` (a remote server). Lines whose value starts with neither are skipped. The server's tools join the catalogue under that name.
+One line per server: `name = stdio:<command args>` (a local process HOPLITA starts), `name = http:https://url` (a remote server over Streamable HTTP, what hosted MCP servers speak) or `name = sse:https://url` (an older remote server: Streamable HTTP is tried first, then SSE, then a plain JSON POST). Lines whose value starts with none of them are skipped. The server's tools join the catalogue under that name. Remote servers go through the official MCP SDK (`mcp`).
 
-- `<name>_key` is the server's key: sent as the bearer for an `sse:` server, exported as `NAME_API_KEY` to a `stdio:` process.
+- `<name>_key` is the server's key: sent as the bearer for an `http:`/`sse:` server, exported as `NAME_API_KEY` to a `stdio:` process.
+- A remote server with no key that asks for a sign-in (OAuth 2.1) waits for it: the window says so at start, and **Configuration → MCPs** shows a **Sign in** button on its line. The provider's page opens in the window's own browser and its redirect is caught there, so the sign-in works whichever machine the MCP runs on. The tokens are kept in the encrypted store (`meta`, `mcp_oauth:<name>`) and refreshed by themselves; signing out is `POST /agent/mcp_ext/sign_out`.
 - Any other `<name>_something` key is exported to the `stdio:` process as the environment variable `NAME_SOMETHING`.
 
 ```ini
 [MCP_SERVERS]
 files = stdio:npx -y @modelcontextprotocol/server-filesystem /path/to/folder
+wiki = http:https://mcp.deepwiki.com/mcp
 remote = sse:https://mcp.example.com/sse
 remote_key = your-key
 ```

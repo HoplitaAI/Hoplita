@@ -1485,11 +1485,74 @@ class ConfigEditorDialog(QDialog):
         if self._cp.has_section(section):
             for k, val in self._cp.items(section):
                 add_row(k, str(val))
+        if section == "MCP_SERVERS":
+            self._mcp_remote_rows(rows)
         btn = QPushButton("＋ " + self._t("cfg.add_entry"))
         btn.clicked.connect(lambda: add_row())
         lay.addWidget(btn)
         lay.addStretch(1)
         return self._scroll(inner)
+
+    def _mcp_remote_rows(self, rows):
+        try:
+            import requests
+            st = requests.get(f"{self._mcp_url()}/agent/mcp_ext", timeout=4).json()
+            st = st.get("servers") or {}
+        except Exception:
+            st = {}
+        for row in rows:
+            name, val = row["k"].text().strip(), row["v"].text().strip()
+            if not val.startswith(("http:", "sse:")):
+                continue
+            info = st.get(name) or {}
+            lab = QLabel()
+            lab.setStyleSheet("color:#e6edf7; font-size:12px; padding:0 6px;")
+            state = info.get("state") or ("connected" if info.get("connected") else "")
+            lab.setText(self._t("cfg.mcp_state_" + state, n=info.get("tools", 0))
+                        if state in ("connected", "sign_in", "failed", "connecting") else "")
+            if info.get("error") and state == "failed":
+                lab.setToolTip(info["error"])
+            row["w"].layout().insertWidget(2, lab)
+            if state in ("sign_in", "failed") or info.get("sign_in"):
+                b = QPushButton(self._t("cfg.mcp_sign_in"))
+                b.clicked.connect(lambda _=False, n=name, l=lab: self._mcp_sign_in(n, l))
+                row["w"].layout().insertWidget(3, b)
+
+    def _mcp_sign_in(self, name, lab):
+        import requests
+        base = self._mcp_url()
+        try:
+            r = requests.post(f"{base}/agent/mcp_ext/sign_in", json={"name": name},
+                              timeout=60).json()
+        except Exception as e:
+            lab.setText(self._t("cfg.mcp_sign_in_failed", e=str(e)[:200]))
+            return
+        if r.get("connected"):
+            lab.setText(self._t("cfg.mcp_state_connected", n=r.get("tools", 0)))
+            return
+        if not r.get("ok"):
+            lab.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:200]))
+            return
+        import hoplita_mcp_remote as _rm
+        from web_sign_in import WebSignIn
+        redirect = r.get("redirect") or _rm.REDIRECT_URI
+        dlg = WebSignIn(self, r["url"], lambda u: _rm.code_from_url(u, redirect) is not None,
+                        self._t("cfg.mcp_sign_in_title", name=name), {
+                            "where": self._t("cfg.mcp_sign_in_where", name=name),
+                            "external": self._t("web.open_external"),
+                            "copy": self._t("web.copy_address"),
+                            "paste": self._t("web.paste_end"),
+                            "paste_go": self._t("web.paste_go"),
+                            "not_end": self._t("web.not_end")})
+        if not dlg.exec() or not dlg.end_url:
+            return
+        try:
+            d = requests.post(f"{base}/agent/mcp_ext/code",
+                              json={"name": name, "url": dlg.end_url}, timeout=60).json()
+        except Exception as e:
+            d = {"ok": False, "error": str(e)}
+        lab.setText(self._t("cfg.mcp_state_connected", n=d.get("tools", 0)) if d.get("ok")
+                    else self._t("cfg.mcp_sign_in_failed", e=str(d.get("error") or d.get("state"))[:200]))
 
     def _others_tab(self):
         covered_keys = {(s, k) for s, k, _, _ in ALL_SPECS} | ROLE_KEYS

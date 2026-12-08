@@ -1,11 +1,12 @@
-from PyQt6.QtCore import QThread, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QGuiApplication
+from PyQt6.QtCore import QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QVBoxLayout)
 
 from hoplita_i18n import t
 
 POLL_MS = 1500
+CODE_PAGE = "https://platform.claude.com/oauth/code/callback"
 
 
 class _Call(QThread):
@@ -110,13 +111,34 @@ class ClaudeSignInDialog(QDialog):
         self.link.setText(t("claude.sign_in_link", url=url))
         self.link.show()
         self.copy.show()
-        if url:
-            QDesktopServices.openUrl(QUrl(url))
         self.code.show()
         self.send.show()
         self.state.setText(t("claude.sign_in_waiting"))
         self._waiting = True
         self.timer.start()
+        if url:
+            self._browse(url)
+
+    def _browse(self, url):
+        from urllib.parse import parse_qs, urlparse
+        from web_sign_in import WebSignIn
+        back = urlparse((parse_qs(urlparse(url).query).get("redirect_uri") or
+                         [CODE_PAGE])[0])
+
+        def is_end(u):
+            p = urlparse(u)
+            return (p.scheme, p.hostname, p.path) == (back.scheme, back.hostname, back.path) \
+                and "code" in parse_qs(p.query)
+        dlg = WebSignIn(self, url, is_end, t("claude.sign_in_title"), {
+            "where": t("claude.sign_in_browser"),
+            "external": t("web.open_external"), "copy": t("web.copy_address"),
+            "paste": t("web.paste_end"), "paste_go": t("web.paste_go"),
+            "not_end": t("web.not_end")})
+        if dlg.exec() and dlg.end_url:
+            q = parse_qs(urlparse(dlg.end_url).query)
+            code = q["code"][0] + (("#" + q["state"][0]) if q.get("state") else "")
+            self.code.setText(code)
+            self._send_code()
 
     def _copy_link(self):
         if self._url:

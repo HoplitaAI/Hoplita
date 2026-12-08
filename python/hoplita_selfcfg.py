@@ -77,7 +77,7 @@ def mcp_server_of(cfg, key):
         return None
     servers = [k for k in cfg.options("MCP_SERVERS")
                if (cfg.get("MCP_SERVERS", k, raw=True, fallback="") or "")
-               .startswith(("stdio:", "sse:"))]
+               .startswith(("stdio:", "sse:", "http:"))]
     if key in servers:
         return key
     owners = [s for s in servers if key.startswith(s + "_")]

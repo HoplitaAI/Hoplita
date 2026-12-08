@@ -11888,8 +11888,8 @@ def register_tool_params():
 
 
 _ext_mcp_procs: dict = {}
-_ext_mcp_urls: dict = {}
-_ext_mcp_keys: dict = {}
+_ext_remote: dict = {}
+_EXT_PREFIXES = ("stdio:", "sse:", "http:")
 _ext_mcp_lock = threading.Lock()
 _ext_mcp_id = 100
 
@@ -11949,22 +11949,6 @@ def _stdio_send_recv(proc, msg, timeout=30):
             continue
     print(f"[MCP-EXT] stdio timeout ({timeout}s)")
     return None
-
-
-def _sse_call(url, api_key, method, params=None, timeout=30):
-    msg = _jsonrpc_request(method, params)
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    try:
-        r = requests.post(url, json=msg, headers=headers, timeout=timeout)
-        if r.status_code == 200:
-            return r.json()
-        print(f"[MCP-EXT] SSE HTTP {r.status_code}: {r.text[:200]}")
-        return None
-    except Exception as e:
-        print(f"[MCP-EXT] SSE error: {e}")
-        return None
 
 
 def _ensure_venv_in_path():
@@ -12292,18 +12276,15 @@ def _load_external_mcps():
 
 def _connect_external_mcp(key):
     value = CONFIG.get("MCP_SERVERS", key, fallback="") or ""
-    if not (value.startswith("stdio:") or value.startswith("sse:")):
+    if not value.startswith(_EXT_PREFIXES):
         return None
     api_key = CONFIG.get("MCP_SERVERS", f"{key}_key", fallback="")
     print(f"[MCP-EXT] Connecting '{key}': {value[:60]}...")
     tools = None
     if value.startswith("stdio:"):
         tools = _connect_stdio_mcp(key, value[6:])
-    elif value.startswith("sse:"):
-        url = value[4:]
-        _ext_mcp_urls[key] = url
-        _ext_mcp_keys[key] = api_key
-        tools = _connect_sse_mcp(key, url, api_key)
+    else:
+        tools = _connect_remote_mcp(key, value, api_key)
     if tools:
         print(f"[MCP-EXT] ✅ '{key}': {len(tools)} tools")
     else:
@@ -12377,19 +12358,52 @@ def _connect_stdio_mcp(name, cmd):
         return None
 
 
-def _connect_sse_mcp(name, url, api_key):
-    post_url = url.replace("/sse", "") if url.endswith("/sse") else url
-    resp = _sse_call(post_url, api_key, "initialize", {
-        "protocolVersion": "2024-11-05", "capabilities": {},
-        "clientInfo": {"name": "HOPLITA", "version": "2.0"}})
-    if not resp or "result" not in resp:
-        print(f"[MCP-EXT] '{name}' init failed: {resp}")
-        return None
-    _sse_call(post_url, api_key, "notifications/initialized")
-    resp = _sse_call(post_url, api_key, "tools/list")
-    if resp and "result" in resp:
-        return resp["result"].get("tools", [])
-    return None
+def _remote_auth_key(name):
+    return f"mcp_oauth:{name}"
+
+
+def _remote_auth_load(name):
+    sql = _get_sql()
+    return (sql.meta_get(_remote_auth_key(name)) if sql is not None else "") or ""
+
+
+def _remote_auth_save(name, value):
+    sql = _get_sql()
+    if sql is not None:
+        sql.meta_set(_remote_auth_key(name), value)
+
+
+def _remote_ready_late(name, tools):
+    global TOOLS, TOOL_PARAMS
+    if any(k.startswith(name + ".") for k in TOOLS):
+        return
+    new_t, new_p = dict(TOOLS), dict(TOOL_PARAMS)
+    _register_external_tools(name, tools, into=new_t, params_into=new_p)
+    TOOL_PARAMS = new_p
+    TOOLS = new_t
+    print(f"[MCP-EXT] ✅ '{name}': signed in, {len(tools)} tools")
+
+
+def _connect_remote_mcp(name, value, api_key):
+    import hoplita_mcp_remote as _rm
+    old = _ext_remote.pop(name, None)
+    if old is not None:
+        old.close()
+    url = value.split(":", 1)[1]
+    srv = _rm.RemoteServer(
+        name, url, api_key=api_key,
+        transports=("http",) if value.startswith("http:") else ("http", "sse", "post"),
+        load_auth=lambda n=name: _remote_auth_load(n),
+        save_auth=lambda v, n=name: _remote_auth_save(n, v),
+        on_sign_in=lambda n, u: print(f"[MCP-EXT] '{n}' asks for a sign-in"),
+        on_ready=lambda n, t: _remote_ready_late(n, t))
+    _ext_remote[name] = srv
+    tools = srv.start()
+    if srv.state == "sign_in":
+        print(f"[MCP-EXT] '{name}' waits for a sign-in (Configuration → MCPs)")
+    elif not tools:
+        print(f"[MCP-EXT] '{name}': {srv.error or srv.state}")
+    return tools
 
 
 def _register_external_tools(name, tools, into=None, params_into=None):
@@ -12423,11 +12437,11 @@ def _call_external_tool(server_name, tool_name, arguments):
                 return {"error": f"Could not restart '{server_name}'"}
         with _ext_mcp_lock:
             resp = _stdio_send_recv(proc, _jsonrpc_request("tools/call", params), timeout=120)
-    elif server_name in _ext_mcp_urls:
-        url = _ext_mcp_urls[server_name]
-        post_url = url.replace("/sse", "") if url.endswith("/sse") else url
-        api_key = _ext_mcp_keys.get(server_name, "")
-        resp = _sse_call(post_url, api_key, "tools/call", params, timeout=120)
+    elif server_name in _ext_remote:
+        result = _ext_remote[server_name].call(tool_name, arguments or {}, timeout=120)
+        if "error" in result:
+            return result
+        return _postprocess_media(result, server_name, tool_name)
     else:
         return {"error": f"Server '{server_name}' not connected"}
 
@@ -12627,12 +12641,17 @@ def _ext_mcp_status():
         return out
     for k in CONFIG.options("MCP_SERVERS"):
         v = CONFIG.get("MCP_SERVERS", k, fallback="") or ""
-        if not v.startswith(("stdio:", "sse:")):
+        if not v.startswith(_EXT_PREFIXES):
             continue
         n = sum(1 for t_ in TOOLS if t_.startswith(k + "."))
         proc = _ext_mcp_procs.get(k)
-        alive = (proc is not None and proc.poll() is None) or k in _ext_mcp_urls
+        rem = _ext_remote.get(k)
+        alive = (proc is not None and proc.poll() is None) or (
+            rem is not None and rem.state == "connected")
         out[k] = {"connected": bool(alive and n), "tools": n}
+        if rem is not None:
+            out[k].update(state=rem.state, transport=rem.transport, error=rem.error,
+                          sign_in=rem.state == "sign_in")
     return out
 
 
@@ -12777,8 +12796,9 @@ def _detach_external_mcp(name):
                 proc.kill()
             except Exception:
                 pass
-    _ext_mcp_urls.pop(name, None)
-    _ext_mcp_keys.pop(name, None)
+    rem = _ext_remote.pop(name, None)
+    if rem is not None:
+        rem.close()
     pre = name + "."
     gone = [k for k in TOOLS if k.startswith(pre)]
     if gone:
@@ -12792,9 +12812,14 @@ def _reattach_external_mcp(name):
     gone = _detach_external_mcp(name)
     line = (CONFIG.get("MCP_SERVERS", name, fallback="")
             if CONFIG and CONFIG.has_section("MCP_SERVERS") else "") or ""
-    if not line.startswith(("stdio:", "sse:")):
+    if not line.startswith(_EXT_PREFIXES):
         return {"server": name, "connected": False, "removed_tools": len(gone)}
     tools = _connect_external_mcp(name)
+    rem = _ext_remote.get(name)
+    if not tools and rem is not None and rem.state == "sign_in":
+        return {"server": name, "connected": False, "sign_in": True,
+                "error": "the server asks for a sign-in: the person signs in from "
+                         "Configuration → MCPs, and its tools arrive then"}
     if not tools:
         return {"server": name, "connected": False,
                 "error": "the server did not answer with its tools — the "
@@ -16933,6 +16958,59 @@ class ClaudeLoginReq(BaseModel):
 
 class ClaudeLoginCodeReq(BaseModel):
     code: str = ""
+
+
+
+class McpExtReq(BaseModel):
+    name: str
+    url: str = ""
+    code: str = ""
+    state: str = ""
+
+
+@app.get("/agent/mcp_ext")
+def agent_mcp_ext_status():
+    return {"servers": _ext_mcp_status()}
+
+
+@app.post("/agent/mcp_ext/sign_in")
+def agent_mcp_ext_sign_in(req: McpExtReq):
+    import hoplita_mcp_remote as _rm
+    rem = _ext_remote.get(req.name)
+    if rem is None or rem.state not in ("sign_in", "connected"):
+        _reattach_external_mcp(req.name)
+        rem = _ext_remote.get(req.name)
+    if rem is None:
+        return {"ok": False, "error": f"'{req.name}' is not an HTTP server of [MCP_SERVERS]"}
+    if rem.state == "connected":
+        return {"ok": True, "connected": True, "tools": len(rem.tools or [])}
+    if rem.state != "sign_in":
+        return {"ok": False, "error": rem.error or rem.state}
+    return {"ok": True, "url": rem.sign_in_url, "redirect": _rm.REDIRECT_URI}
+
+
+@app.post("/agent/mcp_ext/code")
+def agent_mcp_ext_code(req: McpExtReq):
+    import hoplita_mcp_remote as _rm
+    rem = _ext_remote.get(req.name)
+    if rem is None or rem.state != "sign_in":
+        return {"ok": False, "error": "no sign-in is waiting for this server"}
+    got = _rm.code_from_url(req.url) if req.url else (
+        (req.code, req.state or None) if req.code else None)
+    if not got:
+        return {"ok": False, "error": "that address carries no sign-in code"}
+    rem.give_code(*got)
+    end = time.time() + 45
+    while time.time() < end and rem.state not in ("connected", "failed"):
+        time.sleep(0.2)
+    return {"ok": rem.state == "connected", "state": rem.state,
+            "tools": len(rem.tools or []), "error": rem.error}
+
+
+@app.post("/agent/mcp_ext/sign_out")
+def agent_mcp_ext_sign_out(req: McpExtReq):
+    _remote_auth_save(req.name, "")
+    return {"ok": True, **_reattach_external_mcp(req.name)}
 
 
 @app.post("/agent/engine/claude/login")
