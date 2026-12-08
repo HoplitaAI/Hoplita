@@ -3,8 +3,9 @@ import threading
 import uuid
 
 import requests
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QLabel,
-                             QRadioButton, QVBoxLayout)
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
+                             QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from hoplita_i18n import t
 
@@ -31,15 +32,65 @@ def _say(w, tab_id, text, color="#94a3b8"):
 
 
 def contacts(w):
-    c = (getattr(w, "_fed_cache", {}) or {}).get("contacts") or []
+    cache = getattr(w, "_fed_cache", {}) or {}
+    kids = {str(c.get("handle") or "").lower() for c in cache.get("children") or []
+            if isinstance(c, dict)}
     out = []
-    for x in c:
-        if not isinstance(x, dict):
+    for x in cache.get("contacts") or []:
+        if not isinstance(x, dict) or x.get("local") or x.get("kind") == "local_child":
             continue
-        st = str(x.get("status") or "accepted")
-        if st == "accepted" and x.get("handle"):
-            out.append(str(x["handle"]))
-    return sorted(set(out))
+        h = str(x.get("handle") or "")
+        if str(x.get("status") or "accepted") == "accepted" and h and h.lower() not in kids:
+            out.append(h)
+    return sorted(set(out), key=str.lower)
+
+
+def _ui(w):
+    import sys
+    return getattr(sys.modules.get(type(w).__module__), "UI", None) or {
+        "bg": "#070c0d", "panel": "#0b1214", "panel2": "#0e171a", "line": "#16242a",
+        "line2": "#1d2f36", "line3": "#2a4049", "ink": "#e9efee", "ink2": "#a9b6b5",
+        "dim": "#6b7b7b", "acc": "#eecb88", "teal": "#5fd4c4"}
+
+
+class _Person(QPushButton):
+
+    def __init__(self, handle, u):
+        super().__init__()
+        self.handle = handle
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(50)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 8, 14, 8)
+        lay.setSpacing(12)
+        self.ring = QLabel(handle[:1].upper())
+        self.ring.setFixedSize(34, 34)
+        self.ring.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        name = QLabel(handle)
+        name.setStyleSheet(f"color:{u['ink']}; font-size:14px; background:transparent;")
+        name.setFixedHeight(34)
+        name.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.ring, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(name, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.tick = QLabel("")
+        self.tick.setStyleSheet(f"color:{u['acc']}; font-size:15px; background:transparent;")
+        lay.addWidget(self.tick)
+        self._u = u
+        self.toggled.connect(self._paint)
+        self._paint(False)
+
+    def _paint(self, on):
+        u = self._u
+        self.setStyleSheet(
+            f"QPushButton {{ background:{'rgba(238,203,136,0.07)' if on else 'transparent'};"
+            f" border:1px solid {u['acc'] if on else 'transparent'}; border-radius:10px; }}"
+            f"QPushButton:hover {{ background:{u['panel2']}; }}")
+        self.ring.setStyleSheet(
+            f"background:{u['panel2']}; color:{u['acc'] if on else u['ink2']};"
+            f" border:1px solid {u['acc'] if on else u['line3']}; border-radius:17px;"
+            f" font-weight:600; font-size:14px;")
+        self.tick.setText("✓" if on else "")
 
 
 class SendDialog(QDialog):
@@ -47,37 +98,118 @@ class SendDialog(QDialog):
     def __init__(self, parent, kind, people, history):
         super().__init__(parent)
         self.kind = kind
+        u = _ui(parent)
         self.setWindowTitle(t("conv.copy_title" if kind == "copy" else "conv.invite_title"))
+        self.setMinimumWidth(440)
+        self.setStyleSheet(f"QDialog {{ background:{u['panel']}; }}"
+                           f"QLabel {{ color:{u['ink2']}; background:transparent; }}")
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(t("conv.to")))
-        self.who = QComboBox()
-        self.who.addItems(people)
-        lay.addWidget(self.who)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(14)
+        head = QLabel(t("conv.copy_title" if kind == "copy" else "conv.invite_title"))
+        head.setStyleSheet(f"color:{u['ink']}; font-size:17px; font-weight:600;")
+        lay.addWidget(head)
+        note = QLabel(t("conv.copy_note", n=len(clean_history(history))) if kind == "copy"
+                      else t("conv.invite_note"))
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color:{u['ink2']}; font-size:12px; line-height:140%;")
+        lay.addWidget(note)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(t("conv.search"))
+        self.search.setStyleSheet(
+            f"QLineEdit {{ background:{u['bg']}; color:{u['ink']}; border:1px solid {u['line2']};"
+            f" border-radius:8px; padding:7px 10px; }}")
+        self.search.textChanged.connect(self._filter)
+        self.search.setVisible(len(people) > 6)
+        lay.addWidget(self.search)
+        box = QWidget()
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(4)
+        self.people = []
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        for h in people:
+            p = _Person(h, u)
+            group.addButton(p)
+            p.toggled.connect(lambda _on: self._ready())
+            p.clicked.connect(lambda _c=False: self._ready())
+            bl.addWidget(p)
+            self.people.append(p)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background:transparent; }")
+        box.setStyleSheet("background:transparent;")
+        scroll.setWidget(box)
+        scroll.setFixedHeight(min(6, max(1, len(people))) * 54)
+        lay.addWidget(scroll)
         if kind == "copy":
             n_tools = sum(1 for m in history or [] if m.get("role") == "tool")
             self.tools = QCheckBox(t("conv.with_tools", n=n_tools))
-            self.tools.setChecked(False)
+            self.tools.setStyleSheet(f"QCheckBox {{ color:{u['ink2']}; }}")
+            self.tools.setEnabled(n_tools > 0)
             lay.addWidget(self.tools)
-            note = QLabel(t("conv.copy_note", n=len(history or [])))
         else:
-            self.write = QRadioButton(t("conv.mode_write"))
-            self.read = QRadioButton(t("conv.mode_read"))
+            seg = QHBoxLayout()
+            seg.setSpacing(0)
+            self.write = QPushButton(t("conv.mode_write"))
+            self.read = QPushButton(t("conv.mode_read"))
+            mg = QButtonGroup(self)
+            for i, b in enumerate((self.write, self.read)):
+                b.setCheckable(True)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                r = "border-top-left-radius:8px; border-bottom-left-radius:8px;" if i == 0 else \
+                    "border-top-right-radius:8px; border-bottom-right-radius:8px;"
+                b.setStyleSheet(
+                    f"QPushButton {{ background:transparent; color:{u['ink2']};"
+                    f" border:1px solid {u['line2']}; {r} padding:7px 16px; }}"
+                    f"QPushButton:checked {{ background:{u['panel2']}; color:{u['ink']};"
+                    f" border-color:{u['line3']}; font-weight:600; }}")
+                mg.addButton(b)
+                seg.addWidget(b)
+            seg.addStretch(1)
             self.write.setChecked(True)
-            lay.addWidget(self.write)
-            lay.addWidget(self.read)
-            note = QLabel(t("conv.invite_note"))
-        note.setWordWrap(True)
-        lay.addWidget(note)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
-                              | QDialogButtonBox.StandardButton.Cancel)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
+            lay.addLayout(seg)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton(t("btn.cancel"))
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel.setStyleSheet(
+            f"QPushButton {{ background:transparent; color:{u['ink2']}; border:1px solid {u['line2']};"
+            f" border-radius:8px; padding:7px 16px; }} QPushButton:hover {{ color:{u['ink']}; }}")
+        cancel.clicked.connect(self.reject)
+        self.go = QPushButton(t("conv.send" if kind == "copy" else "conv.invite"))
+        self.go.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.go.setStyleSheet(
+            f"QPushButton {{ background:{u['acc']}; color:#1a1408; border:none; border-radius:8px;"
+            f" padding:7px 20px; font-weight:600; }}"
+            f"QPushButton:disabled {{ background:{u['line2']}; color:{u['dim']}; }}")
+        self.go.clicked.connect(self.accept)
+        self.go.setDefault(True)
+        row.addWidget(cancel)
+        row.addWidget(self.go)
+        lay.addLayout(row)
+        if len(self.people) == 1:
+            self.people[0].setChecked(True)
+        self.adjustSize()
+        self._ready()
+
+    def _filter(self, text):
+        q = (text or "").strip().lower()
+        for p in self.people:
+            p.setVisible(not q or q in p.handle.lower())
+
+    def _ready(self):
+        self.go.setEnabled(any(p.isChecked() for p in self.people))
+
+    def chosen(self):
+        return next((p.handle for p in self.people if p.isChecked()), "")
 
     def values(self):
         if self.kind == "copy":
-            return self.who.currentText(), self.tools.isChecked()
-        return self.who.currentText(), "write" if self.write.isChecked() else "read"
+            return self.chosen(), self.tools.isChecked()
+        return self.chosen(), "write" if self.write.isChecked() else "read"
 
 
 def clean_history(history, with_tools=False):
