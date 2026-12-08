@@ -5274,64 +5274,63 @@ enabled = true
         _i = self.tabs.addTab(tools_widget, t("tabs.tools")); self.tabs.setTabIcon(_i, self._svg_icon("tab_tools", "#94a3b8", 18))
 
         self.terminal = None
-        if not IS_WINDOWS:
-            try:
-                from terminal_widget import TerminalWidget, QWEBENGINE_AVAILABLE as _TQW
-                from terminal_tabs import TerminalTabs
-                if not _TQW:
-                    TerminalWidget()
-                u = UI
-                self.terminal = TerminalTabs(
-                    TerminalWidget,
-                    labels={"of": t("term.of"), "new_tip": t("term.new_tip"),
-                            "rename": t("term.rename"),
-                            "rename_prompt": t("term.rename_prompt"),
-                            "empty": t("term.empty"), "close_tip": t("term.close_tip"),
-                            "failed": t("term.failed"),
-                            "open": t("term.open"), "tab_tip": t("term.tab_tip"),
-                            "menu_new": t("term.menu_new"), "menu_close": t("term.menu_close")},
-                    css={"bar": f"#termHead{{background:{u['panel']};"
-                                f"border-bottom:1px solid {u['line2']};}}"
-                                f"QTabBar::tab{{background:transparent;color:{u['ink2']};"
-                                f"padding:4px 12px;border:1px solid transparent;"
-                                f"border-radius:7px;margin-right:4px;}}"
-                                f"QTabBar::tab:selected{{color:{u['ink']};"
-                                f"border-color:{u['line3']};background:{u['panel2']};}}"
-                                f"QTabBar::tab:hover{{color:{u['ink']};}}",
-                         "button": (f"QPushButton{{background:transparent;color:{u['ink2']};"
-                                    f"border:1px solid {u['line2']};border-radius:7px;"
-                                    f"padding:0 12px;font-size:12px;}}"
-                                    f"QPushButton:hover{{color:{u['ink']};border-color:{u['line3']};"
-                                    f"background:{u['panel2']};}}"),
-                         "close": (f"QToolButton{{background:transparent;color:{u['ink2']};"
-                                   f"border:none;border-radius:4px;padding:0 3px 2px 3px;"
-                                   f"margin-left:6px;font-size:17px;font-weight:600;}}"
-                                   f"QToolButton:hover{{color:{u['red']};background:{u['line2']};}}"),
-                         "add": (f"QPushButton{{background:transparent;color:{u['acc']};"
-                                 f"border:none;border-radius:14px;padding:0 0 3px 0;"
-                                 f"font-size:28px;font-weight:500;}}"
-                                 f"QPushButton:hover{{background:{u['line2']};color:{u['ink']};}}"),
-                         "label": f"color:{u['ink']};font-size:12px;padding-right:6px;"})
-                self.terminal.show_for(getattr(self, "_active_tab_id", None) or "local",
-                                       self._terminal_owner_title())
-                self.terminal.ensure_one()
-                _i = self.tabs.addTab(self.terminal, t("tabs.terminal")); self.tabs.setTabIcon(_i, self._svg_icon("tab_terminal", "#94a3b8", 18))
-            except Exception as e:
-                import traceback
-                tb = traceback.format_exc()
-                err_text = (
-                    t("init.terminal_unavailable", e=e)
-                    + f"\n\nTraceback:\n{tb}"
-                )
-                err_label = QLabel(err_text)
-                err_label.setWordWrap(True)
-                err_label.setStyleSheet(
-                    "QLabel { color: #cd3131; background: #1e1e1e; padding: 20px; "
-                    "font-family: monospace; font-size: 12px; }")
-                err_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                self.tabs.addTab(err_label, t("tabs.terminal_err"))
-                print(t("init.terminal_fail", e=e), file=sys.stderr)
-                print(tb, file=sys.stderr)
+        try:
+            from terminal_widget import TerminalWidget, QWEBENGINE_AVAILABLE as _TQW
+            from terminal_tabs import TerminalTabs
+            if not _TQW:
+                TerminalWidget()
+            u = UI
+            self.terminal = TerminalTabs(
+                TerminalWidget,
+                labels={"of": t("term.of"), "new_tip": t("term.new_tip"),
+                        "rename": t("term.rename"),
+                        "rename_prompt": t("term.rename_prompt"),
+                        "empty": t("term.empty"), "close_tip": t("term.close_tip"),
+                        "failed": t("term.failed"),
+                        "open": t("term.open"), "tab_tip": t("term.tab_tip"),
+                        "menu_new": t("term.menu_new"), "menu_close": t("term.menu_close")},
+                css={"bar": f"#termHead{{background:{u['panel']};"
+                            f"border-bottom:1px solid {u['line2']};}}"
+                            f"QTabBar::tab{{background:transparent;color:{u['ink2']};"
+                            f"padding:4px 12px;border:1px solid transparent;"
+                            f"border-radius:7px;margin-right:4px;}}"
+                            f"QTabBar::tab:selected{{color:{u['ink']};"
+                            f"border-color:{u['line3']};background:{u['panel2']};}}"
+                            f"QTabBar::tab:hover{{color:{u['ink']};}}",
+                     "button": (f"QPushButton{{background:transparent;color:{u['ink2']};"
+                                f"border:1px solid {u['line2']};border-radius:7px;"
+                                f"padding:0 12px;font-size:12px;}}"
+                                f"QPushButton:hover{{color:{u['ink']};border-color:{u['line3']};"
+                                f"background:{u['panel2']};}}"),
+                     "close": (f"QToolButton{{background:transparent;color:{u['ink2']};"
+                               f"border:none;border-radius:4px;padding:0 3px 2px 3px;"
+                               f"margin-left:6px;font-size:17px;font-weight:600;}}"
+                               f"QToolButton:hover{{color:{u['red']};background:{u['line2']};}}"),
+                     "add": (f"QPushButton{{background:transparent;color:{u['acc']};"
+                             f"border:none;border-radius:14px;padding:0 0 3px 0;"
+                             f"font-size:28px;font-weight:500;}}"
+                             f"QPushButton:hover{{background:{u['line2']};color:{u['ink']};}}"),
+                     "label": f"color:{u['ink']};font-size:12px;padding-right:6px;"})
+            self.terminal.show_for(getattr(self, "_active_tab_id", None) or "local",
+                                   self._terminal_owner_title())
+            self.terminal.ensure_one()
+            _i = self.tabs.addTab(self.terminal, t("tabs.terminal")); self.tabs.setTabIcon(_i, self._svg_icon("tab_terminal", "#94a3b8", 18))
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc()
+            err_text = (
+                t("init.terminal_unavailable", e=e)
+                + f"\n\nTraceback:\n{tb}"
+            )
+            err_label = QLabel(err_text)
+            err_label.setWordWrap(True)
+            err_label.setStyleSheet(
+                "QLabel { color: #cd3131; background: #1e1e1e; padding: 20px; "
+                "font-family: monospace; font-size: 12px; }")
+            err_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.tabs.addTab(err_label, t("tabs.terminal_err"))
+            print(t("init.terminal_fail", e=e), file=sys.stderr)
+            print(tb, file=sys.stderr)
 
         if self.dashboard is None and getattr(self, "_dashboard_err", None):
             _e, _tb = self._dashboard_err

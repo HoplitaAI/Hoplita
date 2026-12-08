@@ -56,8 +56,12 @@ def _shell_args(shell_path):
         return ["--norc", "-i"]
     if "zsh" in base:
         return ["-f", "-i"]
+    if base in ("cmd.exe", "cmd"):
+        return ["/k", "chcp 65001 >nul"]
     if "pwsh" in base or "powershell" in base:
-        return ["-NoLogo", "-NoProfile"]
+        return ["-NoLogo", "-NoProfile", "-NoExit", "-Command",
+                "[Console]::InputEncoding=[Console]::OutputEncoding="
+                "[Text.Encoding]::UTF8"]
     return ["-i"] if "sh" in base else []
 
 
@@ -162,21 +166,36 @@ class PTYBackend:
                 "The embedded terminal on Windows requires pywinpty.\n"
                 "Install: pip install pywinpty\n"
                 "Uses ConPTY (Win10+), supports real TUIs.")
-        shell = self.shell_cmd if isinstance(self.shell_cmd, str) else " ".join(self.shell_cmd)
+        if isinstance(self.shell_cmd, list):
+            argv = self.shell_cmd
+        else:
+            argv = [self.shell_cmd] + _shell_args(self.shell_cmd)
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("HOPLITA_VAULT_PASSWORD")}
         try:
-            proc = winpty.PtyProcess.spawn(shell, dimensions=(self.rows, self.cols))
+            proc = winpty.PtyProcess.spawn(argv, dimensions=(self.rows, self.cols),
+                                           env=env)
         except Exception as e:
-            raise RuntimeError(f"pywinpty could not launch '{shell}': {e}")
+            raise RuntimeError(f"pywinpty could not launch '{argv[0]}': {e}")
         self._impl = ("windows", proc)
+        self.alive = True
 
         def loop():
-            while self.alive and proc.isalive():
+            while self.alive:
                 try:
-                    data = proc.read(blocking=True)
-                except Exception:
+                    data = proc.read(4096)
+                except EOFError:
+                    break
+                except Exception as e:
+                    try:
+                        on_output(f"\r\n[terminal: reading the console failed: "
+                                  f"{type(e).__name__}: {e}]\r\n".encode())
+                    except Exception:
+                        pass
+                    print(f"[TERMINAL] read: {type(e).__name__}: {e}", file=sys.stderr)
                     break
                 if not data:
-                    break
+                    continue
                 if isinstance(data, str):
                     data = data.encode("utf-8", errors="replace")
                 try:
@@ -331,6 +350,16 @@ try {
     }
     return out.join("\n");
   };
+  window.hoplitaBuffer = function(n) {
+    const b = term.buffer.active, out = [];
+    for (let i = Math.max(0, b.length - n); i < b.length; i++) {
+      const ln = b.getLine(i);
+      if (!ln) continue;
+      const s = ln.translateToString(true);
+      if (ln.isWrapped && out.length) out[out.length - 1] += s; else out.push(s);
+    }
+    return out.join("\n");
+  };
   function realFit() {
     const d = fitAddon.proposeDimensions();
     if (!d || d.cols < 20 || d.rows < 4) return false;
@@ -402,6 +431,46 @@ class TerminalBridge(QObject):
             with self._buffer_lock:
                 self._buffer.append(text)
 
+
+
+def _win_foreground(shell_pid):
+    if not shell_pid:
+        return "?"
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PE(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                        ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t),
+                        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_wchar * 260)]
+        k32 = ctypes.windll.kernel32
+        snap = k32.CreateToolhelp32Snapshot(0x2, 0)
+        if snap in (0, -1, ctypes.c_void_p(-1).value):
+            return "?"
+        kids = []
+        try:
+            e = PE()
+            e.dwSize = ctypes.sizeof(PE)
+            ok = k32.Process32FirstW(snap, ctypes.byref(e))
+            while ok:
+                if e.th32ParentProcessID == shell_pid:
+                    name = e.szExeFile.lower()
+                    if name not in ("conhost.exe", "openconsole.exe"):
+                        kids.append((e.th32ProcessID, name))
+                ok = k32.Process32NextW(snap, ctypes.byref(e))
+        finally:
+            k32.CloseHandle(snap)
+        if not kids:
+            return ""
+        name = kids[-1][1]
+        return name[:-4] if name.endswith(".exe") else name
+    except Exception:
+        return "?"
 
 
 KEYS = {
@@ -535,12 +604,8 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             self._capture = {"buffer": "", "marker": marker}
 
         sent = command
-        if self.shell_kind == "powershell":
-            self.pty.write(f'Write-Host "{start}"; {command}; '
-                           f'Write-Host "{marker}_${{LASTEXITCODE}}_{marker}"\n')
-        elif self.shell_kind == "cmd":
-            self.pty.write(f"echo {start}& {command}& "
-                           f"echo {marker}_%errorlevel%_{marker}\r\n")
+        if self.shell_kind in ("powershell", "cmd"):
+            return self._execute_windows(command, start, marker, timeout)
         else:
             sent = self._as_one_line(command)
             self.pty.write(f"printf '%s\\n' '{start}'; {sent}; "
@@ -583,6 +648,8 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
     def foreground(self):
         impl = getattr(self.pty, "_impl", None)
+        if impl and impl[0] == "windows":
+            return _win_foreground(getattr(impl[1], "pid", 0))
         if not impl or impl[0] != "unix":
             return "?"
         _, fd, pid = impl
@@ -610,13 +677,17 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             box["text"] = v if isinstance(v, str) else ""
             box["ev"].set()
         try:
-            self.page().runJavaScript(
-                "window.hoplitaScreen ? window.hoplitaScreen() : ''", done)
+            self.page().runJavaScript(box.get("js") or
+                                      "window.hoplitaScreen ? window.hoplitaScreen() : ''", done)
         except Exception:
             box["ev"].set()
 
-    def read_screen(self, timeout=5.0):
-        box = {"ev": threading.Event(), "text": ""}
+    def read_buffer(self, lines=3000, timeout=5.0):
+        return self.read_screen(timeout, js=f"window.hoplitaBuffer ? "
+                                            f"window.hoplitaBuffer({int(lines)}) : ''")
+
+    def read_screen(self, timeout=5.0, js=None):
+        box = {"ev": threading.Event(), "text": "", "js": js}
         app = QCoreApplication.instance()
         if app is not None and QThread.currentThread() is app.thread():
             self._screen_on_gui(box)
@@ -642,6 +713,57 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         if enter:
             self.pty.write("\r")
         return unknown
+
+    def _execute_windows(self, command, start, marker, timeout):
+        tmp = None
+        with self._capture_lock:
+            self._capture = None
+        multi = "\n" in command.strip()
+        if self.shell_kind == "powershell":
+            if multi:
+                blob = base64.b64encode(command.encode("utf-8")).decode()
+                command = ("iex ([Text.Encoding]::UTF8.GetString("
+                           f"[Convert]::FromBase64String('{blob}')))")
+            self.pty.write(f'Write-Host "{start}"; $global:LASTEXITCODE=0; {command}; '
+                           f'$__hok=$?; $__hc=if($LASTEXITCODE){{$LASTEXITCODE}}'
+                           f'elseif(-not $__hok){{1}}else{{0}}; '
+                           f'Write-Host "{marker}_$($__hc)_{marker}"\r')
+        else:
+            if multi:
+                import tempfile
+                fd, tmp = tempfile.mkstemp(prefix="hoplita_", suffix=".cmd")
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write("@echo off\r\n" + command.replace("\r\n", "\n")
+                            .replace("\n", "\r\n") + "\r\n")
+                command = f'call "{tmp}"'
+            self.pty.write(f"echo {start}& {command}& "
+                           f"call echo {marker}_%^errorlevel%_{marker}\r")
+        marker_pat = re.compile(rf"^{re.escape(marker)}_(-?\d+)_{re.escape(marker)}$")
+        deadline = time.time() + timeout
+        lines, end, exit_code = [], None, -1
+        while time.time() < deadline:
+            time.sleep(0.25)
+            lines = self.read_buffer(4000).split("\n")
+            end = next((i for i in range(len(lines) - 1, -1, -1)
+                        if marker_pat.match(lines[i].strip())), None)
+            if end is not None:
+                exit_code = int(marker_pat.match(lines[end].strip()).group(1))
+                break
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        stop = end if end is not None else len(lines)
+        try:
+            i = max(n for n in range(stop) if lines[n].strip() == start)
+        except ValueError:
+            i = -1
+        out = [ln for ln in lines[i + 1:stop] if marker not in ln and start not in ln]
+        clean = "\n".join(out).strip()
+        if len(clean) > 5000:
+            clean = clean[:5000] + "\n...[truncated to 5000 chars]"
+        return {"exit_code": exit_code, "output": clean}
 
     def shutdown(self):
         if self.pty:

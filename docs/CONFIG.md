@@ -316,7 +316,7 @@ remote_key = your-key
 | `HOPLITA_CONFIG` | CLI only: the `config.ini` to read. Without it the CLI looks in the usual places for the platform. |
 | `HOPLITA_LOGFILE` | The MCP also writes its log to this file. The desktop launcher sets it to `hoplita-mcp.log` next to the program. |
 | `HOPLITA_GUI_PROMPT` | `1` makes the MCP ask for the vault password with a graphical dialog instead of the terminal. The desktop launcher sets it. |
-| `HOPLITA_SHELL` / `HOPLITA_SHELL_ARGS` | The shell of the embedded terminal and its arguments. Default: `bash --norc -i` on Linux and macOS (not your login shell, whose plugins tend to crash in an embedded terminal), `cmd.exe` on Windows. |
+| `HOPLITA_SHELL` / `HOPLITA_SHELL_ARGS` | The shell of the embedded terminal and its arguments. Default: `bash --norc -i` on Linux and macOS (not your login shell, whose plugins tend to crash in an embedded terminal), `cmd.exe` on Windows (PowerShell with `HOPLITA_SHELL=powershell.exe`), both started in UTF-8 through ConPTY (`pywinpty`, installed with the requirements on Windows). |
 | `HOPLITA_INCOMING_QA` | Quality review for turns this machine runs for a federated contact: `always` (default, since they run unattended) · `auto` · `off`. |
 | `HOPLITA_FORCE_SOFTWARE` | `1` forces software rendering in the GUI's web views, for machines whose GPU driver misdraws them. |
 

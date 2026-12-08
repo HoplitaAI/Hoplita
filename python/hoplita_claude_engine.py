@@ -155,6 +155,17 @@ def _login_reader(proc):
             _LOGIN["url"] = m.group(0)
 
 
+def _no_browser():
+    if os.name != "nt":
+        return shutil.which("true") or "/bin/true"
+    import tempfile
+    path = os.path.join(tempfile.gettempdir(), "hoplita_no_browser.cmd")
+    if not os.path.isfile(path):
+        with open(path, "w", encoding="ascii") as f:
+            f.write("@exit /b 0\r\n")
+    return path
+
+
 def login_start(console=False, wait=20):
     import threading
     cli = runnable_cli()
@@ -162,8 +173,7 @@ def login_start(console=False, wait=20):
         return {"ok": False, "error": "no Claude Code to sign in: the SDK is not installed"}
     login_cancel()
     env = dict(os.environ)
-    if os.name != "nt":
-        env["BROWSER"] = shutil.which("true") or "/bin/true"
+    env["BROWSER"] = _no_browser()
     try:
         proc = subprocess.Popen([cli, "auth", "login", "--console" if console else "--claudeai"],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
