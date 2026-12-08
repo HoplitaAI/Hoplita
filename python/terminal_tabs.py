@@ -20,6 +20,7 @@ class TerminalTabs(QWidget):
         css = dict(css or {})
         self._css = css
         self._groups = {}
+        self._next = {}
         self._chat = None
         self._title = ""
         self.failed = ""
@@ -135,8 +136,8 @@ class TerminalTabs(QWidget):
         return f"{name} {n}"
 
     @staticmethod
-    def label(e, i):
-        return e["name"] or str(i + 1)
+    def label(e, i=None):
+        return e["name"] or str(e["n"])
 
     def open_terminal(self, chat, name="", focus=False):
         def make():
@@ -151,7 +152,9 @@ class TerminalTabs(QWidget):
                     self._render()
                 return None
             self.failed = ""
-            e = {"name": self._unique(chat, str(name or "").strip()), "w": w}
+            n = self._next.get(chat, 1)
+            self._next[chat] = n + 1
+            e = {"n": n, "name": self._unique(chat, str(name or "").strip()), "w": w}
             grp.append(e)
             self.stack.addWidget(e["w"])
             if chat == self._chat:
@@ -177,6 +180,7 @@ class TerminalTabs(QWidget):
         def drop():
             for e in self._groups.pop(chat, None) or []:
                 self._kill(e)
+            self._next.pop(chat, None)
             if chat == self._chat:
                 self._render()
         self.on_gui(drop)
@@ -198,11 +202,13 @@ class TerminalTabs(QWidget):
         if which in (None, ""):
             return (0, grp[0]) if grp else (None, None)
         w = str(which).strip()
-        if w.isdigit() and 1 <= int(w) <= len(grp):
-            return int(w) - 1, grp[int(w) - 1]
         for i, e in enumerate(grp):
-            if e["name"].lower() == w.lower():
+            if e["name"] and e["name"].lower() == w.lower():
                 return i, e
+        if w.isdigit():
+            for i, e in enumerate(grp):
+                if e["n"] == int(w):
+                    return i, e
         return None, None
 
     def _kill(self, e):
