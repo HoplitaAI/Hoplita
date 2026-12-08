@@ -122,14 +122,21 @@ class TerminalTabs(QWidget):
     def terminals(self, chat):
         return list(self._groups.get(chat) or [])
 
-    def _unique(self, chat, name):
-        taken = {e["name"].lower() for e in self._groups.get(chat) or []}
-        if name and name.lower() not in taken:
+    def _unique(self, chat, name, skip=None):
+        if not name:
+            return ""
+        taken = {e["name"].lower() for e in self._groups.get(chat) or []
+                 if e["name"] and e is not skip}
+        if name.lower() not in taken:
             return name
-        n = 1
-        while str(n) in taken or (name and f"{name} {n}".lower() in taken):
+        n = 2
+        while f"{name} {n}".lower() in taken:
             n += 1
-        return f"{name} {n}" if name else str(n)
+        return f"{name} {n}"
+
+    @staticmethod
+    def label(e, i):
+        return e["name"] or str(i + 1)
 
     def open_terminal(self, chat, name="", focus=False):
         def make():
@@ -177,10 +184,10 @@ class TerminalTabs(QWidget):
     def rename(self, chat, index, name):
         grp = self._groups.get(chat) or []
         name = str(name or "").strip()
-        if not (0 <= index < len(grp)) or not name:
+        if not 0 <= index < len(grp):
             return False
         if name.lower() != grp[index]["name"].lower():
-            grp[index]["name"] = self._unique(chat, name)
+            grp[index]["name"] = self._unique(chat, name, skip=grp[index])
         if chat == self._chat:
             self.on_gui(self._render)
         self.changed.emit()
@@ -221,7 +228,7 @@ class TerminalTabs(QWidget):
         while self.bar.count():
             self.bar.removeTab(0)
         for i, e in enumerate(grp):
-            self.bar.addTab(f"{i + 1} · {e['name']}" if e["name"] != str(i + 1) else e["name"])
+            self.bar.addTab(self.label(e, i))
             self.bar.setTabToolTip(i, self._L.get("tab_tip", ""))
             x = QToolButton()
             x.setText("×")

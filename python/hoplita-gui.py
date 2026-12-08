@@ -5854,7 +5854,7 @@ enabled = true
         for i, e in enumerate(self.terminal.terminals(chat)):
             scr = e["w"].read_screen()
             last = next((ln for ln in reversed(scr.split("\n")) if ln.strip()), "")
-            out.append({"tab": i + 1, "name": e["name"],
+            out.append({"tab": i + 1, "name": self.terminal.label(e, i),
                         **self._term_state(e), "last_line": last[-160:]})
         return out
 
@@ -5868,7 +5868,7 @@ enabled = true
                                              f"{self.terminal.failed}"}
             i = 0
         if e is None:
-            have = [f"{n + 1} {x['name']}" for n, x in enumerate(self.terminal.terminals(chat))]
+            have = [self.terminal.label(x, n) for n, x in enumerate(self.terminal.terminals(chat))]
             return None, None, {"error": (f"No terminal '{which}' in this conversation. "
                                           f"It has: {', '.join(have) or 'none'}. "
                                           f"terminal_open opens one.")}
@@ -5887,7 +5887,7 @@ enabled = true
             if a.get("command"):
                 self._term_wait(0.6)
                 e["w"].type_text(str(a["command"]), enter=True)
-            return {"ok": True, "tab": n, "name": e["name"]}
+            return {"ok": True, "tab": n, "name": self.terminal.label(e, n - 1)}
         if tool_name in ("terminal_type", "terminal_screen"):
             i, e, err = self._term_pick(chat, a.get("tab"))
             if err:
@@ -5906,7 +5906,7 @@ enabled = true
                 wait = 0
             if wait > 0:
                 self._term_wait(min(wait, 120))
-            return {"tab": i + 1, "name": e["name"], **self._term_state(e),
+            return {"tab": i + 1, "name": self.terminal.label(e, i), **self._term_state(e),
                     "screen": e["w"].read_screen()}
         if tool_name == "run_command":
             i, e, err = self._term_pick(chat, a.get("tab"), create=True)
@@ -5917,7 +5917,7 @@ enabled = true
                 last = next((ln for ln in reversed(e["w"].read_screen().split("\n"))
                              if ln.strip()), "").rstrip()
                 if not (fg == "ssh" and last.endswith(self._PROMPT_ENDS)):
-                    return {"error": (f"Terminal {i + 1} ({e['name']}) is held by "
+                    return {"error": (f"Terminal {i + 1} ({self.terminal.label(e, i)}) is held by "
                                       f"'{fg}', not at a shell prompt (its last line: "
                                       f"{last[-120:]!r}). A command typed there would go "
                                       f"to that program. Use terminal_type to talk to "
@@ -18617,7 +18617,7 @@ enabled = true
             self.thread_msg(t("msg.terminal_call", args=args_preview), "system")
             t0 = time.time()
             result = _te["w"].execute_for_llm(cmd, timeout=timeout)
-            result["tab"], result["name"] = _ti + 1, _te["name"]
+            result["tab"], result["name"] = _ti + 1, self.terminal.label(_te, _ti)
             dur = round(time.time() - t0, 1)
             result_str = json.dumps(result, ensure_ascii=False)
             preview = result_str[:200]
