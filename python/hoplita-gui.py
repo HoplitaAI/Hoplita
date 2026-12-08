@@ -2128,6 +2128,7 @@ class ChatAssistantWindow(QMainWindow):
         self._session_acked = set()
         self._session_models = {}
         self._session_queue = {}
+        self._sessions_closed = set()
         self._stream_bufs = {}
         self._stream_live_tab = None
         self._active_stream_live = False
@@ -2763,6 +2764,7 @@ class ChatAssistantWindow(QMainWindow):
     def _open_chat_session(self, peer):
         if not peer:
             return
+        self._sessions_closed.discard(f"green:{peer}")
         tid = self._ensure_green_tab(peer)
         try:
             self.tabs.setCurrentIndex(0)
@@ -3342,6 +3344,11 @@ class ChatAssistantWindow(QMainWindow):
                         self._append_html_to_tab(_own, self._chat_frag(
                             _txt, "#38bdf8", t("pin.from_elsewhere")))
                     continue
+                _stid = f"green:{peer}" if direction == "out" else f"red:{peer}"
+                if _stid in self._sessions_closed:
+                    if ev.get("event") != "session_open":
+                        continue
+                    self._sessions_closed.discard(_stid)
                 if direction == "out":
                     self._ensure_green_tab(peer)
                 else:
@@ -7147,6 +7154,8 @@ enabled = true
     def _mp_show_active(self):
         if getattr(self, "machine_panel", None) is None:
             return
+        _tab = self._tab_by_id(self._active_tab_id) or {}
+        self.machine_panel.setVisible(_tab.get("kind") not in ("green", "red"))
         from machine_panel import fresh_state
         st = self._mp_states.get(self._active_tab_id) or fresh_state()
         if not st.get("running"):
@@ -9616,6 +9625,8 @@ enabled = true
                 except Exception:
                     pass
             threading.Thread(target=_notify, daemon=True).start()
+        if tab["kind"] in ("green", "red"):
+            self._sessions_closed.add(tab_id)
         self._session_waiting.discard(tab_id)
         self._session_queue.pop(tab_id, None)
         self._enchant_t0.pop(tab_id, None)
@@ -9628,6 +9639,7 @@ enabled = true
             self._show_chat_view("local")
             self._refresh_chat_meta()
             self._canvas_sync()
+            self._mp_show_active()
         self._drop_chat_view(tab_id)
         self._render_chat_tabs()
         self._set_enchanting(self._busy_now())
