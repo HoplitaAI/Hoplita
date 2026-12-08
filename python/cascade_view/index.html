@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Machine</title>
+<style>
+:root{color-scheme:dark;
+  --bg:#040707;--panel:#090f10;--panel2:#0d1517;--line:#142126;--line2:#1d2f36;--line3:#2a4049;
+  --ink:#eef3f2;--ink2:#cfd9d8;--dim:#a9b6b5;--faint:#7f8f8f;
+  --acc:#eecb88;--teal:#5fd4c4;--hot:#ff7a45;
+  --sans:"Inter","Noto Sans","Segoe UI",sans-serif;--mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+#app{display:grid;grid-template-rows:auto auto minmax(0,1fr);height:100%}
+/* header */
+.head{display:flex;align-items:flex-end;gap:26px;padding:16px 22px 12px;flex-wrap:wrap}
+.who{flex:1;min-width:220px}
+.eyebrow{font:500 10.5px var(--mono);letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;gap:10px;align-items:center}
+.eyebrow b{color:var(--ink);font-weight:600;letter-spacing:.22em}
+.live{display:inline-flex;align-items:center;gap:6px;color:var(--teal)}
+.live i{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal);animation:pulse 1.4s infinite}
+h1{margin:6px 0 2px;font:600 22px/1.2 var(--sans);letter-spacing:-.015em;max-width:68ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{color:var(--dim);font-size:12.5px;max-width:90ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats{display:flex;gap:26px;flex-wrap:wrap}
+.st{text-align:right;min-width:52px}
+.st b{display:block;font:600 24px/1.1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.st span{font:10.5px var(--mono);color:var(--dim)}
+.st.hot b{color:var(--hot)}
+.st.hot span::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--hot);margin-right:5px;vertical-align:1px;box-shadow:0 0 6px var(--hot)}
+/* scrubber */
+.bar{display:flex;align-items:center;gap:12px;margin:0 22px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,.015),transparent),var(--panel)}
+.btn{height:28px;min-width:28px;padding:0 9px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--ink2);cursor:pointer;font:600 11px var(--mono)}
+.btn:hover{border-color:var(--line3);color:var(--ink)}
+.btn.on{border-color:var(--hot);color:var(--hot)}
+.track{flex:1;position:relative;height:26px;cursor:pointer}
+.track .rail{position:absolute;left:0;right:0;top:15px;height:3px;border-radius:2px;background:var(--line2)}
+.track .fill{position:absolute;left:0;top:15px;height:3px;border-radius:2px;background:linear-gradient(90deg,#b35a28,var(--hot))}
+.track .knob{position:absolute;top:10px;width:13px;height:13px;border-radius:50%;background:var(--hot);box-shadow:0 0 12px rgba(255,122,69,.8);transform:translateX(-6px)}
+.track i{position:absolute;top:0;width:2px;border-radius:1px}
+.clock{font:12px var(--mono);color:var(--ink);text-align:right;min-width:170px;line-height:1.35}
+.clock span{display:block;color:var(--dim);font-size:10.5px}
+/* body */
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0;margin-top:10px;position:relative}
+.content{min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
+.content::-webkit-scrollbar{width:8px}.content::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px}
+.stage{position:relative;flex:none;height:max(340px, calc(100vh - 430px));overflow:hidden;cursor:crosshair}
+.charts{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:12px 14px 14px}
+.chart{border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,.018),transparent 120px),var(--panel);padding:11px 13px 8px;min-width:0;position:relative}
+.chart .ch{display:flex;justify-content:space-between;align-items:baseline;gap:2px 8px;flex-wrap:wrap}
+.chart .ch span{font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+.chart .ch b{font:600 18px var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chart .ch b small{font:11px var(--mono);color:var(--dim);margin-left:4px;font-weight:400}
+.chart canvas{display:block;width:100%;height:150px;margin-top:6px}
+.chart .key{display:flex;gap:12px;flex-wrap:wrap;font:10.5px var(--mono);color:var(--dim);margin-top:4px}
+.chart .key i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:0}
+@media (max-width:1250px){.charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#cv{position:absolute;inset:0;width:100%;height:100%}
+.legend{position:absolute;left:16px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px 14px;font:10.5px var(--mono);color:var(--ink2);background:rgba(4,7,7,.86);border:1px solid var(--line);border-radius:10px;padding:7px 12px;max-width:calc(100% - 140px)}
+.legend i{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
+.legend b{color:var(--dim);font-weight:400;margin-left:4px}
+.zoom{position:absolute;right:14px;bottom:12px;display:flex;gap:6px}
+.tip{position:absolute;pointer-events:none;background:rgba(9,15,16,.96);border:1px solid var(--line3);border-radius:10px;padding:8px 11px;font:11.5px var(--mono);color:var(--ink2);max-width:360px;box-shadow:0 12px 40px rgba(0,0,0,.6);display:none;z-index:5}
+.tip b{display:block;font:600 12.5px var(--sans);color:var(--ink);margin-bottom:2px}
+.empty{position:absolute;inset:0;display:none;place-items:center;text-align:center;color:var(--dim);font-size:13.5px}
+.empty div{max-width:46ch}
+.empty b{display:block;color:var(--ink);font:600 16px var(--sans);margin-bottom:6px}
+/* side */
+.side{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:linear-gradient(180deg,rgba(255,255,255,.012),transparent 240px)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:11px 8px;font:500 12.5px var(--sans);cursor:pointer}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--acc)}
+.tabs button span{font:10.5px var(--mono);color:var(--faint);margin-left:5px}
+.pane{flex:1;overflow:auto;padding:12px}
+.pane::-webkit-scrollbar{width:8px}.pane::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px}
+.summary{border:1px solid var(--line);border-radius:12px;background:var(--panel2);padding:12px 14px;margin-bottom:12px}
+.summary .n{font:600 26px var(--sans);letter-spacing:-.02em}
+.summary .n small{font:12px var(--mono);color:var(--dim);margin-left:6px}
+.summary .lines{margin-top:8px;display:grid;gap:3px}
+.ev{display:grid;grid-template-columns:70px 10px minmax(0,1fr);gap:7px;align-items:baseline;font:11px var(--mono);color:var(--ink2);padding:2px 0;cursor:pointer}
+.ev:hover{color:var(--ink)}
+.ev span{color:var(--faint)}
+.ev i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.ev div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--panel2);padding:11px 13px;margin-bottom:10px;cursor:pointer;transition:border-color .2s}
+.card:hover{border-color:var(--line3)}
+.card b{display:block;font:600 13.5px/1.35 var(--sans);color:var(--ink);word-break:break-word}
+.card .meta{margin-top:5px;font:10.5px var(--mono);color:var(--dim)}
+.card .meta i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.card.fail{border-color:rgba(255,122,69,.45);background:linear-gradient(180deg,rgba(255,122,69,.10),rgba(255,122,69,.02)),var(--panel2)}
+.card.sel{border-color:var(--hot);box-shadow:0 0 0 1px rgba(255,122,69,.35),0 0 30px rgba(255,122,69,.12)}
+.card.slow{border-color:rgba(238,203,136,.35)}
+.det{font:12px var(--mono);color:var(--ink2);display:grid;gap:6px}
+.det .k{color:var(--faint)}
+.det pre{white-space:pre-wrap;word-break:break-word;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;margin:0;color:var(--ink2);font:11.5px var(--mono)}
+.more{color:var(--faint);font-size:11.5px;padding:6px 2px}
+#link{position:absolute;inset:0;pointer-events:none;z-index:4}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="head">
+    <div class="who">
+      <div class="eyebrow"><b>MACHINE</b><span id="state"></span></div>
+      <h1 id="title">—</h1>
+      <div class="sub" id="sub"></div>
+    </div>
+    <div class="stats">
+      <div class="st"><b id="s_dur">—</b><span data-l="duration">duration</span></div>
+      <div class="st"><b id="s_turns">0</b><span data-l="turns">turns</span></div>
+      <div class="st"><b id="s_rounds">0</b><span data-l="rounds">model calls</span></div>
+      <div class="st"><b id="s_tools">0</b><span data-l="tools">tools</span></div>
+      <div class="st"><b id="s_agents">0</b><span data-l="agents">agents</span></div>
+      <div class="st"><b id="s_tok">—</b><span data-l="tokens">tokens out</span></div>
+      <div class="st"><b id="s_cache">—</b><span data-l="cache">cache</span></div>
+      <div class="st" id="s_fail_w"><b id="s_fail">0</b><span data-l="failed">failed</span></div>
+    </div>
+  </div>
+  <div class="bar">
+    <button class="btn" id="play" type="button">▶</button>
+    <button class="btn" id="turnbtn" type="button" data-l="last_turn">last turn</button>
+    <div class="track" id="track"><div class="rail"></div><div class="fill" id="fill"></div><div id="marks"></div><div class="knob" id="knob"></div></div>
+    <div class="clock" id="clock">—<span></span></div>
+  </div>
+  <div class="main" id="main">
+    <div class="content" id="content">
+    <div class="stage" id="stage">
+      <canvas id="cv"></canvas>
+      <div class="legend" id="legend"></div>
+      <div class="zoom"><button class="btn" id="zout" type="button">−</button><button class="btn" id="zfit" type="button">⤢</button><button class="btn" id="zin" type="button">+</button></div>
+      <div class="tip" id="tip"></div>
+      <div class="empty" id="empty"><div><b data-l="empty_title">Nothing has run here yet</b><span data-l="empty">Its next turn is drawn here as it happens.</span></div></div>
+    </div>
+    <div class="charts">
+      <div class="chart"><div class="ch"><span data-l="c_tokens">Tokens per call</span><b id="c_tok_v">—</b></div><canvas id="c_tok"></canvas><div class="key"><span><i style="background:#2b7f76"></i><x data-l="k_cached">cached</x></span><span><i style="background:#5fd4c4"></i><x data-l="k_new">new</x></span><span><i style="background:#eecb88"></i><x data-l="k_out">out</x></span></div></div>
+      <div class="chart"><div class="ch"><span data-l="c_speed">Speed</span><b id="c_spd_v">—</b></div><canvas id="c_spd"></canvas><div class="key"><span><i style="background:#eecb88"></i>tok/s</span><span id="c_spd_k"></span></div></div>
+      <div class="chart"><div class="ch"><span data-l="c_context">Context &amp; cache</span><b id="c_ctx_v">—</b></div><canvas id="c_ctx"></canvas><div class="key"><span><i style="background:#5fd4c4"></i><x data-l="k_prompt">prompt</x></span><span><i style="background:#9fe08a"></i><x data-l="k_hit">cache hit</x></span></div></div>
+      <div class="chart"><div class="ch"><span data-l="c_tools">Time in tools</span><b id="c_tools_v">—</b></div><canvas id="c_tools"></canvas><div class="key" id="c_tools_k"></div></div>
+    </div>
+    </div>
+    <div class="side">
+      <div class="tabs"><button id="t_hi" class="on" type="button"><span data-l="highlights">Highlights</span><span id="n_hi"></span></button><button id="t_log" type="button"><span data-l="log">Log</span><span id="n_log"></span></button><button id="t_det" type="button"><span data-l="detail">Detail</span></button></div>
+      <div class="pane" id="pane"></div>
+    </div>
+    <canvas id="link"></canvas>
+  </div>
+</div>
+<script>
+(function(){
+"use strict";
+let L = {}, M = null, D = null;          // labels, machine snapshot, derived model
+let mode = "live", cursor = 0, speed = 1, playLast = 0, tab = "hi", sel = null, hover = null;
+let zoom = 1, pan = 0, drag = null, dirty = true, lastFrame = 0;
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cv = $("cv"), cx = cv.getContext("2d"), lk = $("link"), lx = lk.getContext("2d");
+
+// ── colours: one per family of tool, glow sprites prerendered ───────────
+const FAM = [["read", /read|grep|glob|list|search_code|code_|tree|diff|stat/i, "#7fb6ff"],
+             ["run", /run_command|exec|background|bash|shell|test|verify/i, "#eecb88"],
+             ["web", /search|browse|scrape|fetch|url|web|crawl/i, "#5fd4c4"],
+             ["write", /write|edit|patch|apply|create|save|delete|move/i, "#d9a8f5"],
+             ["memory", /note|memory|fact|task|journal|remember|todo|rag/i, "#9fe08a"],
+             ["canvas", /canvas|render|image|dashboard|wb_|chart/i, "#f5a3bd"],
+             ["plan", /council|plan|orchestr|intent|subagent|load_tools|use_tool/i, "#f0c89a"]];
+const COL = {turn: "#ffffff", model: "#dfe9ff", agent: "#f0c89a", seat: "#b8c4ff", ok: null, fail: "#ff7a45", other: "#b9c4c3"};
+function famOf(tool){ for (const [n, re, c] of FAM) if (re.test(tool)) return [n, c]; return ["other", COL.other]; }
+const SPR = {};
+function sprite(col){
+  if (SPR[col]) return SPR[col];
+  const s = document.createElement("canvas"); s.width = s.height = 64;
+  const g = s.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, col); r.addColorStop(.18, col); r.addColorStop(.42, hexA(col, .35)); r.addColorStop(1, hexA(col, 0));
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return SPR[col] = s;
+}
+function hexA(h, a){ const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+function fmt(s){
+  s = Math.max(0, s);
+  if (s < 60) return s.toFixed(s < 10 ? 1 : 0) + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m " + String(Math.round(s % 60)).padStart(2, "0") + "s";
+  return Math.floor(s / 3600) + "h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + "m";
+}
+function clockOf(s){ s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ":" : "") + String(m).padStart(h ? 2 : 1, "0") + ":" + String(x).padStart(2, "0"); }
+function k(n){ n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n); }
+
+// ── the story as nodes ─────────────────────────────────────────────────
+function derive(){
+  const log = (M && M.log) || [];
+  const nodes = [], turns = [];
+  let turn = null, lastModel = null, agents = {}, seats = {}, open = [];
+  const now = Date.now() / 1000;
+  function ensureTurn(t){ if (!turn) { turn = {kind: "turn", t, label: "", lane: 0, i: turns.length, start: t, end: null, kids: 0}; turns.push(turn); nodes.push(turn); } }
+  for (const e of log) {
+    const t = e.t;
+    if (e.k === "turn") {
+      if (turn && turn.end == null) turn.end = t;
+      turn = {kind: "turn", t, label: e.label || "", lane: 0, i: turns.length, start: t, end: null, kids: 0};
+      turns.push(turn); nodes.push(turn); lastModel = null; agents = {}; seats = {}; continue;
+    }
+    ensureTurn(t);
+    if (e.k === "end") { turn.end = t; for (const c of open) if (!c.done) c.dangling = true; open = []; continue; }
+    if (e.k === "model") { lastModel = {kind: "model", t, lane: 1, parent: turn, turn, label: e.model || M.model || "model"}; nodes.push(lastModel); turn.kids++; continue; }
+    if (e.k === "model_done") { if (lastModel) lastModel.dur = e.dur; continue; }
+    if (e.k === "tokens") { if (lastModel) lastModel.tok = e; turn.tok = (turn.tok || 0) + (Number(e.completion) || 0); turn.lastTok = e; continue; }
+    if (e.k === "agent_start") { const a = {kind: "agent", t, lane: 2, parent: lastModel || turn, turn, label: e.label || e.agent, id: e.agent, model: e.model}; agents[e.agent] = a; nodes.push(a); continue; }
+    if (e.k === "agent_done") { const a = agents[e.agent]; if (a) a.done = {t, ok: e.ok}; continue; }
+    if (e.k === "seat_start") { const s = {kind: "seat", t, lane: 2, parent: turn, turn, label: e.agent, phase: e.phase}; seats[e.agent] = s; nodes.push(s); continue; }
+    if (e.k === "seat_done") { const s = seats[e.agent]; if (s) s.done = {t, ok: e.ok}; continue; }
+    if (e.k === "call") {
+      const [fam, col] = famOf(e.tool || "");
+      const parent = (e.agent && agents[e.agent]) || lastModel || turn;
+      const c = {kind: "call", t, lane: 3, parent, turn, label: e.tool || "?", args: e.args || "", agent: e.agent || "", fam, col};
+      nodes.push(c); open.push(c); continue;
+    }
+    if (e.k === "result") {
+      let i = open.length - 1;
+      while (i >= 0 && !(open[i].label === e.tool && open[i].agent === (e.agent || ""))) i--;
+      if (i < 0) { i = open.length - 1; while (i >= 0 && open[i].label !== e.tool) i--; }
+      if (i < 0) continue;
+      const c = open.splice(i, 1)[0];
+      const r = {kind: e.ok === false ? "fail" : "ok", t, lane: 4, parent: c, turn, label: c.label, args: c.args, dur: e.dur != null ? Number(e.dur) : t - c.t, col: c.col, fam: c.fam};
+      c.done = r; nodes.push(r);
+    }
+  }
+  const alive = !!(M && M.alive);
+  if (turn && turn.end == null) turn.end = alive ? now : (log.length ? log[log.length - 1].t : turn.start);
+  for (const tr of turns) if (tr.end == null) tr.end = tr.start;
+  const t0 = turns.length ? turns[0].start : now;
+  const tEnd = turns.length ? Math.max(...turns.map(x => x.end)) : now;
+  return {nodes, turns, t0, tEnd, alive};
+}
+
+// ── time → x: every turn its stretch, the idle between turns folded ─────
+let segs = [];
+function layoutX(W){
+  const x0 = 150, x1 = W - 40, gap = 26;
+  const ts = D.turns;
+  if (!ts.length) { segs = []; return; }
+  const ws = ts.map(t => Math.max(1, Math.sqrt(Math.max(0.5, t.end - t.start))));
+  const sum = ws.reduce((a, b) => a + b, 0);
+  const avail = Math.max(60, (x1 - x0) * zoom - gap * (ts.length - 1));
+  let x = x0 - pan;
+  segs = ts.map((t, i) => { const w = avail * ws[i] / sum; const s = {a: t.start, b: Math.max(t.end, t.start + .001), xa: x, xb: x + w}; x += w + gap; return s; });
+}
+function X(t){
+  if (!segs.length) return 150;
+  if (t <= segs[0].a) return segs[0].xa;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (t <= s.b) return s.xa + (s.xb - s.xa) * (t - s.a) / (s.b - s.a);
+    const n = segs[i + 1];
+    if (n && t < n.a) return s.xb + (n.xa - s.xb) * .5;
+  }
+  return segs[segs.length - 1].xb;
+}
+
+// ── painting ───────────────────────────────────────────────────────────
+const DUST = Array.from({length: 170}, (_, i) => ({x: (Math.sin(i * 91.7) * .5 + .5), y: (Math.sin(i * 47.3 + 1) * .5 + .5), p: i * 1.37, s: .6 + (i % 7) / 9}));
+let laneY = [], laneH = 0, W = 0, H = 0, posCache = new Map();
+function resize(){
+  const r = $("stage").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  W = r.width; H = r.height;
+  cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const m = $("main").getBoundingClientRect();
+  lk.width = m.width * dpr; lk.height = m.height * dpr; lk.style.width = m.width + "px"; lk.style.height = m.height + "px"; lx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  dirty = true;
+}
+function curT(){ if (!D) return 0; return mode === "live" ? D.tEnd : Math.min(D.tEnd, D.t0 + cursor); }
+function paint(ts){
+  if (!D) return;
+  const T = curT(), tsec = ts / 1000;
+  cx.clearRect(0, 0, W, H);
+  // ground: a faint vertical wash and a field of dust that breathes
+  const g = cx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#061010"); g.addColorStop(1, "#030505");
+  cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+  for (const d of DUST) { const a = .05 + .05 * Math.sin(tsec * .7 + d.p); cx.fillStyle = `rgba(160,220,210,${a})`; cx.fillRect(d.x * W, d.y * H, d.s, d.s); }
+  layoutX(W);
+  const lanes = [L.lane_turns || "Turns", L.lane_model || "Model", L.lane_agents || "Agents", L.lane_tools || "Tools", L.lane_results || "Results"];
+  const top = 34, bottom = 56;
+  laneH = (H - top - bottom) / lanes.length; laneY = lanes.map((_, i) => top + laneH * i + laneH * .5);
+  // turn bands
+  segs.forEach((s, i) => {
+    if (s.xb < 120 || s.xa > W) return;
+    const tr = D.turns[i];
+    if (tr.start > T) return;
+    cx.fillStyle = i % 2 ? "rgba(255,255,255,.012)" : "rgba(255,255,255,.022)";
+    cx.fillRect(s.xa - 8, top - 18, s.xb - s.xa + 16, H - top - bottom + 30);
+  });
+  // lanes
+  cx.font = "10.5px " + getComputedStyle(document.body).getPropertyValue("--mono");
+  lanes.forEach((name, i) => {
+    const y = laneY[i];
+    cx.strokeStyle = "rgba(120,170,170,.10)"; cx.setLineDash([2, 6]); cx.beginPath(); cx.moveTo(140, y); cx.lineTo(W - 20, y); cx.stroke(); cx.setLineDash([]);
+  });
+  const vis = D.nodes.filter(n => n.t <= T);
+  posCache = new Map();
+  const P = n => { let p = posCache.get(n); if (!p) { p = {x: X(n.t), y: laneY[n.lane] + jitter(n)}; posCache.set(n, p); } return p; };
+  // edges
+  cx.globalCompositeOperation = "lighter";
+  const chain = new Set(); let h = hover || sel; while (h) { chain.add(h); h = h.parent; }
+  for (const n of vis) {
+    const p = n.parent; if (!p || p.t > T) continue;
+    const a = P(p), b = P(n);
+    if (Math.max(a.x, b.x) < 130 || Math.min(a.x, b.x) > W + 10) continue;
+    const hot = n.kind === "fail", lit = chain.has(n);
+    const col = hot ? COL.fail : n.kind === "call" || n.kind === "ok" ? n.col : n.kind === "agent" ? COL.agent : n.kind === "seat" ? COL.seat : "#cfe0ff";
+    cx.strokeStyle = hexA(col, lit ? .95 : hot ? .75 : n.lane >= 3 ? .22 : .30);
+    cx.lineWidth = lit ? 1.8 : hot ? 1.5 : 1;
+    const my = (a.y + b.y) / 2;
+    cx.beginPath(); cx.moveTo(a.x, a.y); cx.bezierCurveTo(a.x, my, b.x, my, b.x, b.y); cx.stroke();
+    // comets along a branch whose end is still running
+    const running = (n.kind === "call" && !(n.done && n.done.t <= T)) || (n.kind === "model" && D.alive && mode === "live" && n === lastModelOf(n.turn) && !n.tok && n.turn === D.turns[D.turns.length - 1]);
+    if (running && mode === "live") {
+      for (let j = 0; j < 3; j++) {
+        const u = ((tsec * .55) + j / 3) % 1, q = bez(a, b, my, u);
+        cx.drawImage(sprite(col), q.x - 9, q.y - 9, 18, 18);
+      }
+    }
+  }
+  // nodes
+  for (const n of vis) {
+    const p = P(n); if (p.x < 130 || p.x > W + 10) continue;
+    const age = T - n.t, grow = mode === "live" && D.alive ? Math.min(1, age / .6 + .25) : 1;
+    let r = 3, col = "#fff";
+    if (n.kind === "turn") { r = 9; col = COL.turn; }
+    else if (n.kind === "model") { r = 4.5 + Math.min(5, Math.sqrt(Number(n.tok && n.tok.completion) || 0) / 6); col = COL.model; }
+    else if (n.kind === "agent") { r = 6.5; col = COL.agent; }
+    else if (n.kind === "seat") { r = 6.5; col = COL.seat; }
+    else if (n.kind === "call") { r = (n.done && n.done.t <= T) ? 4 : 5.5; col = n.col; }
+    else if (n.kind === "ok") { r = 2.6; col = n.col; }
+    else if (n.kind === "fail") { r = 7; col = COL.fail; }
+    const big = (chain.has(n) ? 1.35 : 1) * grow;
+    const s = r * 4.2 * big;
+    cx.drawImage(sprite(col), p.x - s / 2, p.y - s / 2, s, s);
+    if (n.kind === "fail") {
+      cx.save(); cx.globalCompositeOperation = "source-over"; cx.translate(p.x, p.y); cx.rotate(Math.PI / 4);
+      cx.strokeStyle = COL.fail; cx.lineWidth = 1.4; cx.fillStyle = "rgba(255,122,69,.25)"; cx.fillRect(-5, -5, 10, 10); cx.strokeRect(-5, -5, 10, 10); cx.restore();
+    }
+    if (n.kind === "call" && !(n.done && n.done.t <= T) && mode === "live") {
+      const ph = (tsec % 1.4) / 1.4; cx.strokeStyle = hexA(col, .8 * (1 - ph)); cx.lineWidth = 1.2;
+      cx.beginPath(); cx.arc(p.x, p.y, 6 + ph * 16, 0, Math.PI * 2); cx.stroke();
+    }
+    if ((sel === n) || (n.kind === "fail" && n === focusNode())) {
+      cx.strokeStyle = "rgba(255,122,69,.55)"; cx.lineWidth = 1; cx.beginPath(); cx.arc(p.x, p.y, 17, 0, Math.PI * 2); cx.stroke();
+    }
+  }
+  cx.globalCompositeOperation = "source-over";
+  // the latest turn's words over its node
+  const lastTurn = D.turns.filter(t => t.start <= T).slice(-1)[0];
+  for (const tr of [lastTurn, hover && hover.kind === "turn" ? hover : null]) {
+    if (!tr || !tr.label) continue;
+    const p = P(tr); const txt = tr.label.length > 70 ? tr.label.slice(0, 69) + "…" : tr.label;
+    cx.font = "12px " + getComputedStyle(document.body).getPropertyValue("--sans");
+    const w = cx.measureText(txt).width + 18, x = Math.min(Math.max(p.x - w / 2, 150), W - w - 12), y = p.y - laneH * .5 + 2;
+    cx.fillStyle = "rgba(9,15,16,.92)"; roundRect(x, y - 13, w, 22, 7); cx.fill();
+    cx.strokeStyle = "rgba(255,255,255,.12)"; cx.stroke();
+    cx.fillStyle = "#eef3f2"; cx.fillText(txt, x + 9, y + 2);
+  }
+  // lane labels over everything, on a solid column
+  cx.fillStyle = "rgba(4,7,7,.94)"; cx.fillRect(0, 0, 138, H);
+  cx.strokeStyle = "rgba(120,170,170,.10)"; cx.beginPath(); cx.moveTo(138, 0); cx.lineTo(138, H); cx.stroke();
+  lanes.forEach((name, i) => {
+    const y = laneY[i], kinds = [["turn"], ["model"], ["agent", "seat"], ["call"], ["ok", "fail"]][i];
+    const tot = D.nodes.filter(n => kinds.includes(n.kind)).length, now = vis.filter(n => kinds.includes(n.kind)).length;
+    cx.font = "11px " + getComputedStyle(document.body).getPropertyValue("--mono");
+    cx.fillStyle = "#cfd9d8"; cx.fillText("0" + i + "  " + name, 16, y - 2);
+    cx.fillStyle = "#7f8f8f"; cx.fillText(now + " / " + tot, 16, y + 13);
+  });
+  drawLink();
+}
+function roundRect(x, y, w, h, r){ cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); }
+function bez(a, b, my, u){ const v = 1 - u; return {x: v*v*v*a.x + 3*v*v*u*a.x + 3*v*u*u*b.x + u*u*u*b.x, y: v*v*v*a.y + 3*v*v*u*my + 3*v*u*u*my + u*u*u*b.y}; }
+function jitter(n){ if (n.lane < 3) return 0; let h = 0; const s = (n.label || "") + n.t; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return ((h % 1000) / 1000) * laneH * .32; }
+function lastModelOf(tr){ let m = null; for (const n of D.nodes) if (n.kind === "model" && n.turn === tr) m = n; return m; }
+function focusNode(){ if (sel) return sel; const hi = highlights(); return hi.length ? hi[0].node : null; }
+
+// the curve from the chosen card to its node, across stage and side
+function drawLink(){
+  lx.clearRect(0, 0, lk.width, lk.height);
+  const n = focusNode(); if (!n) return;
+  const p = posCache.get(n); if (!p) return;
+  const card = document.querySelector(".card.sel") || document.querySelector(".card.focus");
+  if (!card) return;
+  const m = $("main").getBoundingClientRect(), c = card.getBoundingClientRect(), s = $("stage").getBoundingClientRect();
+  const ax = p.x + (s.left - m.left), ay = p.y + (s.top - m.top);
+  const bx = c.left - m.left, by = c.top - m.top + 20;
+  if (ax < s.left - m.left + 138 || ax > s.right - m.left) return;
+  lx.globalCompositeOperation = "lighter";
+  for (const [w, a] of [[6, .08], [3, .18], [1.4, .9]]) {
+    lx.strokeStyle = `rgba(255,122,69,${a})`; lx.lineWidth = w;
+    lx.beginPath(); lx.moveTo(ax, ay); lx.bezierCurveTo(ax + (bx - ax) * .55, ay, bx - (bx - ax) * .35, by, bx, by); lx.stroke();
+  }
+  lx.fillStyle = "#ff7a45"; lx.beginPath(); lx.arc(bx, by, 3, 0, Math.PI * 2); lx.fill();
+  lx.globalCompositeOperation = "source-over";
+}
+
+// ── header, scrubber, side ───────────────────────────────────────────
+function highlights(){
+  if (!D) return [];
+  const T = curT(), out = [];
+  for (const n of D.nodes) {
+    if (n.t > T) continue;
+    if (n.kind === "fail") out.push({node: n, kind: "fail", t: n.t, title: (n.label || "?") + " " + (L.failed_one || "failed"), meta: n.args});
+    else if (n.kind === "ok" && n.dur >= 8) out.push({node: n, kind: "slow", t: n.t, title: n.label + " · " + fmt(n.dur), meta: n.args});
+    else if ((n.kind === "agent" || n.kind === "seat") && n.done && n.done.t <= T) out.push({node: n, kind: n.done.ok === false ? "fail" : "agent", t: n.done.t, title: (n.kind === "seat" ? (L.seat || "council") : (L.agent || "sub-agent")) + " · " + n.label, meta: n.model || n.phase || ""});
+  }
+  return out.sort((a, b) => b.t - a.t);
+}
+function header(){
+  const T = curT(), vis = D.nodes.filter(n => n.t <= T);
+  const turns = D.turns.filter(t => t.start <= T);
+  const active = turns.reduce((s, t) => s + Math.max(0, Math.min(t.end, T) - t.start), 0);
+  $("s_dur").textContent = fmt(active);
+  const I = v => String(Math.round(v));
+  tween("s_turns", turns.length, I);
+  tween("s_rounds", vis.filter(n => n.kind === "model").length, I);
+  tween("s_tools", vis.filter(n => n.kind === "call").length, I);
+  tween("s_agents", new Set(vis.filter(n => n.kind === "agent" || n.kind === "seat").map(n => n.label)).size, I);
+  const out = turns.reduce((s, t) => s + (t.tok || 0), 0);
+  tween("s_tok", out, v => out ? k(Math.round(v)) : "—");
+  const lt = [...turns].reverse().find(t => t.lastTok && t.lastTok.prompt);
+  $("s_cache").textContent = lt && lt.lastTok.cached != null ? Math.round(100 * lt.lastTok.cached / lt.lastTok.prompt) + "%" : "—";
+  const fails = vis.filter(n => n.kind === "fail").length;
+  tween("s_fail", fails, I); $("s_fail_w").classList.toggle("hot", fails > 0);
+  $("title").textContent = (M && M.title) || L.untitled || "—";
+  const models = [...new Set(vis.filter(n => n.kind === "model").map(n => n.label))];
+  $("sub").textContent = models.length ? models.join(" · ") : (M && M.model) || "";
+  $("state").innerHTML = D.alive && mode === "live" ? `<span class="live"><i></i>${esc(L.live || "live")}</span>` : esc(mode === "live" ? (L.idle || "") : (L.replay || "replay"));
+  // scrubber
+  const span = Math.max(.001, D.tEnd - D.t0), pos = (T - D.t0) / span;
+  $("fill").style.width = (100 * pos) + "%"; $("knob").style.left = (100 * pos) + "%";
+  const running = vis.filter(n => n.kind === "call" && !(n.done && n.done.t <= T)).length;
+  $("clock").innerHTML = `T+${clockOf(T - D.t0)}<span>${running} ${esc(L.running || "running")} · ${vis.filter(n => n.kind === "ok").length} ${esc(L.ok_n || "done")} · ${fails} ${esc(L.failed || "failed")}</span>`;
+  $("play").textContent = mode === "play" ? "❚❚" : "▶";
+}
+let marksKey = "";
+function marks(){
+  const key = D.nodes.length + ":" + D.t0 + ":" + D.tEnd.toFixed(0);
+  if (key === marksKey) return; marksKey = key;
+  const span = Math.max(.001, D.tEnd - D.t0);
+  $("marks").innerHTML = D.nodes.filter(n => n.kind === "call" || n.kind === "fail" || n.kind === "turn").map(n => {
+    const c = n.kind === "fail" ? "#ff7a45" : n.kind === "turn" ? "#ffffff" : hexA(n.col, .7), hgt = n.kind === "fail" ? 10 : n.kind === "turn" ? 12 : 6;
+    return `<i style="left:${100 * (n.t - D.t0) / span}%;height:${hgt}px;background:${c}"></i>`;
+  }).join("");
+}
+let sideKey = "";
+function side(force){
+  const T = curT(), hi = highlights(), vis = D.nodes.filter(n => n.t <= T && n.kind !== "ok");
+  $("n_hi").textContent = hi.length; $("n_log").textContent = vis.length;
+  const key = tab + ":" + hi.length + ":" + vis.length + ":" + (sel ? sel.t + sel.kind : "") + ":" + Math.round(T);
+  if (!force && key === sideKey) return; sideKey = key;
+  const pane = $("pane");
+  if (tab === "hi") {
+    const tool = D.nodes.filter(n => n.kind === "call" && n.t <= T).length;
+    const last = D.nodes.filter(n => n.t <= T && n.kind !== "ok").slice(-6).reverse();
+    pane.innerHTML = `<div class="summary"><div class="n">${hi.length}<small>${esc(L.highlights_sub || "worth a look")}</small></div><div class="lines">${last.map(evHtml).join("")}</div></div>`
+      + (hi.length ? hi.slice(0, 30).map((h, i) => `<div class="card ${h.kind}${(sel ? sel === h.node : i === 0) ? (sel ? " sel" : " sel focus") : ""}" data-i="${i}"><b>${esc(h.title)}</b><div class="meta"><i style="background:${h.kind === "fail" ? "#ff7a45" : h.kind === "slow" ? "#eecb88" : "#f0c89a"}"></i>${esc(h.meta || "")} · T+${clockOf(h.t - D.t0)}</div></div>`).join("")
+        : `<div class="more">${esc(tool ? (L.no_highlights || "") : "")}</div>`);
+    pane.querySelectorAll(".card").forEach(c => c.onclick = () => { sel = hi[+c.dataset.i].node; tab = "det"; tabs(); side(true); dirty = true; });
+  } else if (tab === "log") {
+    pane.innerHTML = vis.slice().reverse().slice(0, 400).map(evHtml).join("") || `<div class="more">—</div>`;
+    pane.querySelectorAll(".ev").forEach((e, i) => e.onclick = () => { sel = vis.slice().reverse()[i]; tab = "det"; tabs(); side(true); dirty = true; });
+  } else {
+    const n = sel || focusNode();
+    if (!n) { pane.innerHTML = `<div class="more">${esc(L.pick || "")}</div>`; return; }
+    const rows = [[L.d_what || "what", kindName(n) + " · " + n.label], [L.d_when || "when", "T+" + clockOf(n.t - D.t0) + (n.turn ? " · " + (L.turn_n || "turn") + " " + (n.turn.i + 1) : "")]];
+    if (n.dur != null) rows.push([L.d_took || "took", fmt(n.dur)]);
+    if (n.kind === "call" && n.done) rows.push([L.d_end || "ended", n.done.kind === "fail" ? (L.failed_one || "failed") + " · " + fmt(n.done.dur) : "ok · " + fmt(n.done.dur)]);
+    if (n.agent) rows.push([L.agent || "sub-agent", n.agent]);
+    if (n.tok) rows.push([L.tokens || "tokens", `${k(n.tok.prompt)} in · ${k(n.tok.completion)} out` + (n.tok.cached != null ? ` · ${k(n.tok.cached)} ${L.cached_w || "cached"}` : "")]);
+    pane.innerHTML = `<div class="card sel focus"><b>${esc(n.label)}</b><div class="meta">${esc(kindName(n))}</div></div><div class="det">${rows.map(r => `<div><span class="k">${esc(r[0])}</span>  ${esc(r[1])}</div>`).join("")}${n.args ? `<pre>${esc(n.args)}</pre>` : ""}${n.kind === "turn" && n.label ? `<pre>${esc(n.label)}</pre>` : ""}</div>`;
+  }
+}
+function kindName(n){ return {turn: L.k_turn || "turn", model: L.k_model || "model call", agent: L.agent || "sub-agent", seat: L.seat || "council", call: L.k_call || "tool call", ok: L.k_ok || "finished", fail: L.failed_one || "failed"}[n.kind] || n.kind; }
+function evHtml(n){
+  const c = n.kind === "turn" ? "#fff" : n.kind === "model" ? COL.model : n.kind === "agent" ? COL.agent : n.kind === "seat" ? COL.seat : n.kind === "fail" ? COL.fail : n.col;
+  const what = n.kind === "call" ? (L.ev_call || "started") : n.kind === "fail" ? (L.failed_one || "failed") : n.kind === "turn" ? (L.k_turn || "turn") : n.kind === "model" ? (L.ev_model || "called") : n.kind === "agent" ? (L.agent || "sub-agent") : n.kind === "seat" ? (L.seat || "council") : "";
+  const txt = n.kind === "turn" ? (n.label || "—") : n.label + " · " + what + (n.args ? " · " + n.args : "");
+  return `<div class="ev"><span>T+${clockOf(n.t - D.t0)}</span><i style="background:${c};box-shadow:0 0 6px ${c}"></i><div>${esc(txt)}</div></div>`;
+}
+function legend(){
+  const T = curT(), calls = D.nodes.filter(n => n.kind === "call" && n.t <= T), by = {};
+  for (const c of calls) by[c.fam] = (by[c.fam] || 0) + 1;
+  const items = [[COL.turn, L.k_turn || "turn", D.turns.filter(t => t.start <= T).length], [COL.model, L.k_model || "model call", D.nodes.filter(n => n.kind === "model" && n.t <= T).length]];
+  const ag = D.nodes.filter(n => (n.kind === "agent" || n.kind === "seat") && n.t <= T).length;
+  if (ag) items.push([COL.agent, L.agent || "sub-agent", ag]);
+  for (const [name, , col] of FAM.concat([["other", null, COL.other]])) if (by[name]) items.push([col, L["fam_" + name] || name, by[name]]);
+  const f = D.nodes.filter(n => n.kind === "fail" && n.t <= T).length;
+  if (f) items.push([COL.fail, L.failed || "failed", f]);
+  $("legend").innerHTML = items.map(([c, n, v]) => `<span><i style="background:${c};box-shadow:0 0 6px ${c}"></i>${esc(n)}<b>${v}</b></span>`).join("");
+}
+function tabs(){ for (const [id, t] of [["t_hi", "hi"], ["t_log", "log"], ["t_det", "det"]]) $(id).classList.toggle("on", tab === t); }
+
+// ── the dashboard under the cascade ─────────────────────────────────
+function cctx(id){
+  const c = $(id), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(10, r.width), h = Math.max(10, r.height);
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+function calls(T){ return D.nodes.filter(n => n.kind === "model" && n.tok && n.t <= T); }
+function gridLines(g, w, h, n){ g.strokeStyle = "rgba(120,170,170,.08)"; g.lineWidth = 1; for (let i = 1; i < n; i++) { const y = Math.round(h * i / n) + .5; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } }
+function glowLine(g, pts, col, w){
+  if (pts.length < 2) return;
+  for (const [lw, a] of [[w * 4, .08], [w * 2, .18], [w, 1]]) {
+    g.strokeStyle = hexA(col, a); g.lineWidth = lw; g.lineJoin = "round"; g.beginPath();
+    pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+  }
+}
+function drawCharts(){
+  const T = curT(), cs = calls(T).slice(-48);
+  // tokens per call: what was read from cache, what was new, mirrored below by what came out
+  {
+    const [g, w, h] = cctx("c_tok"); const mid = h * .68; gridLines(g, w, mid, 3);
+    const maxIn = Math.max(1, ...cs.map(c => Number(c.tok.prompt) || 0)), maxOut = Math.max(1, ...cs.map(c => Number(c.tok.completion) || 0));
+    const bw = w / Math.max(cs.length, 12), gap = Math.min(3, bw * .25);
+    cs.forEach((c, i) => {
+      const x = i * bw + gap / 2, bwi = bw - gap, p = Number(c.tok.prompt) || 0, ca = Math.min(p, Number(c.tok.cached) || 0), o = Number(c.tok.completion) || 0;
+      const hp = (mid - 6) * p / maxIn, hc = (mid - 6) * ca / maxIn, ho = (h - mid - 4) * o / maxOut;
+      g.fillStyle = "#2b7f76"; g.fillRect(x, mid - hc, bwi, hc);
+      g.fillStyle = "#5fd4c4"; g.fillRect(x, mid - hp, bwi, hp - hc);
+      g.fillStyle = "#eecb88"; g.fillRect(x, mid + 2, bwi, ho);
+      if (c === sel || c === hover) { g.strokeStyle = "#fff"; g.strokeRect(x - .5, mid - hp - .5, bwi + 1, hp + ho + 3); }
+    });
+    g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(0, mid, w, 1);
+    const last = cs[cs.length - 1];
+    $("c_tok_v").innerHTML = last ? `${k(last.tok.prompt)}<small>${esc(L.k_in || "in")}</small> ${k(last.tok.completion)}<small>${esc(L.k_out || "out")}</small>` : "—";
+  }
+  // speed: tokens out per second of each call
+  {
+    const [g, w, h] = cctx("c_spd"); gridLines(g, w, h, 4);
+    const sp = cs.map(c => { const d = Number(c.tok.duration || c.dur) || 0; return d > 0 ? (Number(c.tok.completion) || 0) / d : 0; });
+    const mx = Math.max(10, ...sp) * 1.12, n = Math.max(sp.length, 12);
+    const pts = sp.map((v, i) => [w * (i + .5) / n, h - 6 - (h - 14) * v / mx]);
+    if (pts.length) {
+      const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, "rgba(238,203,136,.30)"); grd.addColorStop(1, "rgba(238,203,136,0)");
+      g.fillStyle = grd; g.beginPath(); g.moveTo(pts[0][0], h); pts.forEach(p => g.lineTo(p[0], p[1])); g.lineTo(pts[pts.length - 1][0], h); g.closePath(); g.fill();
+      glowLine(g, pts, "#eecb88", 1.6);
+      const lp = pts[pts.length - 1]; g.drawImage(sprite("#eecb88"), lp[0] - 12, lp[1] - 12, 24, 24);
+    }
+    const ok = sp.filter(v => v > 0), avg = ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : 0;
+    tween("c_spd_v", sp.length ? sp[sp.length - 1] : 0, v => sp.length ? Math.round(v) + "<small>tok/s</small>" : "—");
+    $("c_spd_k").textContent = ok.length ? `${L.k_avg || "avg"} ${Math.round(avg)} · ${L.k_max || "max"} ${Math.round(Math.max(...ok))}` : "";
+  }
+  // context: the prompt each call carried against the window, and how much of it the cache served
+  {
+    const [g, w, h] = cctx("c_ctx"); gridLines(g, w, h, 4);
+    const lim = Math.max(0, ...cs.map(c => Number(c.tok.limit) || 0));
+    const peak = Math.max(1, ...cs.map(c => Number(c.tok.prompt) || 0)), n = Math.max(cs.length, 12);
+    // the curve fills the card; the window's limit is a line only when it is in sight
+    const mx = lim && lim < peak * 2.2 ? lim * 1.04 : peak * 1.3;
+    const bandH = h * .28, top = h - bandH - 6;
+    if (lim && lim <= mx) { const ly = 6 + (top - 6) * (1 - lim / mx); g.strokeStyle = "rgba(255,255,255,.22)"; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(0, ly); g.lineTo(w, ly); g.stroke(); g.setLineDash([]); g.fillStyle = "#7f8f8f"; g.font = "10px " + getComputedStyle(document.body).getPropertyValue("--mono"); g.fillText(k(lim), w - g.measureText(k(lim)).width - 2, ly + 11); }
+    const pts = cs.map((c, i) => [w * (i + .5) / n, 6 + (top - 6) * (1 - (Number(c.tok.prompt) || 0) / mx)]);
+    if (pts.length) {
+      const grd = g.createLinearGradient(0, 0, 0, top); grd.addColorStop(0, "rgba(95,212,196,.25)"); grd.addColorStop(1, "rgba(95,212,196,0)");
+      g.fillStyle = grd; g.beginPath(); g.moveTo(pts[0][0], top); pts.forEach(p => g.lineTo(p[0], p[1])); g.lineTo(pts[pts.length - 1][0], top); g.closePath(); g.fill();
+      glowLine(g, pts, "#5fd4c4", 1.5);
+    }
+    const bw = w / n;
+    cs.forEach((c, i) => { const p = Number(c.tok.prompt) || 0, hit = p ? Math.min(1, (Number(c.tok.cached) || 0) / p) : 0, bh = bandH * hit;
+      g.fillStyle = hit > .9 ? "#9fe08a" : hit > .5 ? "#eecb88" : "#ff7a45"; g.globalAlpha = .85; g.fillRect(i * bw + 1.5, h - bh, Math.max(1, bw - 3), bh); g.globalAlpha = 1; });
+    const last = cs[cs.length - 1];
+    $("c_ctx_v").innerHTML = last ? `${k(last.tok.prompt)}${lim ? `<small>${Math.round(100 * last.tok.prompt / lim)}% ${esc(L.k_of_window || "of window")}</small>` : ""}` : "—";
+  }
+  // time in tools: where the turn's seconds went, and what failed
+  {
+    const [g, w, h] = cctx("c_tools"); const by = {};
+    for (const n of D.nodes) if ((n.kind === "ok" || n.kind === "fail") && n.t <= T) {
+      const b = by[n.label] || (by[n.label] = {name: n.label, n: 0, s: 0, f: 0, col: n.col}); b.n++; b.s += Math.max(0, Number(n.dur) || 0); if (n.kind === "fail") b.f++; }
+    const rows = Object.values(by).sort((a, b) => b.s - a.s).slice(0, 6), mx = Math.max(.001, ...rows.map(r => r.s)), rh = Math.min(24, h / Math.max(rows.length, 1));
+    g.font = "11px " + getComputedStyle(document.body).getPropertyValue("--mono");
+    const lw = Math.min(110, w * .38);
+    rows.forEach((r, i) => {
+      const y = i * rh + rh / 2, bl = (w - lw - 70) * r.s / mx;
+      g.fillStyle = "#cfd9d8"; g.fillText(r.name.length > 14 ? r.name.slice(0, 13) + "…" : r.name, 0, y + 4);
+      g.fillStyle = hexA(r.col || "#b9c4c3", .25); g.fillRect(lw, y - 5, w - lw - 70, 10);
+      const grd = g.createLinearGradient(lw, 0, lw + bl, 0); grd.addColorStop(0, hexA(r.col || "#b9c4c3", .55)); grd.addColorStop(1, r.col || "#b9c4c3");
+      g.fillStyle = grd; g.fillRect(lw, y - 5, Math.max(2, bl), 10);
+      if (r.f) { const fw = Math.max(3, bl * r.f / r.n); g.fillStyle = "#ff7a45"; g.fillRect(lw + bl - fw, y - 5, fw, 10); }
+      g.fillStyle = "#a9b6b5"; g.fillText(`${r.n}× ${fmt(r.s)}`, w - 66, y + 4);
+    });
+    const tot = Object.values(by).reduce((a, b) => a + b.s, 0);
+    $("c_tools_v").innerHTML = tot ? fmt(tot) : "—";
+    const fails = Object.values(by).reduce((a, b) => a + b.f, 0);
+    $("c_tools_k").innerHTML = `<span>${Object.keys(by).length} ${esc(L.k_kinds || "kinds")}</span>` + (fails ? `<span style="color:#ff7a45">${fails} ${esc(L.failed || "failed")}</span>` : "");
+  }
+}
+// numbers that count their way to a new value
+const TW = {};
+function tween(id, target, fmtf){
+  const t = TW[id] || (TW[id] = {v: 0, to: 0, fmt: fmtf});
+  t.to = Number(target) || 0; t.fmt = fmtf;
+}
+function tweens(){
+  let moving = false;
+  for (const id in TW) {
+    const t = TW[id], d = t.to - t.v;
+    if (Math.abs(d) > .5) { t.v += d * .18; moving = true; } else t.v = t.to;
+    $(id).innerHTML = t.fmt(t.v);
+  }
+  return moving;
+}
+
+// ── the loop: frames only while something moves ─────────────────────
+function frame(ts){
+  raf = 0;
+  if (!D) return;
+  if (mode === "play") {
+    const span = Math.max(.001, D.tEnd - D.t0), dt = (ts - (playLast || ts)) / 1000; playLast = ts;
+    cursor += dt * span / 14 * speed;
+    if (cursor >= span) { mode = "live"; cursor = 0; }
+    dirty = true;
+  }
+  const animating = mode === "play" || (D.alive && mode === "live");
+  if (dirty || animating || ts - lastFrame > 120) {
+    if (D.alive && mode === "live") D = derive();
+    header(); marks(); legend(); side(); paint(ts); drawCharts(); dirty = false; lastFrame = ts;
+  }
+  if (tweens()) dirty = true;
+  $("empty").style.display = D.nodes.length ? "none" : "grid";
+  raf = requestAnimationFrame(frame);
+}
+let raf = 0;
+function kick(){ if (!raf) raf = requestAnimationFrame(frame); }
+
+// ── input ───────────────────────────────────────────────────────────
+function nodeAt(x, y){
+  let best = null, bd = 14 * 14;
+  for (const [n, p] of posCache) { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < bd) { bd = d; best = n; } }
+  return best;
+}
+$("stage").addEventListener("mousemove", e => {
+  const r = $("stage").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (drag) { pan = Math.max(0, drag.pan - (x - drag.x)); dirty = true; return; }
+  const n = nodeAt(x, y); if (n !== hover) { hover = n; dirty = true; }
+  const tip = $("tip");
+  if (n) {
+    tip.style.display = "block";
+    const tk = n.kind === "model" && n.tok ? `<br>${k(n.tok.prompt)} ${esc(L.k_in || "in")} · ${k(n.tok.completion)} ${esc(L.k_out || "out")}${n.tok.cached != null ? " · " + k(n.tok.cached) + " " + esc(L.cached_w || "cached") : ""}${Number(n.tok.duration) > 0 ? " · " + Math.round((Number(n.tok.completion) || 0) / Number(n.tok.duration)) + " tok/s" : ""}` : "";
+    tip.innerHTML = `<b>${esc(n.kind === "turn" ? (n.label || L.k_turn || "turn") : n.label)}</b>${esc(kindName(n))} · T+${clockOf(n.t - D.t0)}${n.dur != null ? " · " + fmt(n.dur) : ""}${tk}${n.args ? "<br>" + esc(n.args.slice(0, 160)) : ""}`;
+    tip.style.left = Math.min(x + 16, r.width - 370) + "px"; tip.style.top = Math.min(y + 14, r.height - 90) + "px";
+  } else tip.style.display = "none";
+});
+$("stage").addEventListener("mouseleave", () => { hover = null; $("tip").style.display = "none"; drag = null; dirty = true; });
+$("stage").addEventListener("mousedown", e => { const r = $("stage").getBoundingClientRect(); drag = {x: e.clientX - r.left, pan}; });
+window.addEventListener("mouseup", e => {
+  if (!drag) return; const r = $("stage").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const moved = Math.abs(x - drag.x) > 4; drag = null;
+  if (!moved) { const n = nodeAt(x, y); if (n) { sel = n; tab = "det"; tabs(); side(true); dirty = true; } }
+});
+$("stage").addEventListener("wheel", e => { e.preventDefault(); const f = e.deltaY < 0 ? 1.18 : 1 / 1.18; zoom = Math.min(30, Math.max(1, zoom * f)); if (zoom === 1) pan = 0; dirty = true; }, {passive: false});
+$("zin").onclick = () => { zoom = Math.min(30, zoom * 1.4); dirty = true; };
+$("zout").onclick = () => { zoom = Math.max(1, zoom / 1.4); if (zoom === 1) pan = 0; dirty = true; };
+$("zfit").onclick = () => { zoom = 1; pan = 0; dirty = true; };
+$("play").onclick = () => { if (mode === "play") { mode = "scrub"; } else { if (mode !== "scrub" || cursor >= D.tEnd - D.t0 - .01) cursor = 0; mode = "play"; playLast = 0; } dirty = true; kick(); };
+$("turnbtn").onclick = () => {
+  if (!D || !D.turns.length) return;
+  const t = D.turns[D.turns.length - 1]; const segIdx = D.turns.length - 1;
+  layoutX(W); const s = segs[segIdx]; if (s) { zoom = Math.max(1, (W - 190) / Math.max(40, (s.xb - s.xa) / zoom)); layoutX(W); pan = Math.max(0, segs[segIdx].xa - 160 + pan); }
+  cursor = t.start - D.t0; mode = "play"; playLast = 0; dirty = true; kick();
+};
+$("track").addEventListener("click", e => {
+  const r = e.currentTarget.getBoundingClientRect(), span = Math.max(.001, D.tEnd - D.t0);
+  cursor = span * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  mode = cursor >= span * .995 ? "live" : "scrub"; dirty = true; kick();
+});
+for (const [id, t] of [["t_hi", "hi"], ["t_log", "log"], ["t_det", "det"]]) $(id).onclick = () => { tab = t; tabs(); side(true); dirty = true; };
+$("pane").addEventListener("scroll", () => { dirty = true; });
+window.addEventListener("resize", () => { resize(); kick(); });
+$("content").addEventListener("scroll", () => { dirty = true; });
+
+// ── the host's API ─────────────────────────────────────────────────
+window.cvLabels = function(json){
+  L = typeof json === "string" ? JSON.parse(json) : json || {};
+  document.querySelectorAll("[data-l]").forEach(n => { const v = L[n.getAttribute("data-l")]; if (v) n.textContent = v; });
+  dirty = true; kick();
+};
+window.cvState = function(json){
+  const prev = M && M.log && M.log.length ? M.log[0].t : null;
+  M = typeof json === "string" ? JSON.parse(json) : json;
+  const first = M.log && M.log.length ? M.log[0].t : null;
+  if (first !== prev) { sel = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; marksKey = ""; }
+  D = derive(); dirty = true; kick();
+};
+resize();
+})();
+</script>
+</body>
+</html>

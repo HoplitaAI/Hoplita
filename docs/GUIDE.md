@@ -659,11 +659,12 @@ The main window's tabs:
 | **Contacts** | Federation: identity, contacts, presence, permissions |
 | **Research** | Autoresearch: a way in that shows what a challenge is; your challenges as stories (the gain, its line, what it does now), each with its measure and curve, what got better in words, a model to ask about it, and every attempt whole inside; the federation's challenges, read whole before joining; and a new challenge talked through with a model, measured or judged in words, its evaluator tried before it runs. Its own section below |
 
-On the federation line, the line above the chat tabs, two buttons (Agents, Code)
+On the federation line, the line above the chat tabs, three buttons (Machine, Agents, Code)
 switch the chat area to a page of the active tab, and pressing one again returns to the conversation; a third, **Council**, brings other models into the conversation itself (its own section below):
 
 | Page | What it holds |
 |------|---------------|
+| **Machine** | The conversation drawn as what happened: a cascade with a lane each for its turns, its model calls, its sub-agents and council seats, its tool calls and how each ended, every node glowing where it happened in time and hung from what started it (the idle time between turns folded away), with a scrubber that replays it; the conversation's figures on top (time, turns, calls, tools, agents, tokens out, cache hits, failures); beside it the highlights (failures, slow tools, finished agents, each joined to its node by a line), the log and the detail of any node; and under it the dashboard: tokens per model call (read from cache, new, written), speed in tokens per second, the context each call carried and how much of it the cache served, and the time spent in each tool with its failures. Beside the transcript itself, a narrow panel keeps the running turn's clock, speed, context and tools in sight |
 | **Agents** | The multi-agent board: sub-task cards + dependency graph, with the model assigned to each. On top, the 🧭 band with the turn's intent list (metacognition), crossed out live |
 | **Code** | The code view of the active chat tab: project, changes, editor, symbols, history, search, the VERIFY and CO-WORK pages, and the 🧭 whiteboard page. Its own section below |
 

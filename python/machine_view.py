@@ -18,6 +18,9 @@ AGENT = "#f5b800"
 MODEL = "#c4b5fd"
 MAX_SLOTS = 12
 BELT_KEEP = 40
+LOG_KEEP = 4000
+LOGGED = ("turn", "end", "model", "model_done", "call", "result", "tokens",
+          "agent_start", "agent_done", "seat_start", "seat_done")
 FRAME_MS = 33
 EASE_S = 0.35
 MODEL_SLOT = "model"
@@ -59,6 +62,7 @@ class Machine:
         self.alive = False
         self.thoughts = 0
         self.touched = 0.0
+        self.log = []
         self._add_slot(MODEL_SLOT)
 
     def _add_slot(self, name):
@@ -71,6 +75,18 @@ class Machine:
         now = now or time.time()
         kind = ev.get("kind")
         self.touched = now
+        if kind in LOGGED:
+            e = {"k": kind, "t": now}
+            for f in ("tool", "agent", "model", "label", "phase"):
+                if ev.get(f):
+                    e[f] = str(ev.get(f))[:160]
+            if ev.get("args"):
+                e["args"] = str(ev.get("args"))[:160]
+            for f in ("ok", "duration", "prompt", "cached", "completion", "limit"):
+                if ev.get(f) is not None:
+                    e["dur" if f == "duration" else f] = ev.get(f)
+            self.log.append(e)
+            del self.log[:-LOG_KEEP]
         if kind == "turn":
             self.alive = True
             self.turn_t0 = now

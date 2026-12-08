@@ -6620,8 +6620,16 @@ enabled = true
         _sb.addWidget(self._sticky_edit)
         self._sticky_open = False
         _cp.addWidget(self._sticky_bar)
-        from machine_view import MachineView
-        self.machine_view = MachineView()
+        self._machine_page = False
+        try:
+            from cascade_view import CascadeView, labels as _cv_labels
+            self.machine_view = CascadeView()
+            self.machine_view.set_labels(_cv_labels(t))
+            self._machine_page = True
+        except Exception as e:
+            print(f"[cascade] unavailable, the dial instead: {e}", file=sys.stderr)
+            from machine_view import MachineView
+            self.machine_view = MachineView()
         self._machines = {}
         self._chat_split = QSplitter(Qt.Orientation.Horizontal)
         self._chat_split.setChildrenCollapsible(False)
@@ -6646,7 +6654,8 @@ enabled = true
             self._machine_on = str(QSettings("hoplita", "hoplita").value("machine/visible", "0")) == "1"
         except Exception:
             self._machine_on = False
-        self._curtain_add(self.machine_view, "machine/width", 380)
+        if not self._machine_page:
+            self._curtain_add(self.machine_view, "machine/width", 380)
         from turn_view import TurnView
         self.turn_view = TurnView()
         self.turn_view.closed.connect(self._tu_close)
@@ -6657,11 +6666,15 @@ enabled = true
         if self.dashboard is not None:
             self._curtain_add(self.dashboard, "canvas/width", 560)
             self._canvas_w = self._curtains[self.dashboard]["w"]
-        if self._machine_on:
+        if self._machine_page:
+            self._machine_on = False
+        elif self._machine_on:
             self._curtains[self.machine_view]["open"] = True
             self.machine_view.show()
         self._chat_views.installEventFilter(self)
         self._chat_stack.addWidget(_chat_page)
+        self._machine_page_idx = (self._chat_stack.addWidget(self.machine_view)
+                                  if self._machine_page else None)
         self._session_cards = {}
         try:
             from agents_widget import AgentsWidget
@@ -6988,8 +7001,11 @@ enabled = true
                        self._toggle_canvas, on=bool(_crec["open"]),
                        attention=bool(_crec["unseen"] and not _crec["open"]))
         if getattr(self, "machine_view", None) is not None:
+            _mon = (self._chat_stack.currentIndex() == self._machine_page_idx
+                    if getattr(self, "_machine_page", False)
+                    else bool(getattr(self, "_machine_on", False)))
             _strip_btn("strip.machine", t("strip.machine"), t("machine.toggle_tip"),
-                       self._toggle_machine, on=bool(getattr(self, "_machine_on", False)))
+                       self._toggle_machine, on=_mon)
         if getattr(self, "agents_panel", None) is not None:
             n = len(self._agents_cards_for_active())
             _strip_btn("strip.agents",
@@ -7093,6 +7109,13 @@ enabled = true
                 f"background:{u['panel2']}; }}")
 
     def _mp_feed(self, tab, ev):
+        if ev.get("event") == "tokens" and ev.get("prompt_tokens"):
+            st0 = getattr(self, "_mp_states", {}).get(tab) or {}
+            self._machine_emit("tokens", prompt=ev.get("prompt_tokens"),
+                               cached=ev.get("cached_tokens"),
+                               completion=ev.get("completion_tokens"),
+                               duration=ev.get("duration_s"),
+                               limit=ev.get("context_limit") or st0.get("limit"))
         if getattr(self, "machine_panel", None) is None:
             return
         try:
@@ -7442,14 +7465,37 @@ enabled = true
             else:
                 self.machine_view.poke()
 
+    def _machine_title(self, tab_id):
+        tab = self._tab_by_id(tab_id) or {}
+        return str(tab.get("title") or "")
+
     def _machine_task_state(self, tab_id, running):
-        self._on_machine_event(tab_id, {"kind": "turn" if running else "end"})
+        ev = {"kind": "turn" if running else "end"}
+        if running:
+            ctx = self._chat_ctxs.get(tab_id)
+            hist = list(getattr(ctx, "history", None) or []) if ctx is not None else []
+            said = [m.get("content") for m in hist if _said_by_person(m)]
+            if said:
+                ev["label"] = " ".join(str(said[-1]).split())[:140]
+        self._on_machine_event(tab_id, ev)
 
     def _machine_emit(self, kind, **kw):
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
         self.signals.machine_event.emit(tab or "", dict(kind=kind, **kw))
 
     def _toggle_machine(self):
+        if getattr(self, "_machine_page", False):
+            idx = self._machine_page_idx
+            if self._chat_stack.currentIndex() == idx:
+                self._chat_stack.setCurrentIndex(0)
+                self._machine_on = False
+            else:
+                self.machine_view.set_machine(self._machine(self._active_tab_id))
+                self.machine_view.set_title(self._machine_title(self._active_tab_id))
+                self._chat_stack.setCurrentIndex(idx)
+                self._machine_on = True
+            self._render_chat_tabs()
+            return
         self._machine_on = not getattr(self, "_machine_on", False)
         if self._machine_on:
             self.machine_view.set_machine(self._machine(self._active_tab_id))
@@ -7848,6 +7894,11 @@ enabled = true
             return
         names = getattr(self._tls, "table_names", None) or {}
         who = names.get(ev.get("member"), ev.get("member") or "?")
+        if et in ("speak_start", "speak_done", "speak_failed"):
+            self._machine_emit("seat_start" if et == "speak_start" else "seat_done",
+                               agent=who, phase=str(ev.get("phase") or ""),
+                               ok=(et != "speak_failed" and ev.get("produced", True) is not False)
+                               if et != "speak_start" else None)
         if ev.get("phase") == "chat":
             if et == "speak_start":
                 self.thread_msg(t("council.p_writing", name=who), "system")
@@ -17712,6 +17763,10 @@ enabled = true
             self.signals.intent_changed.emit(self._active_tab_id or "")
             _ctx.council_runs = {}
             _ctx.council_run_live = 0
+            if getattr(self, "_machines", None) is not None:
+                self._machines.pop(self._active_tab_id, None)
+                if getattr(self, "machine_view", None) is not None:
+                    self.machine_view.set_machine(self._machine(self._active_tab_id))
             _ctx.council_ack = None
             _ctx.sticky = ""
             self._sticky_paint(self._active_tab_id)
@@ -18605,6 +18660,12 @@ enabled = true
         if et in ("step", "step_done"):
             self._set_subtask_step(ev)
             return
+        if et in ("subtask_start", "subtask_done", "subtask_failed"):
+            self._machine_emit("agent_start" if et == "subtask_start" else "agent_done",
+                               agent=str(ev.get("id") or ""),
+                               label=str(ev.get("role") or ev.get("goal") or "")[:80],
+                               model=str(ev.get("model") or ""),
+                               ok=None if et == "subtask_start" else et == "subtask_done")
         if et == "note":
             key = ev.get("key", "")
             self.thread_msg(t(key, **(ev.get("args") or {})), "system")
