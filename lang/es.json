@@ -2448,6 +2448,7 @@
   "mp.tools": "Herramientas",
   "mp.no_tools": "Aún no hay herramientas en este turno",
   "mp.idle": "en reposo",
+  "mp.working": "pensando",
   "mp.st_answering": "contestando",
   "mp.st_said": "dicho",
   "mp.st_waiting": "esperando",

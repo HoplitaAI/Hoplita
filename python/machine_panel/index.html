@@ -76,7 +76,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
   function paint(){
     if (!S) return;
     $("tps").textContent = Math.round(S.tps || 0);
-    $("now").textContent = S.now || (L.idle || "");
+    $("now").textContent = S.now || (S.running ? (L.working || "") : (L.idle || ""));
     $("nowdot").className = "dot" + (S.running ? " live" : "");
     const sp = (S.spark || []).slice(-36);
     const mx = Math.max(10, ...sp);

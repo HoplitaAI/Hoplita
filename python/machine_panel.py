@@ -11,7 +11,7 @@ _PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 _KEYS = {"turn": "mp.turn", "context": "mp.context", "cache": "mp.cache",
          "kept": "mp.kept", "table": "mp.table", "tools": "mp.tools",
-         "no_tools": "mp.no_tools", "idle": "mp.idle",
+         "no_tools": "mp.no_tools", "idle": "mp.idle", "working": "mp.working",
          "st_answering": "mp.st_answering", "st_said": "mp.st_said",
          "st_waiting": "mp.st_waiting"}
 

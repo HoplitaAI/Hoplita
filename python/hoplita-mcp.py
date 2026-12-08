@@ -17285,6 +17285,29 @@ def _distill_lessons(history):
     return saved
 
 
+def _session_run_turn(**kw):
+    import fed_agent
+    emit = kw.get("on_event")
+    box = {}
+
+    def on_event(ev):
+        if ev.get("event") == "tokens":
+            if "limit" not in box:
+                try:
+                    _eb, _ek, _em = _resolve_endpoint("API")
+                    box["limit"] = int(agent_context_limit(_eb, _ek or "", _em or "")
+                                       .get("limit", 0) or 0)
+                    box["model"] = _em or ""
+                except Exception:
+                    box["limit"], box["model"] = 0, ""
+            ev = dict(ev, context_limit=box["limit"], model=ev.get("model") or box["model"])
+        return emit(ev)
+
+    if emit is not None:
+        kw["on_event"] = on_event
+    return fed_agent.run_agentic_turn(**kw)
+
+
 @app.get("/agent/context_limit")
 def agent_context_limit(base_url: str = "", api_key: str = "", model: str = ""):
     if not base_url:
@@ -19481,7 +19504,7 @@ if __name__ == "__main__":
             import fed_session, fed_agent, fed_tools
             fed_session.configure(
                 store_getter=lambda: fed_store,
-                run_turn=fed_agent.run_agentic_turn,
+                run_turn=_session_run_turn,
                 execute_local_tool=lambda name, args: (
                     json.dumps(TOOLS[name]["fn"](args), ensure_ascii=False)
                     if name in TOOLS else json.dumps({"error": f"tool '{name}' does not exist"})),

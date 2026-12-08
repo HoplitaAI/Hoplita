@@ -2448,6 +2448,7 @@
   "mp.tools": "Tools",
   "mp.no_tools": "No tools yet in this turn",
   "mp.idle": "idle",
+  "mp.working": "thinking",
   "mp.st_answering": "answering",
   "mp.st_said": "said",
   "mp.st_waiting": "waiting",

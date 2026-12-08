@@ -2930,7 +2930,24 @@ class ChatAssistantWindow(QMainWindow):
             elif et in ("error", "cancelled"):
                 self._append_html_to_tab(tid, self._chat_frag(
                     f"❌ {ev.get('error', et)}", "#ef4444", agent_label))
+        self._mp_feed_session(tid, ev)
         self._feed_me262_from_session(peer, direction, ev)
+
+    def _mp_feed_session(self, tid, ev):
+        if getattr(self, "machine_panel", None) is None \
+                or self._tab_by_id(tid) is None:
+            return
+        try:
+            from machine_panel import apply_event, fresh_state
+            st = self._mp_states.setdefault(tid, fresh_state())
+            et = ev.get("event")
+            if et in ("llm_call", "tokens", "tool_call") and not st.get("running"):
+                apply_event(st, {"event": "turn_start"})
+            apply_event(st, ev)
+            if tid == self._active_tab_id:
+                self.machine_panel.show_state(st)
+        except Exception as e:
+            print(f"[machine panel] {e}", file=sys.stderr)
 
     def _on_session_closed(self, peer, direction):
         tid = f"green:{peer}" if direction == "out" else f"red:{peer}"
@@ -7154,8 +7171,6 @@ enabled = true
     def _mp_show_active(self):
         if getattr(self, "machine_panel", None) is None:
             return
-        _tab = self._tab_by_id(self._active_tab_id) or {}
-        self.machine_panel.setVisible(_tab.get("kind") not in ("green", "red"))
         from machine_panel import fresh_state
         st = self._mp_states.get(self._active_tab_id) or fresh_state()
         if not st.get("running"):
@@ -9633,6 +9648,7 @@ enabled = true
         self._chat_tabs = [x for x in self._chat_tabs if x["id"] != tab_id]
         self._chat_ctxs.pop(tab_id, None)
         getattr(self, "_machines", {}).pop(tab_id, None)
+        getattr(self, "_mp_states", {}).pop(tab_id, None)
         self._canvas_drop(tab_id)
         if self._active_tab_id == tab_id:
             self._active_tab_id = "local"
