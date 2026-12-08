@@ -7289,12 +7289,21 @@ enabled = true
                                limit=ev.get("context_limit") or st0.get("limit"))
         if getattr(self, "machine_panel", None) is None:
             return
+        _o = ev.get("orch") if ev.get("event") == "orch" else None
+        if isinstance(_o, dict) and _o.get("type") == "tokens":
+            ev = {"event": "tokens", **{k: _o.get(k) for k in (
+                "prompt_tokens", "cached_tokens", "completion_tokens",
+                "duration_s", "context_limit")}}
+            if _o.get("member"):
+                ev["now"] = str(_o["member"])
         try:
             from machine_panel import apply_event, fresh_state
             st = self._mp_states.setdefault(tab, fresh_state())
             if ev.get("event") == "turn_start":
                 st["seats"] = self._mp_seats(tab)
             apply_event(st, ev)
+            if ev.get("now"):
+                st["now"] = ev["now"]
             if tab == self._active_tab_id:
                 self.machine_panel.show_state(st)
         except Exception as e:
@@ -18854,7 +18863,7 @@ enabled = true
 
     def _paint_orch_event(self, ev):
         et = ev.get("type")
-        if et == "tick":
+        if et in ("tick", "tokens"):
             return
         if et == "intent":
             self._set_subtask_intent(ev.get("id"), ev.get("items"))

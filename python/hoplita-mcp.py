@@ -15772,6 +15772,15 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                 .startswith(('{"error"', "❌"))}})
         elif et in ("llm_call", "llm_done"):
             ctx.emit({"event": "orch", "orch": {"type": "tick", "id": sid}})
+        elif et == "tokens" and ev.get("prompt_tokens"):
+            ctx.emit({"event": "orch", "orch": {
+                "type": "tokens", "id": sid, "member": model_name or "",
+                "model": model or "",
+                "prompt_tokens": ev.get("prompt_tokens"),
+                "cached_tokens": ev.get("cached_tokens"),
+                "completion_tokens": ev.get("completion_tokens"),
+                "duration_s": ev.get("duration_s"),
+                "context_limit": _window_known(base_url, api_key, model)}})
         elif et == "intent" and _card:
             ctx.emit({"event": "orch", "orch": {
                 "type": "intent", "id": _card,
