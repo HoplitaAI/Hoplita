@@ -3026,6 +3026,8 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         if _cached is not None:
             print(f"[PREFIX] served ({model}): {_cached} of "
                   f"{usage.get('prompt_tokens')} prompt tokens from cache")
+            usage = dict(usage)
+            usage["cached_tokens"] = int(_cached)
     _count_tokens(data.get("model") or model, usage, sent=model)
     return {"message": _fa.flatten_parts(choice.get("message", {}) or {}),
             "usage": usage,

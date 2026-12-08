@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Machine</title>
+<style>
+:root{color-scheme:dark;--bg:#070c0d;--panel:#0b1214;--panel2:#0e171a;--line:#16242a;--line2:#1d2f36;
+  --ink:#e9efee;--ink2:#a9b6b5;--dim:#a9b6b5;--faint:#8a9898;--acc:#eecb88;--acc2:#c9a35e;--teal:#5fd4c4;
+  --sans:"Inter","Noto Sans","Segoe UI",sans-serif;--mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;height:100vh;overflow:hidden}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--panel2);padding:12px 14px}
+.lbl{color:var(--dim);font-size:11px;letter-spacing:.14em;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+.lbl span:last-child{font-family:var(--mono);letter-spacing:0;text-transform:none}
+.big{font:600 24px var(--sans);letter-spacing:-.02em;margin-top:4px;display:flex;align-items:baseline;gap:8px}
+.big small{font:500 11px var(--mono);color:var(--teal)}
+.now{display:flex;align-items:center;gap:8px;margin-top:6px;font:12px var(--mono);color:var(--ink2);min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:none}
+.dot.live{background:var(--teal);box-shadow:0 0 0 3px rgba(95,212,196,.14);animation:pulse 1.6s ease-in-out infinite}
+.spark{display:flex;align-items:flex-end;gap:2px;height:34px;margin-top:10px}
+.spark i{flex:1;background:linear-gradient(180deg,var(--teal),rgba(95,212,196,.25));border-radius:1px;opacity:.85}
+.meter{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:8px}
+.meter i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .6s}
+.kv{display:flex;justify-content:space-between;font:11.5px var(--mono);color:var(--ink2);margin-top:6px}
+.kv span{color:var(--dim)}
+.seat{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.seat:first-child{border-top:0}
+.av{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:600 8.5px var(--sans);color:#071012}
+.seat b{font-weight:500;font-size:12.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seat small{color:var(--dim);font:11px var(--mono);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st{font:11px var(--mono);color:var(--faint)}.st.on{color:var(--teal)}
+.tools{flex:1;min-height:120px;display:flex;flex-direction:column}
+.tl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;overflow:hidden}
+.tl li{display:grid;grid-template-columns:44px 1fr;gap:8px;font:11px var(--mono);color:var(--ink2)}
+.tl li span{color:var(--faint)}.tl li b{font-weight:500;color:var(--ink)}
+.tl li div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--faint);font-size:12px;margin-top:6px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="lbl"><span data-l="turn">This turn</span><span id="clock">—</span></div>
+  <div class="big"><span id="tps">0</span><small>tok/s</small></div>
+  <div class="now"><i class="dot" id="nowdot"></i><span id="now"></span></div>
+  <div class="spark" id="spark"></div>
+</div>
+<div class="card">
+  <div class="lbl"><span data-l="context">Context</span><span id="ctxn">—</span></div>
+  <div class="meter"><i id="ctxm" style="width:0%"></i></div>
+  <div class="kv"><span data-l="cache">read from cache</span><b id="cache">—</b></div>
+  <div class="kv"><span data-l="kept">prefix kept</span><b id="pfx">—</b></div>
+</div>
+<div class="card" id="seatcard">
+  <div class="lbl"><span data-l="table">In the conversation</span><span id="who"></span></div>
+  <div id="seats" style="margin-top:6px"></div>
+</div>
+<div class="card tools">
+  <div class="lbl"><span data-l="tools">Tools</span><span id="tcount">0</span></div>
+  <ol class="tl" id="tl"></ol>
+  <div class="empty" id="tempty" data-l="no_tools"></div>
+</div>
+<script>
+(function(){
+  let L = {}, S = null, timer = null;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const k = n => n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n || 0);
+  function ini(n){ const s = String(n || "?").replace(/[^A-Za-z0-9]/g, ""); return (s.slice(0, 2) || "?").toUpperCase(); }
+  function tick(){
+    if (!S) return;
+    if (S.running && S.t0) $("clock").textContent = ((Date.now() / 1000 - S.t0)).toFixed(1) + " s";
+    else $("clock").textContent = S.last_s ? S.last_s.toFixed(1) + " s" : "—";
+  }
+  function paint(){
+    if (!S) return;
+    $("tps").textContent = Math.round(S.tps || 0);
+    $("now").textContent = S.now || (L.idle || "");
+    $("nowdot").className = "dot" + (S.running ? " live" : "");
+    const sp = (S.spark || []).slice(-36);
+    const mx = Math.max(10, ...sp);
+    $("spark").innerHTML = Array.from({length: 36}, (_, i) => {
+      const v = sp[i - (36 - sp.length)];
+      return `<i style="height:${v == null ? 4 : Math.max(6, 100 * v / mx)}%;opacity:${v == null ? .25 : .85}"></i>`;
+    }).join("");
+    const pt = S.prompt || 0, lim = S.limit || 0;
+    $("ctxn").textContent = pt ? (k(pt) + (lim ? " / " + k(lim) : "")) : "—";
+    $("ctxm").style.width = (lim ? Math.min(100, 100 * pt / lim) : 0) + "%";
+    $("cache").textContent = S.cached == null ? "—" : Number(S.cached).toLocaleString("en") + " tok";
+    $("pfx").textContent = (S.cached == null || !pt) ? "—" : (100 * S.cached / pt).toFixed(1) + "%";
+    const seats = S.seats || [];
+    $("seatcard").hidden = seats.length < 2;
+    $("seats").innerHTML = seats.map(s => `<div class="seat"><div class="av" style="background:${s.color}">${esc(ini(s.name))}</div><div><b>${esc(s.name)}</b><small>${esc(s.model || "")}</small></div><span class="st${s.state === "answering" ? " on" : ""}">${esc(L["st_" + (s.state || "waiting")] || s.state || "")}</span></div>`).join("");
+    const tl = S.tools || [];
+    $("tcount").textContent = S.ntools || 0;
+    $("tempty").hidden = tl.length > 0;
+    $("tl").innerHTML = tl.slice(-12).reverse().map(x => `<li><span>${esc(x.t)}</span><div><b>${esc(x.name)}</b> ${esc(x.arg || "")}</div></li>`).join("");
+    tick();
+  }
+  window.mpLabels = function(json){
+    L = typeof json === "string" ? JSON.parse(json) : json || {};
+    document.querySelectorAll("[data-l]").forEach(n => { const v = L[n.getAttribute("data-l")]; if (v) n.textContent = v; });
+    paint();
+  };
+  window.mpState = function(json){
+    S = typeof json === "string" ? JSON.parse(json) : json;
+    paint();
+    if (!timer) timer = setInterval(tick, 100);
+  };
+})();
+</script>
+</body>
+</html>

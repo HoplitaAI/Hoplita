@@ -1,0 +1,135 @@
+import json
+import os
+import time
+
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "machine_panel", "index.html")
+
+_KEYS = {"turn": "mp.turn", "context": "mp.context", "cache": "mp.cache",
+         "kept": "mp.kept", "table": "mp.table", "tools": "mp.tools",
+         "no_tools": "mp.no_tools", "idle": "mp.idle",
+         "st_answering": "mp.st_answering", "st_said": "mp.st_said",
+         "st_waiting": "mp.st_waiting"}
+
+
+def labels(t):
+    out = {}
+    for name, key in _KEYS.items():
+        try:
+            out[name] = t(key)
+        except Exception:
+            out[name] = ""
+    return out
+
+
+def fresh_state():
+    return {"running": False, "t0": 0, "last_s": 0, "tps": 0, "spark": [],
+            "now": "", "prompt": 0, "limit": 0, "cached": None,
+            "seats": [], "tools": [], "ntools": 0}
+
+
+def apply_event(st, ev, now=None):
+    now = now or time.time()
+    et = ev.get("event")
+    if et == "turn_start":
+        st.update(running=True, t0=now, now="", tools=[], ntools=0)
+    elif et == "llm_call":
+        st["now"] = str(ev.get("model") or "")
+    elif et == "tokens":
+        if ev.get("prompt_tokens"):
+            st["prompt"] = int(ev["prompt_tokens"])
+        if int(ev.get("context_limit") or 0) > 0:
+            st["limit"] = int(ev["context_limit"])
+        if ev.get("cached_tokens") is not None:
+            st["cached"] = int(ev["cached_tokens"])
+        ct, d = ev.get("completion_tokens"), ev.get("duration_s")
+        if ct and d:
+            st["tps"] = round(float(ct) / max(float(d), 0.05), 1)
+            st["spark"] = (st.get("spark") or [])[-35:] + [st["tps"]]
+    elif et in ("tool_call", "client_tool_call"):
+        st["ntools"] = int(st.get("ntools") or 0) + 1
+        name = str(ev.get("tool") or "?")
+        arg = str(ev.get("args_preview") or ev.get("args") or "")[:80]
+        st["tools"] = (st.get("tools") or [])[-11:] + [
+            {"t": f"{now - (st.get('t0') or now):.1f}s", "name": name, "arg": arg}]
+        st["now"] = f"{name} {arg}".strip()[:90]
+    elif et == "council":
+        c = ev.get("council") or {}
+        m = c.get("member")
+        if c.get("type") == "speak_start" and m:
+            for s in st.get("seats") or []:
+                if s.get("alias") == m:
+                    s["state"] = "answering"
+            st["now"] = f"{m} · {c.get('phase', '')}"
+        elif c.get("type") in ("speak_done", "speak_failed") and m:
+            for s in st.get("seats") or []:
+                if s.get("alias") == m:
+                    s["state"] = "said"
+    elif et in ("reply", "error", "cancelled"):
+        st["running"] = False
+        st["last_s"] = round(now - (st.get("t0") or now), 1)
+        st["now"] = ""
+        for s in st.get("seats") or []:
+            if s.get("state") == "answering":
+                s["state"] = "said"
+    return st
+
+
+class MachinePanel(QWidget):
+    _state_sig = pyqtSignal(str)
+
+    def __init__(self, parent=None):
+        if not os.path.isfile(_PAGE):
+            raise FileNotFoundError(_PAGE)
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.view = QWebEngineView()
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.view.page().setBackgroundColor(Qt.GlobalColor.transparent)
+        lay.addWidget(self.view)
+        self._ready = False
+        self._labels = None
+        self._state = None
+        self._pending = None
+        self._throttle = QTimer(self)
+        self._throttle.setSingleShot(True)
+        self._throttle.setInterval(120)
+        self._throttle.timeout.connect(self._flush)
+        self._state_sig.connect(self._queue)
+        self.view.loadFinished.connect(self._on_loaded)
+        self.view.load(QUrl.fromLocalFile(_PAGE))
+
+    def _js(self, code):
+        if self._ready:
+            self.view.page().runJavaScript(code)
+
+    def _on_loaded(self, ok):
+        self._ready = bool(ok)
+        if self._labels is not None:
+            self._js("mpLabels(" + json.dumps(self._labels) + ");")
+        if self._state is not None:
+            self._js("mpState(" + json.dumps(self._state) + ");")
+
+    def set_labels(self, lab):
+        self._labels = json.dumps(lab, ensure_ascii=False)
+        self._js("mpLabels(" + json.dumps(self._labels) + ");")
+
+    def show_state(self, st):
+        self._state_sig.emit(json.dumps(st, ensure_ascii=False))
+
+    def _queue(self, payload):
+        self._pending = payload
+        if not self._throttle.isActive():
+            self._throttle.start()
+
+    def _flush(self):
+        if self._pending is None:
+            return
+        self._state = self._pending
+        self._pending = None
+        self._js("mpState(" + json.dumps(self._state) + ");")

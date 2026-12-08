@@ -1551,19 +1551,19 @@ class _GlowFrame(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(QColor("#070c0d")))
         p.drawRoundedRect(content, r, r)
-        base = QColor(0, 0, 0)
+        base = QColor(self._accent)
         layers = 12
         p.setBrush(Qt.BrushStyle.NoBrush)
         for i in range(layers):
             grow = (i + 1) * (m / layers)
-            alpha = int(110 * (1.0 - i / layers) ** 1.8)
+            alpha = int(70 * (1.0 - i / layers) ** 1.8)
             pen = QPen(QColor(base.red(), base.green(), base.blue(), alpha))
             pen.setWidthF(1.4)
             p.setPen(pen)
             p.drawRoundedRect(content.adjusted(-grow, -grow, grow, grow),
                               r + grow, r + grow)
-        pen = QPen(QColor("#1d2f36"))
-        pen.setWidthF(1.0)
+        pen = QPen(base)
+        pen.setWidthF(1.6)
         p.setPen(pen)
         p.drawRoundedRect(content, r, r)
         p.end()
@@ -1906,8 +1906,8 @@ def _msg_head_html(label, color=None, ts=None, sub=""):
     return (f'<br><p style="margin:0 0 2px 0;">'
             f'<span style="color:{color or UI["ink2"]};">●</span>&nbsp;&nbsp;'
             f'<span style="color:{UI["ink"]};font-weight:600;">{_h.escape(str(label))}</span>'
-            + (f'&nbsp;&nbsp;<span style="color:{UI["dim"]};font-size:11px;">{_h.escape(str(sub))}</span>' if sub else "")
-            + f'&nbsp;&nbsp;<span style="color:{UI["faint"]};font-size:11px;">{ts}</span></p>')
+            + (f'&nbsp;&nbsp;<span style="color:{UI["ink2"]};">{_h.escape(str(sub))}</span>' if sub else "")
+            + f'&nbsp;&nbsp;<span style="color:{UI["ink2"]};">{ts}</span></p>')
 
 
 def _msg_html(label, body, color=None, ts=None, sub=""):
@@ -1915,8 +1915,25 @@ def _msg_html(label, body, color=None, ts=None, sub=""):
 
 
 def _quiet_html(body, color=None):
-    return (f'<p style="margin:5px 0 5px 0;color:{color or UI["dim"]};'
-            f'font-size:12px;">{body}</p>')
+    return (f'<p style="margin:5px 0 5px 0;color:{color or "#e6edf7"};">'
+            f'<span style="color:{UI["acc"]};">▏</span>&nbsp;{body}</p>')
+
+
+def _said_by_person(m):
+    if not isinstance(m, dict) or m.get("role") != "user":
+        return False
+    c = m.get("content")
+    if not isinstance(c, str) or not c.strip():
+        return False
+    try:
+        from fed_agent import is_harness as _is_harness
+        if _is_harness(m):
+            return False
+    except Exception:
+        if c.lstrip().startswith("<INTERNAL HARNESS MESSAGE"):
+            return False
+    s = c.lstrip()
+    return not (s.startswith(BG_EVENT_PREFIX) or re.match(r"[/@][a-z]+(\s|$)", s))
 
 
 def _assistant_label_of(win, tab_id=None):
@@ -6583,23 +6600,23 @@ enabled = true
         self._sticky_head = ElidedButton(pad=26)
         self._sticky_head.setCursor(Qt.CursorShape.PointingHandCursor)
         self._sticky_head.setStyleSheet(
-            "QPushButton{background:#0b1214;border:1px solid #16242a;"
-            "border-radius:8px;padding:5px 10px;color:#a9b6b5;font-size:13px;"
+            "QPushButton{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 rgba(238,203,136,0.38),stop:0.6 rgba(238,203,136,0.08),stop:1 rgba(238,203,136,0));border:1px solid #4a5a5f;"
+            "border-radius:8px;padding:5px 10px;color:#e6edf7;font-size:13px;"
             "text-align:left;min-height:0;}"
-            "QPushButton:hover{border-color:#2a4049;color:#e9efee;}")
+            "QPushButton:hover{border-color:#e6edf7;}")
         self._sticky_head.clicked.connect(self._sticky_toggle)
         _sb.addWidget(self._sticky_head)
         self._sticky_edit = PlainTextEditor()
         self._sticky_edit.setStyleSheet(
-            "QTextEdit{background:#0b1214;color:#e9efee;border:1px solid "
-            "#1d2f36;border-radius:8px;font-size:13px;}")
+            "QTextEdit{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 rgba(238,203,136,0.38),stop:0.6 rgba(238,203,136,0.08),stop:1 rgba(238,203,136,0));color:#e6edf7;border:1px solid "
+            "#8a9898;border-radius:8px;font-size:13px;}")
         self._sticky_edit.setMaximumHeight(230)
         self._sticky_edit.setVisible(False)
         self._sticky_edit.textChanged.connect(self._sticky_user_edited)
         self._zoom_targets.append((
             self._sticky_edit,
-            "QTextEdit{background:#0b1214;color:#e9efee;border:1px solid "
-            "#1d2f36;border-radius:8px;}", 0))
+            "QTextEdit{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 rgba(238,203,136,0.38),stop:0.6 rgba(238,203,136,0.08),stop:1 rgba(238,203,136,0));color:#e6edf7;border:1px solid "
+            "#8a9898;border-radius:8px;}", 0))
         _sb.addWidget(self._sticky_edit)
         self._sticky_open = False
         _cp.addWidget(self._sticky_bar)
@@ -6611,6 +6628,17 @@ enabled = true
         self._chat_split.setHandleWidth(6)
         self._chat_split.setStyleSheet("QSplitter::handle { background:#0b1214; }")
         self._chat_split.addWidget(self._chat_views)
+        self.machine_panel = None
+        self._mp_states = {}
+        try:
+            from machine_panel import MachinePanel, labels as _mp_labels
+            self.machine_panel = MachinePanel()
+            self.machine_panel.set_labels(_mp_labels(t))
+            self.machine_panel.setFixedWidth(300)
+            self._chat_split.addWidget(self.machine_panel)
+            self._chat_split.setCollapsible(1, True)
+        except Exception as e:
+            print(f"[machine panel] unavailable: {e}", file=sys.stderr)
         _cp.addWidget(self._chat_split, 1)
         self._curtain_host = _chat_page
         self._curtains = {}
@@ -7064,6 +7092,40 @@ enabled = true
                 f"QPushButton:hover {{ color:{u['ink']}; border-color:{u['line3']}; "
                 f"background:{u['panel2']}; }}")
 
+    def _mp_feed(self, tab, ev):
+        if getattr(self, "machine_panel", None) is None:
+            return
+        try:
+            from machine_panel import apply_event, fresh_state
+            st = self._mp_states.setdefault(tab, fresh_state())
+            if ev.get("event") == "turn_start":
+                st["seats"] = self._mp_seats(tab)
+            apply_event(st, ev)
+            if tab == self._active_tab_id:
+                self.machine_panel.show_state(st)
+        except Exception as e:
+            print(f"[machine panel] {e}", file=sys.stderr)
+
+    def _mp_seats(self, tab):
+        ctx = self._chat_ctxs.get(tab)
+        seats = self._seats_of(ctx) if ctx is not None else []
+        if len(seats) < 2:
+            return []
+        pool = self._model_pool()
+        return [{"alias": n, "name": self._seat_label(n),
+                 "model": (pool.get(n) or {}).get("model") or self._seat_label(n),
+                 "color": self._SEAT_COLOURS[i % len(self._SEAT_COLOURS)],
+                 "state": "waiting"} for i, n in enumerate(seats)]
+
+    def _mp_show_active(self):
+        if getattr(self, "machine_panel", None) is None:
+            return
+        from machine_panel import fresh_state
+        st = self._mp_states.get(self._active_tab_id) or fresh_state()
+        if not st.get("running"):
+            st["seats"] = self._mp_seats(self._active_tab_id)
+        self.machine_panel.show_state(st)
+
     def _msg_head(self, label, color=None, ts=None, sub=""):
         return _msg_head_html(label, color, ts, sub)
 
@@ -7215,6 +7277,9 @@ enabled = true
                     ring=(self._COUNCIL_COL if n == opener else None))
                 b.clicked.connect(lambda _c=False, n=n, b=b, own=(i == 0):
                                   self._seat_menu(n, b, own))
+                b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                b.customContextMenuRequested.connect(
+                    lambda _p, n=n, b=b, own=(i == 0): self._seat_menu(n, b, own))
                 row.addWidget(b)
             add = self._round_button("+", "#0e171a", t("council.p_add_tip"),
                                      fg="#e6edf7")
@@ -7228,6 +7293,13 @@ enabled = true
                 vote.setText("✓")
             vote.clicked.connect(lambda _c=False: self._council_vote_now())
             row.addWidget(vote)
+            out = self._round_button("×", "transparent", t("council.p_remove_all"),
+                                     fg=UI["red"])
+            out.setStyleSheet(out.styleSheet().replace(
+                "border:none", f"border:1px solid {UI['line2']}"))
+            out.clicked.connect(lambda _c=False, ns=list(seats[1:]):
+                                [self._participants_remove(x) for x in ns])
+            row.addWidget(out)
             who = QLabel(t("council.p_who", who=", ".join(
                 self._seat_label(n) for n in seats)))
             who.setStyleSheet("color:#e6edf7; font-size:12px; padding-left:6px;")
@@ -7257,8 +7329,17 @@ enabled = true
             a = menu.addAction(t("council.p_none"))
             a.setEnabled(False)
         for n in cands:
-            a = menu.addAction(f"{n}  ·  {(pool.get(n) or {}).get('model') or ''}")
+            a = menu.addAction(f"+  {n}  ·  {(pool.get(n) or {}).get('model') or ''}")
             a.triggered.connect(lambda _c=False, n=n: self._participants_add(n))
+        inside = [n for n in seats[1:]]
+        if inside:
+            menu.addSeparator()
+            for n in inside:
+                a = menu.addAction(f"−  {t('council.p_remove')}: {n}")
+                a.triggered.connect(lambda _c=False, n=n: self._participants_remove(n))
+            a = menu.addAction(t("council.p_remove_all"))
+            a.triggered.connect(lambda _c=False, ns=list(inside):
+                                [self._participants_remove(x) for x in ns])
         if anchor is not None:
             menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
         else:
@@ -7281,6 +7362,7 @@ enabled = true
         ctx.participants = list(ctx.participants or []) + [hit]
         self.add_message(t("council.p_added", name=hit), "system")
         self._render_participants()
+        self._mp_show_active()
         self._render_chat_tabs()
         return True
 
@@ -7298,6 +7380,7 @@ enabled = true
             ctx.council_first = ""
         self.add_message(t("council.p_removed", name=hit), "system")
         self._render_participants()
+        self._mp_show_active()
         self._render_chat_tabs()
         return True
 
@@ -7919,7 +8002,8 @@ enabled = true
             if not txt:
                 continue
             if role == "user":
-                out.append({"who": "person", "text": txt})
+                if _said_by_person(m):
+                    out.append({"who": "person", "text": txt})
             elif re.match(r"\*\*[^*\n]{1,60}:\*\* ", txt):
                 out.append({"who": "", "text": txt})
             else:
@@ -7968,9 +8052,7 @@ enabled = true
         topic, already = (matter or "").strip(), False
         if not topic:
             hist = list(getattr(ctx, "history", None) or self.conversation_history)
-            said = [m.get("content") for m in hist
-                    if isinstance(m, dict) and m.get("role") == "user"
-                    and isinstance(m.get("content"), str) and m.get("content").strip()]
+            said = [m.get("content") for m in hist if _said_by_person(m)]
             if not said:
                 self.add_message(t("council.err_vote_nothing"), "system")
                 return
@@ -9388,6 +9470,7 @@ enabled = true
                     self._ack_showing_tab = None
                 self._chat_stack.setCurrentIndex(0)
         self._render_participants()
+        self._mp_show_active()
         self._paint_token_meter()
         if getattr(self, "stop_btn", None) is not None:
             self.stop_btn.setVisible(self._task_running)
@@ -14280,7 +14363,7 @@ enabled = true
         cur.insertHtml(self._qa_link_html(rid))
         sb.setValue(keep)
 
-    TU_COLOR = "#6b7b7b"
+    TU_COLOR = "#e6edf7"
     TU_ERROR_COLOR = "#f08a7e"
     _UNFOLDED_TURNS = ("_compact_run",)
 
@@ -14391,7 +14474,11 @@ enabled = true
                 return
         rec["painted"] = True
         ts = datetime.now().strftime("%H:%M:%S")
-        self._append_html_to_tab(tab_id, _quiet_html(self._tu_link_html(rid)))
+        self._append_html_to_tab(tab_id, (
+            f'<br><p style="margin:0;color:#e6edf7;">'
+            f'<span style="color:{UI["teal"]};">●</span>&nbsp;&nbsp;'
+            f'<span style="color:{UI["ink2"]};">{_assistant_label_of(self, tab_id)}</span>'
+            f'&nbsp;&nbsp;{self._tu_link_html(rid)}</p>'))
 
     def _tu_heading(self, rec):
         when = datetime.fromtimestamp(rec.get("t0") or time.time()).strftime("%H:%M:%S")
@@ -19394,6 +19481,7 @@ enabled = true
                         _send_stop()
                     ev = json.loads(line)
                     et = ev.get("event")
+                    self._mp_feed(tab, ev)
                     if et == "turn_start":
                         _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
                         if _sctx is not None:
