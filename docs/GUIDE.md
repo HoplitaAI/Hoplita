@@ -1019,9 +1019,11 @@ SDK carries, signed in as Claude Code signs in, or `ANTHROPIC_API_KEY`. Claude
 Code's sign-in is its own: being signed in to the Claude desktop app is not it.
 Whether it is signed in is asked to Claude Code itself (`claude auth status`).
 When it is not, the tab opens **Sign Claude Code in**, which runs Claude Code's
-own sign-in (`claude auth login`): your browser opens on Anthropic's page, with
-a Claude subscription or an Anthropic Console account; the same address is in
-the dialog to open by hand, and a code the page gives can be pasted there. It
+own sign-in (`claude auth login`), with a Claude subscription or an Anthropic
+Console account: the window opens Anthropic's page in your browser, and the
+code the page shows is pasted back in the dialog. Any browser works, on any
+machine (the dialog copies the address): Claude Code is kept from opening its
+own, whose sign-in returns to a port of the machine the MCP runs on. It
 closes itself once Claude Code is signed in, and a turn refused for want of a
 sign-in opens it too. HOPLITA never sees your password or token, and never
 reads or stores your credentials. It needs Anthropic's Claude Code SDK, which

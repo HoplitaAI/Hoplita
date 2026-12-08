@@ -138,13 +138,20 @@ def install(timeout=900):
 _LOGIN = {"proc": None, "out": "", "url": ""}
 
 
+def _comes_back_here(url):
+    from urllib.parse import parse_qs, urlparse, unquote
+    redir = unquote((parse_qs(urlparse(url).query).get("redirect_uri") or [""])[0])
+    host = urlparse(redir).hostname or ""
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
 def _login_reader(proc):
     import re
     url_re = re.compile(r"https://\S+")
     for line in iter(proc.stdout.readline, ""):
         _LOGIN["out"] = (_LOGIN["out"] + line)[-4000:]
         m = url_re.search(line)
-        if m and not _LOGIN["url"]:
+        if m and not _LOGIN["url"] and not _comes_back_here(m.group(0)):
             _LOGIN["url"] = m.group(0)
 
 
@@ -154,11 +161,14 @@ def login_start(console=False, wait=20):
     if not cli:
         return {"ok": False, "error": "no Claude Code to sign in: the SDK is not installed"}
     login_cancel()
+    env = dict(os.environ)
+    if os.name != "nt":
+        env["BROWSER"] = shutil.which("true") or "/bin/true"
     try:
         proc = subprocess.Popen([cli, "auth", "login", "--console" if console else "--claudeai"],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, bufsize=1,
-                                **_no_console())
+                                env=env, **_no_console())
     except Exception as e:
         return {"ok": False, "error": str(e)}
     _LOGIN.update(proc=proc, out="", url="")

@@ -1,4 +1,5 @@
-from PyQt6.QtCore import QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QVBoxLayout)
 
@@ -59,6 +60,11 @@ class ClaudeSignInDialog(QDialog):
         self.link.setOpenExternalLinks(True)
         self.link.hide()
         lay.addWidget(self.link)
+        self.copy = QPushButton(t("claude.sign_in_copy"))
+        self.copy.clicked.connect(self._copy_link)
+        self.copy.hide()
+        lay.addWidget(self.copy)
+        self._url = ""
 
         self.code_row = QHBoxLayout()
         self.code = QLineEdit()
@@ -100,13 +106,22 @@ class ClaudeSignInDialog(QDialog):
             self.state.setText(t("claude.sign_in_failed", e=str(r.get("error", "?"))[-400:]))
             return
         url = str(r.get("url", ""))
+        self._url = url
         self.link.setText(t("claude.sign_in_link", url=url))
         self.link.show()
+        self.copy.show()
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
         self.code.show()
         self.send.show()
         self.state.setText(t("claude.sign_in_waiting"))
         self._waiting = True
         self.timer.start()
+
+    def _copy_link(self):
+        if self._url:
+            QGuiApplication.clipboard().setText(self._url)
+            self.copy.setText(t("claude.sign_in_copied"))
 
     def _send_code(self):
         code = self.code.text().strip()
@@ -137,6 +152,7 @@ class ClaudeSignInDialog(QDialog):
             QTimer.singleShot(900, self.accept)
             return
         self.link.hide()
+        self.copy.hide()
         self.code.hide()
         self.send.hide()
         self.go.setEnabled(True)
