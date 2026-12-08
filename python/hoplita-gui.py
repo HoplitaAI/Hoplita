@@ -5284,6 +5284,7 @@ enabled = true
         _i = self.tabs.addTab(cron_widget, t("tabs.cron")); self.tabs.setTabIcon(_i, self._svg_icon("tab_cron", "#94a3b8", 18))
 
         tools_widget = QWidget()
+        self._tools_page = tools_widget
         tools_layout = QVBoxLayout(tools_widget)
         tools_layout.setContentsMargins(0, 0, 0, 0)
         self._setup_tools_page(tools_layout)
@@ -5833,6 +5834,8 @@ enabled = true
 
     def _on_tab_changed(self, index):
         self._maybe_refresh_memory(index)
+        if self.tabs.widget(index) is getattr(self, "_tools_page", None):
+            self._refresh_tools_list()
         if getattr(self, "terminal", None) is not None \
                 and self.tabs.widget(index) is self.terminal:
             self.terminal.show_for(self._active_tab_id or "local",
@@ -18156,6 +18159,7 @@ enabled = true
             from config_editor import ConfigEditorDialog
             ConfigEditorDialog(self, self._get_config_path(), t,
                                self._write_config).exec()
+            self._refresh_tools_list()
             return
         except Exception as e:
             print(f"[CONFIG] form editor unavailable ({e}) → raw editor",
