@@ -2388,7 +2388,7 @@
   "cv.ev_model": "llamado",
   "cv.ev_call": "empieza",
   "cv.ev_ok": "termina",
-  "cv.empty": "Aún no ha corrido nada en esta pestaña. Su próximo turno se dibuja aquí mientras ocurre.",
+  "cv.empty": "Su próximo turno se dibuja aquí mientras ocurre: cada llamada al modelo, herramienta y agente, con su tiempo, sus tokens y cómo acabó.",
   "cv.fam_read": "leer",
   "cv.fam_run": "ejecutar",
   "cv.fam_web": "web",

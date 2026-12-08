@@ -2388,7 +2388,7 @@
   "cv.ev_model": "called",
   "cv.ev_call": "started",
   "cv.ev_ok": "finished",
-  "cv.empty": "Nothing has run in this tab yet. Its next turn is drawn here as it happens.",
+  "cv.empty": "Its next turn is drawn here as it happens: every model call, tool and agent, with its time, its tokens and how it ended.",
   "cv.fam_read": "read",
   "cv.fam_run": "run",
   "cv.fam_web": "web",
