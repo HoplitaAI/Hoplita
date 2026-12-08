@@ -1889,6 +1889,10 @@ class ChatCtx:
         self.council_html = ""
         self.council_events = []
         self.council_ack = None
+        self.council_table = []
+        self.council_chat_events = []
+        self.council_brief = None
+        self.council_mode = ""
 
 
 _CMD_USAGE = {
@@ -7094,6 +7098,7 @@ enabled = true
             self.council_web = CouncilWidget()
             self.council_web.set_labels(_council_labels(t))
             self.council_web.bench_changed.connect(self._council_web_bench_changed)
+            self.council_web.action.connect(self._council_web_action)
             outer.addWidget(self.council_web, 1)
             self.council_view.setVisible(False)
             for _w in (glyph, _title, _sub, bench):
@@ -7101,6 +7106,20 @@ enabled = true
             outer.setContentsMargins(0, 0, 0, 8)
         except Exception as e:
             print(f"[council] drawn agora unavailable: {e}", file=sys.stderr)
+        if self.council_web is None:
+            _acts = QHBoxLayout()
+            _acts.setSpacing(8)
+            for _key, _tip, _fn in (("council.v_vote", "council.v_vote_tip",
+                                     self._council_vote),
+                                    ("council.v_new_table",
+                                     "council.v_new_table_tip",
+                                     self._council_new_table)):
+                _b = QPushButton(t(_key))
+                _b.setToolTip(t(_tip))
+                _b.clicked.connect(_fn)
+                _acts.addWidget(_b)
+            _acts.addStretch(1)
+            outer.addLayout(_acts)
 
         self._council_gate_bar = QWidget()
         self._council_gate_bar.setStyleSheet(
@@ -7701,6 +7720,7 @@ enabled = true
                 if self.council_web is not None:
                     self.council_web.set_bench(self._council_web_bench(ctx))
                     self.council_web.load(ctx.council_events)
+                    self.council_web.load_chat(ctx.council_chat_events)
                 self._council_show_gate(ctx.council_ack)
             self._chat_stack.setCurrentIndex(idx)
         _on = self._chat_stack.currentIndex() == idx
@@ -7710,12 +7730,20 @@ enabled = true
     _COUNCIL_PHASE = {"answer": ("council.ph_answer", "#38bdf8"),
                       "critique": ("council.ph_critique", "#f97316"),
                       "reform": ("council.ph_reform", "#a855f7"),
-                      "vote": ("council.ph_vote", "#22c55e")}
+                      "vote": ("council.ph_vote", "#22c55e"),
+                      "chat": ("council.v_table", "#38bdf8")}
 
     def _paint_council_event(self, ev):
-        self.signals.council_event.emit(
-            getattr(self._tls, "tab_id", None) or self._active_tab_id,
-            dict(ev or {}))
+        tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
+        ev = dict(ev or {})
+        if (ev.get("type") == "speak_done" and ev.get("phase") == "chat"
+                and ev.get("produced", True) and not ev.get("passed")
+                and str(ev.get("text") or "").strip()):
+            ctx = self._chat_ctxs.get(tab)
+            if ctx is not None:
+                ctx.council_table.append({"who": str(ev.get("member") or "?"),
+                                          "text": str(ev.get("text"))})
+        self.signals.council_event.emit(tab, ev)
 
     def _council_append(self, tab_id, html):
         ctx = self._chat_ctxs.get(tab_id)
@@ -7816,12 +7844,16 @@ enabled = true
                 f"{_esc(t(key) if key else ev.get('phase', ''))}…</div>"))
         elif et == "speak_done":
             _silent = not ev.get("produced", True)
+            _passed = bool(ev.get("passed"))
             self._council_append(tab_id, self._council_block(
                 ev.get("member", "?"), ev.get("phase", ""),
-                ev.get("text", ""), colour="#ef4444" if _silent else None,
+                "" if _passed else ev.get("text", ""),
+                colour="#ef4444" if _silent else ("#5b6b82" if _passed else None),
                 badge=("<span style='color:#ef4444; font-weight:700;'>  "
                        f"{_esc(t('council.produced_nothing'))}</span>"
-                       if _silent else "")))
+                       if _silent else
+                       (f"<span style='color:#7c8aa3;'>  {_esc(t('council.v_passed'))}</span>"
+                        if _passed else ""))))
         elif et == "speak_failed":
             self._council_append(tab_id, self._council_block(
                 ev.get("member", "?"), ev.get("phase", ""),
@@ -7857,6 +7889,20 @@ enabled = true
             self._council_append(tab_id, (
                 "<div style='color:#ef4444; font-size:12px; margin-top:8px;'>"
                 f"{_esc(t('council.cancelled'))}</div>"))
+        elif et == "chat_you":
+            self._council_append(tab_id, self._council_block(
+                t("council.v_you"), "chat", ev.get("text", ""),
+                colour="#e6edf7"))
+        elif et == "chat_verdict":
+            self._council_append(tab_id, self._council_block(
+                t("council.v_verdict_entry"), "vote", ev.get("text", ""),
+                colour="#d4a54a"))
+        elif et == "chat_clear":
+            ctx = self._chat_ctxs.get(tab_id)
+            if ctx is not None:
+                ctx.council_html = ""
+            if tab_id == self._active_tab_id:
+                self._council_welcome()
         elif et == "clear":
             ctx = self._chat_ctxs.get(tab_id)
             if ctx is not None:
@@ -7893,6 +7939,14 @@ enabled = true
         finally:
             self._council_building = False
 
+    _TABLE_EVENTS = ("chat_open", "chat_done", "chat_cancelled", "chat_you",
+                     "chat_brief", "chat_verdict", "chat_clear")
+
+    def _council_is_table(self, ev, ctx):
+        et = ev.get("type")
+        return (et in self._TABLE_EVENTS or ev.get("phase") == "chat"
+                or (et == "step" and getattr(ctx, "council_mode", "") == "chat"))
+
     def _council_record(self, tab_id, ev):
         ctx = self._chat_ctxs.get(tab_id)
         if ctx is None:
@@ -7901,6 +7955,22 @@ enabled = true
         ev.setdefault("_t", time.time())
         if ev.get("type") == "note" and ev.get("key"):
             ev["text"] = t(ev["key"], **(ev.get("args") or {}))
+        if self._council_is_table(ev, ctx):
+            ev["_table"] = True
+            if ev.get("type") == "chat_clear":
+                ctx.council_chat_events = []
+            else:
+                ctx.council_chat_events.append(ev)
+            web = getattr(self, "council_web", None)
+            idx = getattr(self, "_council_page_idx", None)
+            if (web is None or tab_id != self._active_tab_id or idx is None
+                    or self._chat_stack.currentIndex() != idx):
+                return
+            if ev.get("type") == "chat_clear":
+                web.load_chat([])
+            else:
+                web.push(ev)
+            return
         if ev.get("type") in ("clear", "convene"):
             ctx.council_events = []
         if ev.get("type") != "clear":
@@ -7980,7 +8050,8 @@ enabled = true
             self._council_show_gate(None)
         self._render_chat_tabs()
 
-    def _handle_council_convene(self, topic, already_in_history=False):
+    def _handle_council_convene(self, topic, already_in_history=False,
+                                from_table=False):
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
         ctx = self._chat_ctxs.get(tab)
         _chairs = self._council_pool_names()
@@ -7990,6 +8061,8 @@ enabled = true
         if not members:
             self.thread_msg(t("council.err_no_members"), "error")
             return
+        if ctx is not None:
+            ctx.council_mode = "vote"
         context, _hist = "", None
         if getattr(ctx, "council_context", True):
             context = self._council_context_text(ctx)
@@ -8017,13 +8090,95 @@ enabled = true
                 {"role": "assistant",
                  "content": (final or "") + (("\n\n" + _rec) if _rec else "")})
             self.thread_msg(final, "assistant")
-            self.signals.switch_to_chat.emit(self._emitting_tab())
+            if from_table:
+                if final:
+                    if ctx is not None:
+                        ctx.council_table.append(
+                            {"who": t("council.v_verdict_entry"), "text": final})
+                    self.signals.council_event.emit(
+                        tab, {"type": "chat_verdict", "text": final})
+            else:
+                self.signals.switch_to_chat.emit(self._emitting_tab())
         except Exception as e:
             self.thread_msg(t("council.error", e=e), "error")
             print(f"[COUNCIL] error: {e}", file=sys.stderr)
         finally:
             self._cancel_council_ack(tab)
             self._task_end()
+
+    def _handle_council_chat(self, text, already_in_history=False):
+        tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
+        ctx = self._chat_ctxs.get(tab)
+        _chairs = self._council_pool_names()
+        members = [n for n in (getattr(ctx, "council_members", None) or [])
+                   if n in _chairs]
+        first = getattr(ctx, "council_first", "") or ""
+        if ctx is None or not members:
+            self.thread_msg(t("council.err_no_members"), "error")
+            return
+        ctx.council_mode = "chat"
+        _hist = None
+        if ctx.council_brief is None:
+            ctx.council_brief = (self._council_context_text(ctx)
+                                 if ctx.council_context else "")
+            self.signals.council_event.emit(
+                tab, {"type": "chat_brief", "text": ctx.council_brief})
+        if ctx.council_context:
+            _hist = self._council_messages(ctx, text, already_in_history)
+        thread = list(ctx.council_table)
+        ctx.council_table.append({"who": "person", "text": text})
+        self.signals.council_event.emit(tab, {"type": "chat_you", "text": text})
+        self._task_begin()
+        try:
+            base_url, api_key, model = self._chat_base_endpoint()
+            _payload = {"council": {"mode": "chat", "message": text,
+                                    "thread": thread, "members": members,
+                                    "first": first,
+                                    "context": ctx.council_brief or ""},
+                        "endpoint": {"base_url": base_url, "api_key": api_key,
+                                     "model": model}}
+            if _hist is not None:
+                _payload["messages"] = _hist
+            final = self._stream_turn(_payload, model=model)
+            if not already_in_history:
+                self.conversation_history.append({"role": "user",
+                                                  "content": text})
+            self.conversation_history.append({"role": "assistant",
+                                              "content": final or ""})
+            self.thread_msg(final, "assistant")
+        except Exception as e:
+            self.thread_msg(t("council.error", e=e), "error")
+            print(f"[COUNCIL] table error: {e}", file=sys.stderr)
+        finally:
+            self._task_end()
+
+    def _council_web_action(self, a):
+        kind = str((a or {}).get("type") or "")
+        if kind == "vote":
+            self._council_vote()
+        elif kind == "new_table":
+            self._council_new_table()
+
+    def _council_vote(self):
+        tab = self._active_tab_id
+        ctx = self._chat_ctxs.get(tab)
+        said = [e["text"] for e in (getattr(ctx, "council_table", None) or [])
+                if e.get("who") == "person"]
+        if not said:
+            self.add_message(t("council.err_vote_nothing"), "system")
+            return
+        if not self._spawn_turn(tab, self._handle_council_convene, said[-1],
+                                True, True):
+            self.add_message(t("queue.turn_busy"), "system")
+
+    def _council_new_table(self):
+        tab = self._active_tab_id
+        ctx = self._chat_ctxs.get(tab)
+        if ctx is None:
+            return
+        ctx.council_table = []
+        ctx.council_brief = None
+        self.signals.council_event.emit(tab, {"type": "chat_clear"})
 
     def _council_context_text(self, ctx):
         try:
@@ -17356,7 +17511,7 @@ enabled = true
             self.add_message(help_text, "system")
         elif _on_council:
             if not self._spawn_turn(self._active_tab_id,
-                                    self._handle_council_convene, msg, True):
+                                    self._handle_council_chat, msg, True):
                 self._msg_queue.append((msg, []))
                 self._update_queue_label()
                 self.add_message(t("queue.turn_busy"), "system")
@@ -17670,8 +17825,12 @@ enabled = true
             self.signals.intent_changed.emit(self._active_tab_id or "")
             _ctx.council_html = ""
             _ctx.council_events = []
+            _ctx.council_table = []
+            _ctx.council_chat_events = []
+            _ctx.council_brief = None
             if getattr(self, "council_web", None) is not None:
                 self.council_web.load([])
+                self.council_web.load_chat([])
             _ctx.council_ack = None
             _ctx.sticky = ""
             self._sticky_paint(self._active_tab_id)

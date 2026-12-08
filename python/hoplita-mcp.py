@@ -16147,13 +16147,7 @@ def _council_gate(state, ctx):
     return "again" if str(answer.get("decision") or "") == "again" else "stop"
 
 
-def _run_council(topic, members, first="", context="", ctx=None,
-                 by_model=False):
-    ctx = ctx or getattr(_ORCH, "ctx", None) or OrchestrationCtx()
-    try:
-        from hoplita_council import Council
-    except Exception as e:
-        return {"error": f"council unavailable (hoplita_council.py): {e}"}
+def _council_seating(members, first, ctx, by_model=False):
     seats, first, unknown, benched = _council_members(members, first)
     if unknown:
         return {"error": _tr("council.err_unknown", names=", ".join(unknown),
@@ -16190,7 +16184,10 @@ def _run_council(topic, members, first="", context="", ctx=None,
                 _tr("council.err_same_endpoint_item", who=" + ".join(ms),
                     url=where[ms[0]]["base_url"] or "?",
                     model=where[ms[0]]["model"] or "?") for ms in _dupes))}
+    return seats, first, where, asker
 
+
+def _council_speaker(ctx):
     def speak(member, phase, prompt, rnd):
         import fed_agent as _fa
         sid = f"{member}·{phase}{rnd}·{uuid.uuid4().hex[:4]}"
@@ -16198,6 +16195,22 @@ def _run_council(topic, members, first="", context="", ctx=None,
             text = _subagent_local(prompt, "full", member, ctx, sid,
                                    terminal=False, seat=True)
         return {"text": text, "ok": not _fa.produced_nothing(text)}
+
+    return speak
+
+
+def _run_council(topic, members, first="", context="", ctx=None,
+                 by_model=False):
+    ctx = ctx or getattr(_ORCH, "ctx", None) or OrchestrationCtx()
+    try:
+        from hoplita_council import Council
+    except Exception as e:
+        return {"error": f"council unavailable (hoplita_council.py): {e}"}
+    seated = _council_seating(members, first, ctx, by_model=by_model)
+    if isinstance(seated, dict):
+        return seated
+    seats, first, where, asker = seated
+    speak = _council_speaker(ctx)
 
     def progress(ev):
         ctx.emit({"event": "council", "council": ev})
@@ -16213,6 +16226,34 @@ def _run_council(topic, members, first="", context="", ctx=None,
                     if CONFIG else _COUNCIL_MAX_ROUNDS))
     return council.deliberate(topic, seats, first, context=context, where=where,
                               asked_by=asker)
+
+
+def _run_council_chat(message, thread, members, first="", context="",
+                      ctx=None):
+    ctx = ctx or getattr(_ORCH, "ctx", None) or OrchestrationCtx()
+    try:
+        import hoplita_council as _hc
+    except Exception as e:
+        return {"error": f"council unavailable (hoplita_council.py): {e}"}
+    members = [str(m) for m in (members or []) if m]
+    named = _hc.addressed(message, set(_model_pool()) | {"base"} | set(members))
+    seated = _council_seating(members + [n for n in named if n not in members],
+                              first, ctx)
+    if isinstance(seated, dict):
+        return seated
+    seats, first, where, _asker = seated
+    first = first if first in members else (members[0] if members else first)
+    _thread = [{"who": str(e.get("who") or ""), "text": str(e.get("text") or "")}
+               for e in (thread or []) if isinstance(e, dict)]
+
+    def progress(ev):
+        ctx.emit({"event": "council", "council": ev})
+
+    council = _hc.Council(speak_fn=_council_speaker(ctx), progress_fn=progress,
+                          cancel_fn=ctx.cancel)
+    return council.converse(message, _thread,
+                            [m for m in members if m in seats], first,
+                            context=context, where=where, named=named)
 
 
 def tool_call_council(topic, members=None, first="", context=""):
@@ -16528,6 +16569,32 @@ def _agent_turn_events(req):
                     _c = req.council or {}
                     events.put({"event": "turn_start", "turn_id": turn_id,
                                 "tools": 0, "max_iterations": 1})
+                    if str(_c.get("mode") or "") == "chat":
+                        res = _run_council_chat(str(_c.get("message") or ""),
+                                                _c.get("thread") or [],
+                                                _c.get("members") or [],
+                                                str(_c.get("first") or ""),
+                                                str(_c.get("context") or ""),
+                                                ctx=orch_ctx)
+                        _hands_turn_end(turn_id, events.put)
+                        if res.get("error"):
+                            events.put({"event": "error", "error": res["error"],
+                                        "iterations": 1})
+                        elif cancel_ev.is_set() and not res.get("replies"):
+                            events.put({"event": "cancelled", "iterations": 1})
+                        else:
+                            _txt = hoplita_council.render_chat(res)
+                            if any(s_ in _txt for s_ in fed_agent.RECORD_SENTINELS):
+                                _txt = fed_agent._rtr("chat.turn_echo_dead")
+                            events.put({"event": "reply", "iterations": 1,
+                                        "reply": _txt, "chatted": True,
+                                        "table": [
+                                            {"member": r.get("member"),
+                                             "text": r.get("text", ""),
+                                             "produced": bool(r.get("produced")),
+                                             "passed": bool(r.get("passed"))}
+                                            for r in res.get("replies") or []]})
+                        return
                     res = _run_council(str(_c.get("topic") or ""),
                                        _c.get("members") or [],
                                        str(_c.get("first") or ""),

@@ -42,7 +42,7 @@ The source tree. `install.py` copies the contents of `python/` flat into the ins
 | `python/hoplita-mcp.py` | The MCP server (FastAPI): tools, the agentic loop, vault, RAG, CRON, firewall, external-MCP router, REST API |
 | `python/hoplita-gui.py` | The desktop GUI (PyQt6): chat tabs, notes, TODO, CRON, memory, credentials, firewall, canvas, code view |
 | `python/fed_agent.py` | The agentic loop that runs inside the MCP. The GUI and the CLI only draw what it streams |
-| `python/hoplita_council.py` | The COUNCIL: several models deliberating by turns on one matter — answer → examine on two criteria → reformulate → vote. Driven by the MCP; the clients draw it and answer its gate |
+| `python/hoplita_council.py` | The COUNCIL: several models deliberating by turns on one matter — answer → examine on two criteria → reformulate → vote — and its table, where the person talks with the seats and they answer in turn. Driven by the MCP; the clients draw it and answer its gate |
 | `python/hoplita_orchestrator.py` | Multi-agent orchestrator (planner → parallel sub-agents → synthesis), with per-sub-task model assignment. Driven by the MCP; the clients draw the plan and answer its approval |
 | `python/hoplita_llmcfg.py` | The one rule for which model runs what (base, roles, vision, `extra_body`) and the INI reader/writer |
 | `python/hoplita_prompts.py` | Every text the program sends to a model, in one file |
@@ -666,7 +666,7 @@ Council) switch the chat area to a page of the active tab, and pressing one agai
 |------|---------------|
 | **Agents** | The multi-agent board: sub-task cards + dependency graph, with the model assigned to each. On top, the 🧭 band with the turn's intent list (metacognition), crossed out live |
 | **Code** | The code view of the active chat tab: project, changes, editor, symbols, history, search, the VERIFY and CO-WORK pages, and the 🧭 whiteboard page. Its own section below |
-| **Council** | Your models deliberating by turns on whatever you put to them. Its own section below |
+| **Council** | A table where you talk with your models, and the deliberation that puts a matter to their vote. Its own section below |
 
 And one special chat tab, **⏰ CRON**: where the crons land — their output, and a supervisor scoped to your jobs. It is born when something happens, not at startup.
 
@@ -706,12 +706,30 @@ takes it back to edit (out of the turn's hands while it has not read it) and
 and the session is stored encrypted and synced. The ⏰ CRON tab is a special case:
 a singleton, and it only exists from the moment a cron fires or you open it.
 
-## The 🏛 COUNCIL — several models, one matter, and a vote
+## The 🏛 COUNCIL — several models, one table, and a vote
 
 It is not a tab. It is a **page of the chat**, reached with **Council** on the federation line,
 next to **Agents** and **Code**, so it shares the chat's input, `/commands`, history and
 loop. What you type with the page open does not go to the chat model: it goes
-to the bench.
+to the table, where the models you seated sit.
+
+**The table is a conversation you take part in.** Every message you write is
+answered by the seats **in turn**: the one that opens first, then the rest,
+each reading what the ones before it said to that same message, so the second
+voice can build on, correct or contradict the first. A seat with nothing to
+add says so and is shown as a single quiet line instead of a paragraph that
+repeats the others. Write **`@name`** and only that seat answers (and, named,
+it may not pass); name a model of the pool that is not sitting and it sits for
+that message; `@all` is everybody. The seats are different models, not one
+model given different roles: one model told it is two people disagrees with
+itself in the same places, which is why a seat is always a model of its own.
+Every seat is a full sub-agent with its tools, as in a deliberation. What they
+say lands in the conversation too, signed, so the chat can be asked about it
+later. **New table** empties it; what was said stays in the chat.
+
+**Put it to the vote** turns the last thing you said at the table into a
+matter for the deliberation below, with the table's conversation as its
+background; the verdict comes back to the table and you stay there.
 
 **It is not about code, nor about anything else in particular.** A decision,
 a text, a plan, a diagnosis, a doubt, a purchase, an argument. Nothing in the

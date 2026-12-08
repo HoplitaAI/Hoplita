@@ -14,6 +14,13 @@ PHASE_ANSWER = "answer"
 PHASE_CRITIQUE = "critique"
 PHASE_REFORM = "reform"
 PHASE_VOTE = "vote"
+PHASE_CHAT = "chat"
+
+PASS_MARK = "[PASS]"
+_PASS = re.compile(r"^[\s*_`>]*\[\s*pass\s*\]", re.I)
+_PASS_MAX = 160
+_MENTION = re.compile(r"(?<![\w.@])@([\w][\w.\-]*)")
+_EVERYONE = {"all", "todos", "todas", "everyone", "everybody"}
 
 _VOTE_WORD = re.compile(r"pl[aá]c[eé]t", re.I)
 _VOTE_LINE = re.compile(r"^[\s>*_#-]*(?:voto|vote)\s*[*_]*\s*[:：]\s*(.+?)"
@@ -67,7 +74,7 @@ class Council:
         except Exception:
             pass
 
-    def _one(self, member, phase, prompt, rnd):
+    def _one(self, member, phase, prompt, rnd, extra_of=None):
         self._emit(type="speak_start", phase=phase, member=member, round=rnd)
         try:
             res = self.speak(member, phase, prompt, rnd)
@@ -86,8 +93,14 @@ class Council:
                     text, produced = text2, True
             except Exception:
                 pass
+        extra = {}
+        if extra_of is not None:
+            try:
+                extra = dict(extra_of(text, produced) or {})
+            except Exception:
+                extra = {}
         self._emit(type="speak_done", phase=phase, member=member, round=rnd,
-                   text=text, produced=produced)
+                   text=text, produced=produced, **extra)
         return text, produced
 
     @staticmethod
@@ -249,11 +262,114 @@ class Council:
                 "rounds": rounds, "stopped": stopped, "cancelled": False,
                 "members": members, "first": first}
 
+    def converse(self, message, thread, members, first, context="",
+                 where=None, named=None):
+        members = [m for m in (members or []) if m]
+        named = [m for m in (named or []) if m]
+        if not members and not named:
+            return {"error": _t("council.err_no_members")}
+        message = (message or "").strip()
+        if not message:
+            return {"error": _t("council.err_no_message")}
+        first = first if first in members else (members[0] if members else "")
+        order = named or ([first] + [m for m in members if m != first])
+        table = list(members) + [m for m in named if m not in members]
+        self._emit(type="chat_open", members=table, first=first,
+                   message=message, named=list(named),
+                   where=dict(where or {}))
+        replies = []
+        for m in order:
+            if self.cancel():
+                self._emit(type="chat_cancelled")
+                return {"replies": replies, "members": table, "first": first,
+                        "message": message, "cancelled": True}
+            may_pass = m not in named
+            prompt = _chat_prompt(m, table, thread, message, replies,
+                                  context, may_pass)
+
+            def _extra(text, produced, _may=may_pass):
+                return {"passed": bool(_may and produced and is_pass(text))}
+
+            text, produced = self._one(m, PHASE_CHAT, prompt, 1,
+                                       extra_of=_extra)
+            passed = bool(may_pass and produced and is_pass(text))
+            replies.append({"member": m, "text": "" if passed else text,
+                            "produced": produced, "passed": passed})
+        self._emit(type="chat_done",
+                   spoke=[r["member"] for r in replies
+                          if r["produced"] and not r["passed"]])
+        return {"replies": replies, "members": table, "first": first,
+                "message": message, "cancelled": False}
+
     def _cancelled(self, first, answer, members, rounds=None):
         self._emit(type="cancelled")
         return {"answer": answer or "", "placet": False, "dissent": [],
                 "rounds": rounds or [], "stopped": True, "cancelled": True,
                 "members": members, "first": first}
+
+
+def is_pass(text):
+    s = str(text or "").strip()
+    return bool(s) and len(s) <= _PASS_MAX and bool(_PASS.match(s))
+
+
+def addressed(message, names):
+    known = {str(n).lower(): n for n in (names or [])}
+    out = []
+    for w in _MENTION.findall(str(message or "")):
+        w = w.rstrip(".-")
+        if w.lower() in _EVERYONE:
+            return []
+        n = known.get(w.lower())
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def _chat_prompt(member, table, thread, message, replies, context, may_pass):
+    person = _t("prompts.council_chat_person")
+
+    def line(who, text):
+        return f"{person if who == 'person' else who}: {str(text).strip()}"
+
+    others = [m for m in table if m != member]
+    parts = [_t("prompts.council_chat_user", member=member,
+                others=", ".join(others) or "—")]
+    if (context or "").strip():
+        parts.append(_t("prompts.council_context", context=str(context).strip()))
+    said = [line(e.get("who"), e.get("text")) for e in (thread or [])
+            if isinstance(e, dict) and str(e.get("text") or "").strip()]
+    if said:
+        parts.append(_t("prompts.council_chat_thread", thread="\n\n".join(said)))
+    parts.append(_t("prompts.council_chat_message", message=message))
+    now = [line(r["member"], r["text"]) for r in replies
+           if r.get("produced") and not r.get("passed")
+           and str(r.get("text") or "").strip()]
+    if now:
+        parts.append(_t("prompts.council_chat_so_far", said="\n\n".join(now)))
+    parts.append(_t("prompts.council_chat_open", mark=PASS_MARK) if may_pass
+                 else _t("prompts.council_chat_named"))
+    return "\n\n".join(parts)
+
+
+def render_chat(res):
+    if not isinstance(res, dict):
+        return str(res or "")
+    if res.get("error"):
+        return str(res["error"])
+    out = []
+    for r in res.get("replies") or []:
+        m = r.get("member", "?")
+        if r.get("passed"):
+            out.append(_t("council.chat_passed", member=m))
+        elif not r.get("produced"):
+            out.append(_t("council.chat_silent", member=m))
+        else:
+            out.append(_t("council.chat_line", member=m,
+                          text=str(r.get("text") or "").strip()))
+    if res.get("cancelled"):
+        out.append(_t("council.cancelled"))
+    return "\n\n".join(out).strip()
 
 
 _RECORD_CHARS = 1400
