@@ -2939,5 +2939,6 @@
   "term.rename": "Rename terminal",
   "term.rename_prompt": "Name:",
   "term.close_tip": "Close this terminal",
+  "term.failed": "Opening a terminal failed: {error}",
   "term.empty": "No terminals in this conversation: + opens one"
 }

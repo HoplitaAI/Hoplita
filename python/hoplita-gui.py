@@ -5286,7 +5286,8 @@ enabled = true
                     labels={"of": t("term.of"), "new_tip": t("term.new_tip"),
                             "rename": t("term.rename"),
                             "rename_prompt": t("term.rename_prompt"),
-                            "empty": t("term.empty"), "close_tip": t("term.close_tip")},
+                            "empty": t("term.empty"), "close_tip": t("term.close_tip"),
+                            "failed": t("term.failed")},
                     css={"bar": f"#termHead{{background:{u['panel']};"
                                 f"border-bottom:1px solid {u['line2']};}}"
                                 f"QTabBar::tab{{background:transparent;color:{u['ink2']};"
@@ -5306,6 +5307,7 @@ enabled = true
                          "label": f"color:{u['ink']};font-size:12px;padding-right:6px;"})
                 self.terminal.show_for(getattr(self, "_active_tab_id", None) or "local",
                                        self._terminal_owner_title())
+                self.terminal.ensure_one()
                 _i = self.tabs.addTab(self.terminal, t("tabs.terminal")); self.tabs.setTabIcon(_i, self._svg_icon("tab_terminal", "#94a3b8", 18))
             except Exception as e:
                 import traceback
@@ -5854,6 +5856,9 @@ enabled = true
         if e is None and create and which in (None, "") \
                 and not self.terminal.terminals(chat):
             e = self.terminal.open_terminal(chat)
+            if e is None:
+                return None, None, {"error": "The terminal could not be opened: "
+                                             f"{self.terminal.failed}"}
             i = 0
         if e is None:
             have = [f"{n + 1} {x['name']}" for n, x in enumerate(self.terminal.terminals(chat))]
@@ -5869,6 +5874,8 @@ enabled = true
             return {"terminals": self._term_list(chat)}
         if tool_name == "terminal_open":
             e = self.terminal.open_terminal(chat, a.get("name") or "")
+            if e is None:
+                return {"error": f"The terminal could not be opened: {self.terminal.failed}"}
             n = self.terminal.terminals(chat).index(e) + 1
             if a.get("command"):
                 self._term_wait(0.6)

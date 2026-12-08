@@ -2939,5 +2939,6 @@
   "term.rename": "Renombrar terminal",
   "term.rename_prompt": "Nombre:",
   "term.close_tip": "Cerrar esta terminal",
+  "term.failed": "No se pudo abrir la terminal: {error}",
   "term.empty": "Esta conversación no tiene terminales: + abre una"
 }

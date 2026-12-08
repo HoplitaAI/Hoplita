@@ -1,4 +1,6 @@
+import sys
 import threading
+import traceback
 
 from PyQt6.QtCore import Qt, QThread, QCoreApplication, pyqtSignal
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabBar,
@@ -19,6 +21,7 @@ class TerminalTabs(QWidget):
         self._groups = {}
         self._chat = None
         self._title = ""
+        self.failed = ""
         self._gui_call.connect(lambda box: box["run"]())
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -63,7 +66,8 @@ class TerminalTabs(QWidget):
 
     def on_gui(self, fn, timeout=30):
         app = QCoreApplication.instance()
-        if app is None or QThread.currentThread() is app.thread():
+        if app is None or threading.current_thread() is threading.main_thread() \
+                or QThread.currentThread() == app.thread():
             return fn()
         box = {"ev": threading.Event(), "out": None, "err": None}
 
@@ -96,7 +100,17 @@ class TerminalTabs(QWidget):
     def open_terminal(self, chat, name="", focus=False):
         def make():
             grp = self._groups.setdefault(chat, [])
-            e = {"name": self._unique(chat, str(name or "").strip()), "w": self._make()}
+            try:
+                w = self._make()
+            except Exception as ex:
+                self.failed = f"{type(ex).__name__}: {ex}"
+                print(f"[TERMINAL] could not open a terminal: {self.failed}\n"
+                      f"{traceback.format_exc()}", file=sys.stderr)
+                if chat == self._chat:
+                    self._render()
+                return None
+            self.failed = ""
+            e = {"name": self._unique(chat, str(name or "").strip()), "w": w}
             grp.append(e)
             self.stack.addWidget(e["w"])
             if chat == self._chat:
@@ -185,6 +199,10 @@ class TerminalTabs(QWidget):
         self.bar.blockSignals(False)
         self.owner.setText(self._L.get("of", "{title}").format(title=self._title))
         if not grp:
+            self._empty.setText(self._L.get("empty", "") + (
+                "\n\n" + self._L.get("failed", "{error}").format(error=self.failed)
+                if self.failed else ""))
+            self._empty.setWordWrap(True)
             self.stack.setCurrentWidget(self._empty)
             return
         cur = min(max(cur, 0), len(grp) - 1)
