@@ -1846,20 +1846,27 @@ def _apply_intent(items, args):
     args = args if isinstance(args, dict) else {}
 
     def _clean(goals):
-        out = []
+        out, bad = [], 0
         for g in (goals if isinstance(goals, (list, tuple)) else [goals]):
+            if g is not None and not isinstance(g, (str, int, float)):
+                bad += 1
+                continue
             g = str(g or "").strip()[:_INTENT_GOAL_CHARS]
             if g:
                 out.append(g)
-        return out
+        if bad:
+            notes.append(f"{bad} goal(s) were not strings and were not taken: "
+                         "each goal is plain text, e.g. set=[\"Read the notes\"]")
+        return out, bad
 
     if "set" in args:
-        fresh = _clean(args.get("set"))[:_INTENT_MAX_ITEMS]
-        items[:] = [{"id": i + 1, "goal": g, "status": "pending"}
-                    for i, g in enumerate(fresh)]
-        changed = True
+        fresh, bad = _clean(args.get("set"))
+        if not bad:
+            items[:] = [{"id": i + 1, "goal": g, "status": "pending"}
+                        for i, g in enumerate(fresh[:_INTENT_MAX_ITEMS])]
+            changed = True
     if args.get("add"):
-        for g in _clean(args.get("add")):
+        for g in _clean(args.get("add"))[0]:
             if len(items) >= _INTENT_MAX_ITEMS:
                 notes.append(f"list is full ({_INTENT_MAX_ITEMS}) — rewrite it "
                              "with set instead of growing it")

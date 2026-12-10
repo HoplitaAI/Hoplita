@@ -3999,7 +3999,8 @@ def tool_fed_shared_overview():
     return {"ok": True, "folders": out["folders"], "projects": out["projects"],
             "public": _fresp.get("public") or [],
             "contacts": [{"handle": c.get("handle"),
-                          "status": c.get("status")} for c in contacts]
+                          "status": c.get("status"),
+                          "online": bool(c.get("online"))} for c in contacts]
                         + [{"handle": p["name"], "status": "local", "local": True,
                             "kind": "local_child"}
                            for p in hoplita_children.load_all()],
@@ -4034,21 +4035,39 @@ def tool_fed_delete_shared(kind, name):
     links = _find_shared_peers(server_url, token, name, kind)
     link_fid = links[0][0] if links else fid
     rtype = "project_del" if kind == "project" else "folder_del"
-    notified = 0
+    keys, unreachable = [], []
     for m in info.get("members", []):
         if m.get("status") != "accepted":
             continue
+        pub, kerr = _trusted_pub(server_url, token, m["handle"])
+        if kerr:
+            unreachable.append({"handle": m["handle"], "why": kerr})
+        else:
+            keys.append((m["handle"], pub))
+    noun = "project" if kind == "project" else "folder"
+    if unreachable:
+        return {"error": f"'{name}' was NOT deleted: the deletion cannot reach "
+                         + ", ".join(u["handle"] for u in unreachable)
+                         + ", who would keep their copy. Nothing was sent; "
+                         f"the {noun} is intact.",
+                "unreachable": unreachable}
+    notified, failed = [], []
+    for handle, pub in keys:
         try:
-            pub, kerr = _trusted_pub(server_url, token, m["handle"])
-            if kerr:
-                continue
             payload = {"kind": kind, "name": name, "folder_id": fid}
-            blob = inbound.seal(m["handle"], pub, rtype, payload, rid=fid)
-            fed.server_send_envelope(server_url, token, m["handle"], rtype,
+            blob = inbound.seal(handle, pub, rtype, payload, rid=fid)
+            fed.server_send_envelope(server_url, token, handle, rtype,
                                      blob, {"folder_id": fid})
-            notified += 1
-        except Exception:
-            continue
+            notified.append(handle)
+        except Exception as e:
+            failed.append({"handle": handle, "why": str(e)})
+    if failed:
+        return {"error": f"'{name}' is only partly deleted: the deletion did not "
+                         "reach " + ", ".join(f["handle"] for f in failed)
+                         + ". The links and your copy are kept: delete for "
+                         "everyone again to reach them.",
+                "notified": notified, "unreachable": failed}
+    notified = len(notified)
     try:
         _with_relogin(lambda: fed.server_unshare_folder(
             _store().data["server_url"], _store().data["token"], link_fid))

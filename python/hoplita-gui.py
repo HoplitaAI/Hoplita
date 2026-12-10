@@ -2353,6 +2353,8 @@ class ChatAssistantWindow(QMainWindow):
     def _fed_action(self, tool, args):
         def done(res):
             print(f"[FED-GUI] {tool} → {res if isinstance(res, str) else 'ok'}")
+            if isinstance(res, str) and res.startswith("❌"):
+                self.add_message(res, "system")
             self._fed_cache_refresh()
         self._bg(lambda: self._mcp_call(tool, args), done)
 

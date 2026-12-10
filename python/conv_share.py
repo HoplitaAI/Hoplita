@@ -533,9 +533,12 @@ def on_event(w, peer, ev):
             w._tabs_working_check()
         elif k == "user_message":
             author = e.get("author") or host
-            if author == tab.get("_me") or (author != host and e.get("text") == tab.get("_said")):
+            text = e.get("text", "")
+            if author != host and text.startswith(f"[{author}] "):
+                text = text[len(author) + 3:]
+            if author != host and text == tab.get("_said"):
                 return
-            w._append_html_to_tab(tid, w._chat_frag(e.get("text", ""), GUEST_COLOR, author))
+            w._append_html_to_tab(tid, w._chat_frag(text, GUEST_COLOR, author))
         elif k == "council":
             c = e.get("council") or {}
             if c.get("phase") == "chat" and c.get("type") == "speak_done" \

@@ -365,7 +365,10 @@ To see who has the folder, right-click it:
 
 - **The owner** sees **👥 Shared with N**, with each member (✓ accepted,
   ⏳ pending) and **— Remove** to drop one member. **🗑 Delete for everyone**
-  deletes the folder for every member, after a confirmation.
+  deletes the folder for every member, after a confirmation. If the deletion
+  cannot reach an accepted member (their key on the server does not match the
+  one you signed, or the server cannot be reached), nothing is deleted: the
+  chat names who and why, and the folder stays shared until you try again.
 - **A member** sees **👤 Shared by alice**, then **🚪 Leave (keep my copy)** or
   **🚪🗑 Leave and delete my copy**.
 
