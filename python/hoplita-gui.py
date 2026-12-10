@@ -1961,9 +1961,20 @@ def _said_by_person(m):
 
 def _assistant_label_of(win, tab_id=None):
     try:
-        return win._seat_label(win._own_seat())
+        own = win._seat_label(win._own_seat())
     except Exception:
-        return t("label.assistant")
+        own = t("label.assistant")
+    try:
+        ctx = win._chat_ctxs.get(tab_id or win._active_tab_id)
+        served = str((getattr(ctx, "last_llm_call", None) or {}).get("model")
+                     or "").strip()
+        if served and served != str(win._chat_base_endpoint()[2] or "").strip():
+            alias = next((n for n, m in win._model_pool().items()
+                          if str(m.get("model") or "").strip() == served), None)
+            return win._seat_label(alias) if alias else served
+    except Exception:
+        pass
+    return own
 
 
 def app_stylesheet():
