@@ -359,6 +359,37 @@ class SqlStore:
         return [{"rowid": r[0], "session": r[1], "role": r[2], "text": r[3],
                  "ts": r[4]} for r in rows]
 
+    EXCHANGE_REACH = 400
+
+    def message_exchange(self, rowid):
+        if not self.fts:
+            return {}
+        r = int(rowid)
+        reach = self.EXCHANGE_REACH
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT session FROM msgs_fts WHERE rowid = ?", (r,)).fetchone()
+            if row is None:
+                return {}
+            session = row[0]
+
+            def one(where, args, order):
+                x = self._conn.execute(
+                    "SELECT rowid, session, role, text, ts FROM msgs_fts"
+                    f" WHERE session = ? AND {where} ORDER BY rowid {order}"
+                    " LIMIT 1", [session] + args).fetchone()
+                return ({"rowid": x[0], "session": x[1], "role": x[2],
+                         "text": x[3], "ts": x[4]} if x else None)
+
+            opened = one("role = 'user' AND rowid <= ? AND rowid >= ?",
+                         [r, r - reach], "DESC")
+            nxt = one("role = 'user' AND rowid > ? AND rowid <= ?",
+                      [r, r + reach], "ASC")
+            end = nxt["rowid"] if nxt else r + reach + 1
+            concluded = one("role = 'assistant' AND rowid >= ? AND rowid < ?",
+                            [r, end], "DESC")
+        return {"opened": opened, "concluded": concluded, "next": nxt}
+
     def forget_messages(self, session=None, rowids=None):
         if not self.fts:
             return 0

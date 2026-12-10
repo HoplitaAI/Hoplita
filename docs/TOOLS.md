@@ -216,7 +216,7 @@ A conversation can leave work running and go on, or end its turn and be woken. E
 
 | Tool | Args | What it does |
 |---|---|---|
-| `session_search` | `query` `limit?` `session?` `context?` `include_machinery?` | Searches everything ever said, verbatim, across all past conversations; each hit comes with the messages around it. `include_machinery=true` also searches what the tools did (each turn's record) and the summaries compactions produced. |
+| `session_search` | `query` `limit?` `session?` `context?` `include_machinery?` | Searches everything ever said, verbatim, across all past conversations; each hit comes with the messages around it and its exchange (the message that opened it, the assistant's last words before the next one, and that next message). `include_machinery=true` also searches what the tools did (each turn's record) and the summaries compactions produced. |
 | `session_moments` | `query` `limit?` `window_min?` | Finds the **moments** a subject was discussed (the bursts of messages where all the terms co-occur) rather than single matching lines. |
 | `session_read` | `at` `before?` `after?` | Reads the log **around a marker**: every message a log search returns carries its `at`, and a text cut short names the marker to read on from, the way a file is read from a line. |
 | `session_recall` | `session` `query?` `k?` | Searches inside one saved conversation. |

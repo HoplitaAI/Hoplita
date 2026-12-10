@@ -4386,11 +4386,21 @@ def tool_session_search(query, limit=6, session=None, context=1,
         for h in hits:
             item = {"at": h["rowid"], "session": h["session"], "role": h["role"],
                     "ts": h["ts"], "text": _clip_at(h["text"], 1200, h["rowid"])}
+            shown = {h["rowid"]}
             if context:
                 item["around"] = [
                     {"at": c["rowid"], "role": c["role"], "text": _clip_at(c["text"], 400, c["rowid"])}
                     for c in sql.message_context(h["rowid"], context, context)
                     if c["rowid"] != h["rowid"]]
+                shown |= {c["at"] for c in item["around"]}
+            ex = {}
+            for part, row in (sql.message_exchange(h["rowid"]) or {}).items():
+                if row and row["rowid"] not in shown:
+                    shown.add(row["rowid"])
+                    ex[part] = {"at": row["rowid"], "role": row["role"],
+                                "text": _clip_at(row["text"], 400, row["rowid"])}
+            if ex:
+                item["exchange"] = ex
             out.append(item)
         return {"query": query, "hits": out, "total_logged": sql.messages_count()}
     except Exception as e:
@@ -10931,7 +10941,7 @@ def register_tools():
                                    "fn": lambda a: tool_session_read(a["at"], a.get("before", 3), a.get("after", 3))},
         "session_moments":        {"desc": "Find the MOMENTS you talked about something, not the lines that match. A conversation is a burst of messages about one thing: two common words may each appear everywhere alone, but the few minutes where BOTH appear is the conversation you want — and the answer is usually two messages later. Ranked by how many DISTINCT query terms a block covers, weighted by how rare each is in the whole log. PREFER THIS over session_search when you are looking for a past conversation rather than a single quote.",
                                    "fn": lambda a: tool_session_moments(a["query"], a.get("limit", 4), a.get("window_min", 5))},
-        "session_search":         {"desc": "Search everything ever SAID, verbatim, across all past conversations. No summary, no distiller, no model: the raw log, in milliseconds. Use it for 'what did we decide about X', 'what was that command', 'which one was I going to pick' — and ALWAYS before telling the user there is no record of something. Each hit comes with the messages around it.",
+        "session_search":         {"desc": "Search everything ever SAID, verbatim, across all past conversations. No summary, no distiller, no model: the raw log, in milliseconds. Use it for 'what did we decide about X', 'what was that command', 'which one was I going to pick' — and ALWAYS before telling the user there is no record of something. Each hit comes with the messages around it and with its exchange: the person's message that opened it, the assistant's last words before the next one, and that next message.",
                                    "fn": lambda a: tool_session_search(a["query"], a.get("limit", 6), a.get("session"), a.get("context", 1), a.get("include_machinery", False))},
         "propose_memory_change":  {"desc": "Propose retiring or rewriting one of the user's facts — you do NOT change it, you propose and they decide. For the weekly memory pass: an INTENTION they never came back to may have happened, been dropped, or still stand. REQUIRED: 'quotes', literal lines from the log (get them with session_moments) that show it. If you cannot find any, propose NOTHING — an old intention is not evidence that it happened, and 'I do not know' is the correct answer. action=retire when it no longer applies; action=replace with new_text when it became something else — an intention that was carried out is rewritten as the thing that happened, and stops being an intention.",
                                    "fn": lambda a: tool_propose_memory_change(
