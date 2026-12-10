@@ -3474,6 +3474,10 @@ class ChatAssistantWindow(QMainWindow):
             for _g, _md in sorted(_cs.guests(ctx).items()):
                 acts_rm[pm.addAction(t("conv.menu_remove", who=_g, mode=t(
                     "conv.mode_write" if _md == "write" else "conv.mode_read")))] = _g
+        import review_tray as _rv
+        menu.addSeparator()
+        act_review = menu.addAction(t("review.menu"))
+        act_tray = menu.addAction(t("review.menu_tray"))
         menu.addSeparator()
         _nfw = len(getattr(ctx, "blocked_tools", ()) or ()) if ctx else 0
         act_fw = menu.addAction(
@@ -3514,6 +3518,10 @@ class ChatAssistantWindow(QMainWindow):
                 _cs.invite(self, tab_id)
             elif chosen in acts_rm:
                 _cs.remove_guest(self, tab_id, acts_rm[chosen])
+            elif chosen is act_review:
+                _rv.mark_tab(self, tab_id)
+            elif chosen is act_tray:
+                _rv.open_tray(self)
         finally:
             self._active_tab_id = prev
         if chosen is act_close:
@@ -3571,6 +3579,7 @@ class ChatAssistantWindow(QMainWindow):
         if not ok or not name or name == cur:
             return
         ctx.title = name
+        ctx.title_given = True
         tab["title"] = name
         self._render_chat_tabs()
         if getattr(ctx, "session_uuid", None):
@@ -3977,6 +3986,22 @@ class ChatAssistantWindow(QMainWindow):
             t("rate.thanks_partial", n=len(good)) if verdict == "partial"
             else t("rate.thanks_ok" if verdict == "ok" else "rate.thanks_bad"),
             "system")
+        if verdict != "ok":
+            _rctx = self._chat_ctxs.get(rec.get("tab"))
+            _hist = list(getattr(_rctx, "history", []) or [])
+            _cut_at = len(_hist)
+            _probe = " ".join((rec.get("result") or "").split())[:120]
+            for _i in range(len(_hist) - 1, -1, -1):
+                _m = _hist[_i]
+                _c = _m.get("content") if isinstance(_m, dict) else None
+                if _m.get("role") == "assistant" and isinstance(_c, str) \
+                        and _probe and _probe in " ".join(_c.split()):
+                    _cut_at = _i + 1
+                    break
+            import review_tray as _rv
+            _rv.thumbs_down(self, _hist[:_cut_at], note,
+                            title=getattr(_rctx, "title", "") or "",
+                            session=getattr(_rctx, "session_uuid", "") or "")
         _cjid = rec.get("cron_job_id")
         if _cjid and verdict != "ok" and (note or "").strip():
             self.add_message(t("cron.regen_started"), "system")
@@ -8722,6 +8747,8 @@ enabled = true
                 name = ""
         if not name and getattr(ctx, "job_name", ""):
             name = ctx.title
+        if not name and getattr(ctx, "title_given", False):
+            name = ctx.title
         name = name or self._session_default_name(ctx) or t("chat.tab_local")
         sess = self._session_payload(tab_id, name)
         if sess is None:
@@ -8892,6 +8919,16 @@ enabled = true
         hint.setStyleSheet("QLabel{color:#e6edf7;font-size:12px;"
                            "background:transparent;border:none;}")
         outer.addWidget(hint)
+        import review_tray as _rv
+        _tray = QPushButton(t("review.menu_tray"))
+        _tray.setObjectName("sesstray")
+        _tray.setCursor(Qt.CursorShape.PointingHandCursor)
+        _tray.setStyleSheet(
+            "QPushButton{background:transparent;border:none;color:#60a5fa;"
+            "font-size:12px;text-align:left;padding:0;}"
+            "QPushButton:hover{color:#93c5fd;}")
+        _tray.clicked.connect(lambda: (dlg.accept(), _rv.open_tray(self)))
+        outer.addWidget(_tray, 0, Qt.AlignmentFlag.AlignLeft)
         if not sessions:
             empty = QLabel(t("sess.empty"))
             empty.setStyleSheet("QLabel{color:#64748b;padding:22px;}")
@@ -8955,8 +8992,13 @@ enabled = true
                 "letter-spacing:0.4px;background:transparent;border:none;}")
             _tl.addWidget(title, 1)
             rl.addLayout(_tl)
+            _rv_state = {"queued": "review.state_queued",
+                         "reviewing": "review.state_reviewing",
+                         "done": "review.state_done",
+                         "failed": "review.state_failed"}.get(s.get("review") or "")
             meta = QLabel(f"{s.get('n', 0)} msgs · "
-                          f"{(s.get('updated_at') or '')[:16].replace('T', ' ')}")
+                          f"{(s.get('updated_at') or '')[:16].replace('T', ' ')}"
+                          + (f" · 🔍 {t(_rv_state)}" if _rv_state else ""))
             meta.setStyleSheet("QLabel{color:#e6edf7;font-size:12px;"
                                "background:transparent;border:none;}")
             rl.addWidget(meta)
@@ -8988,6 +9030,21 @@ enabled = true
             star.clicked.connect(lambda _=False, u=uid, on=not _star:
                                  self._star_session(u, on, dlg))
             acts.addWidget(star)
+            _rs = s.get("review") or ""
+            _queued = _rs in ("queued", "reviewing")
+            rv = QPushButton("🔍")
+            rv.setObjectName("sessreview")
+            rv.setToolTip(t("review.card_off") if _queued else t("review.card_on"))
+            rv.setFixedSize(38, 26)
+            rv.setCursor(Qt.CursorShape.PointingHandCursor)
+            rv.setStyleSheet(_icon_css % "#60a5fa"
+                             + ("QPushButton{border-color:#60a5fa;}" if _queued else ""))
+            rv.setEnabled(_rs != "reviewing")
+            rv.clicked.connect(lambda _=False, u=uid, ti=s.get("title") or "",
+                               on=not _queued: _rv.mark_session(
+                                   self, u, ti, on,
+                                   done=lambda: (dlg.accept(), self._open_sessions_dialog())))
+            acts.addWidget(rv)
             acts.addStretch()
             rl.addLayout(acts)
             il.addWidget(row)
@@ -9523,6 +9580,7 @@ enabled = true
         tid = self._make_local_tab(title=t("claude.tab_title"))
         ctx = self._chat_ctxs.get(tid)
         if ctx is not None:
+            ctx.title_given = False
             ctx.engine = "claude_code"
         self._render_chat_tabs()
         self.add_message(t("claude.tab_born", cli=(st or {}).get("cli") or t("claude.cli_bundled")),
@@ -9589,8 +9647,10 @@ enabled = true
         self._local_tab_seq += 1
         n = self._local_tab_seq
         tid = f"local:{n}"
+        named = bool(title)
         title = title or t("chat.tab_local_n", n=n + 1)
         self._chat_ctxs[tid] = ChatCtx(tid, title)
+        self._chat_ctxs[tid].title_given = named
         self._chat_tabs.append({"id": tid, "kind": "local", "peer": None,
                                 "title": title, "history_ref": True})
         self._render_chat_tabs()

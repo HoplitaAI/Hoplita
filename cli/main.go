@@ -456,10 +456,18 @@ func showHelp() {
   /compact   fold the old part of this session's context into a summary now
   /memory    the weekly pass: pending proposals + what it applied
              (/memory run | ok <id> | no <id> | undo <id>)
+  /review    the review queue and its proposals (add [note] | bad [note]
+             | now | apply <id> | dismiss <id> | remove <item>)
+  /google    Google accounts (client | products <list> | add | default <address>
+             | remove <address>)
+  /mcp       MCP servers (add <name> <address> [key] [--client] | signin <name>
+             | signout <name> | remove <name>)
   /clear     clear the screen
   /quit      exit (/q and /exit too)
 
-Anything else goes to the LLM in agentic mode.
+Anything else goes to the LLM in agentic mode. The window's own commands
+(/add, /vote, /browse…) are answered here, not sent; an unknown command
+typed alone is not sent either.
 The LLM has full access to the MCP's tools — to invoke a skill,
 search notes, browse the web, add a fact, etc., just ask it
 in natural language ("remember that my cat is called Pixel").`)
@@ -575,6 +583,16 @@ func renderTokenMeter(cfg Config, promptTokens int) {
 	}
 	fmt.Printf("%s[%s] %s/%s (%.0f%%)%s\n",
 		color, bar, fmtTokens(promptTokens), fmtTokens(limit), pct*100, reset)
+}
+
+func contextLimitFor(cfg Config) int {
+	if n := mcpContextLimit(cfg); n > 0 {
+		return n
+	}
+	if cfg.MultiNumCtx > 0 {
+		return cfg.MultiNumCtx
+	}
+	return 20000
 }
 
 func mcpContextLimit(cfg Config) int {
@@ -740,14 +758,7 @@ func main() {
 
 	loadI18n(cfg.Language)
 
-	if cfg.MultiNumCtx <= 0 {
-		if n := mcpContextLimit(cfg); n > 0 {
-			cfg.MultiNumCtx = n
-			fmt.Printf("✓ context_length auto-detected: %d\n", n)
-		} else {
-			cfg.MultiNumCtx = 20000
-		}
-	}
+	cfg.MultiNumCtx = contextLimitFor(cfg)
 
 	fmt.Printf("✓ HOPLITA CLI v%s — %s @ %s, %d tool(s)\n", HOPLITAVersion, cfg.Model, cfg.BaseURL, len(tools))
 	fmt.Println("  /help commands · /quit exit · Ctrl-C for the task in progress")
@@ -779,7 +790,24 @@ func main() {
 		mcpDistill(cfg, segment)
 	}
 
+	var runTurnOnce func(line string)
+
 	runTurn := func(line string) {
+		contextOverflow = false
+		before := len(sessionHistory)
+		runTurnOnce(line)
+		if !contextOverflow {
+			return
+		}
+		contextOverflow = false
+		if len(sessionHistory) > before {
+			sessionHistory = sessionHistory[:before]
+		}
+		sessionHistory = mcpCompact(cfg, sessionHistory)
+		lastExtracted = 0
+		runTurnOnce(line)
+	}
+	runTurnOnce = func(line string) {
 		var answer string
 		var err error
 		taskBegin()
@@ -852,6 +880,10 @@ func main() {
 	reports := make(chan string, 64)
 	go watchReports(cfg, reports)
 
+	readLine := func() string {
+		l, _ := in.ReadString('\n')
+		return strings.TrimRight(l, "\r\n")
+	}
 	for {
 		fmt.Print("> ")
 		line, err := in.ReadString('\n')
@@ -1126,6 +1158,7 @@ func main() {
 				chatModelOverride = arg
 				cfg = cfgWithModel(baseCfg, arg)
 				cfg.modelFixed = true
+				cfg.MultiNumCtx = contextLimitFor(cfg)
 				fmt.Printf("🧠 %s\n", tr("model.switched", "name", arg, "model", m.Model))
 			} else {
 				names := make([]string, 0, len(baseCfg.Pool))
@@ -1138,7 +1171,17 @@ func main() {
 				}
 				fmt.Printf("❌ %s\n", tr("model.unknown", "name", arg, "avail", avail))
 			}
+		case line == "/review" || strings.HasPrefix(line, "/review "):
+			reviewCommand(cfg, strings.TrimSpace(strings.TrimPrefix(line, "/review")), sessionHistory)
+		case line == "/google" || strings.HasPrefix(line, "/google "):
+			googleCommand(cfg, strings.TrimSpace(strings.TrimPrefix(line, "/google")), readLine)
+		case line == "/mcp" || strings.HasPrefix(line, "/mcp "):
+			mcpCommand(cfg, strings.TrimSpace(strings.TrimPrefix(line, "/mcp")), readLine)
 		default:
+			if msg := notForTheModel(line); msg != "" {
+				fmt.Println(msg)
+				break
+			}
 			runTurn(line)
 		}
 	}
@@ -1194,4 +1237,34 @@ func takeReports(in <-chan string) string {
 			return strings.Join(parts, "\n\n")
 		}
 	}
+}
+
+var windowOnly = map[string]bool{
+	"/searchrag": true, "/search": true, "/include": true, "/includeurl": true,
+	"/includeurls": true, "/addtext": true, "/summary": true, "/todo": true,
+	"/fixed": true, "/notes": true, "/browse": true, "/add": true, "/remove": true,
+	"/vote": true, "/multi": true, "/verify": true, "/pin": true, "/why": true,
+	"/watch": true, "/queue": true, "/alert": true, "/creds": true,
+}
+
+func notForTheModel(line string) string {
+	if !strings.HasPrefix(line, "/") {
+		return ""
+	}
+	word := firstWord(line)
+	if windowOnly[strings.ToLower(word)] {
+		return tr("cli.window_only", "cmd", word)
+	}
+	if word != line {
+		return ""
+	}
+	for _, c := range word[1:] {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return ""
+		}
+	}
+	if _, err := os.Stat(word); err == nil {
+		return ""
+	}
+	return tr("cli.unknown_cmd", "cmd", word)
 }

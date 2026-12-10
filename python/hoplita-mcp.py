@@ -2905,6 +2905,9 @@ def _msgs_without_ts(messages):
 def _llm_chat_with_tools(messages, tools, timeout=None,
                          base_url=None, api_key=None, model=None,
                          temperature=None, max_tokens=None, extra=None):
+    if not getattr(_REVIEWING, "on", False):
+        global _LAST_TURN_LLM
+        _LAST_TURN_LLM = time.time()
     if not (base_url and model):
         base_url, api_key, model = _resolve_endpoint("API")
     if not model:
@@ -3196,6 +3199,8 @@ def _extract_and_store_lessons_async(goal, steps, result, feedback, tags,
 import queue as _queue_mod
 _LESSON_EXTRACTION_QUEUE = _queue_mod.Queue()
 _LAST_USER_ACTIVITY = time.time()
+_LAST_TURN_LLM = 0.0
+_REVIEWING = threading.local()
 _LESSON_WORKER_STARTED = False
 _LESSON_WORKER_IDLE_S = 8
 
@@ -3504,6 +3509,8 @@ def init_managers(password):
         import fed_agent
 
         def _spill_tool_result(tool_name, text):
+            if getattr(_REVIEWING, "on", False):
+                return ""
             _title = (f"{WORKING_MEMORY}: {tool_name} "
                       f"{datetime.now().strftime('%H:%M:%S')}")
             try:
@@ -3753,6 +3760,9 @@ def tool_search_web(query):
 def _cmd_cwd(cwd):
     c = _project_path(cwd) if cwd else _turn_project()
     return c if c and os.path.isdir(c) else (cwd or None)
+
+
+WINDOW_TOOLS = ("terminal_tabs", "terminal_open", "terminal_type", "terminal_screen")
 
 
 def _no_terminal():
@@ -10507,6 +10517,15 @@ def tool_chat_session_save(args):
 
 def tool_chat_session_list(args):
     out = []
+    _review_state = {}
+    try:
+        import hoplita_review as _hr
+        if _hr._cfg.get("sql"):
+            for _it in sorted(_hr.items(), key=lambda x: x.get("created", "")):
+                if _it.get("kind") == "conversation" and _it.get("session"):
+                    _review_state[_it["session"]] = _it.get("state", "")
+    except Exception:
+        pass
     for r in _chat_sessions_rows():
         if r.get("deleted"):
             continue
@@ -10517,6 +10536,7 @@ def tool_chat_session_list(args):
                     "pinned_device": r.get("pinned_device") or None,
                     "sync_id": r.get("sync_id") or "",
                     "starred": bool(r.get("starred")),
+                    "review": _review_state.get(r.get("uuid"), ""),
                     "n": len(r.get("history") or [])})
     out.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
     out.sort(key=lambda x: not x.get("starred"))
@@ -12406,6 +12426,80 @@ def _connect_remote_mcp(name, value, api_key):
     return tools
 
 
+_GOOGLE = None
+
+
+def _google():
+    global _GOOGLE
+    if _GOOGLE is None:
+        import hoplita_google
+        _GOOGLE = hoplita_google.Google(
+            lambda k: (_get_sql().meta_get(k) if _get_sql() is not None else "") or "",
+            lambda k, v: _get_sql() is not None and _get_sql().meta_set(k, v))
+    return _GOOGLE
+
+
+def _google_products():
+    import hoplita_google
+    raw = CONFIG.get("GOOGLE", "products", fallback="") if CONFIG else ""
+    return [p for p in (x.strip().lower() for x in (raw or "").split(","))
+            if p in hoplita_google.PRODUCTS]
+
+
+def _google_taken(product):
+    return bool(CONFIG and CONFIG.has_option("MCP_SERVERS", product))
+
+
+def _google_load():
+    global TOOLS, TOOL_PARAMS
+    import hoplita_google
+    g = _google()
+    for p in hoplita_google.PRODUCTS:
+        old = _ext_remote.get(p)
+        if isinstance(old, hoplita_google.Product):
+            _detach_external_mcp(p)
+    if not g.client() or not g.accounts():
+        return
+    prods = [p for p in _google_products() if not _google_taken(p)]
+    made = []
+
+    def _one(p):
+        prod = hoplita_google.Product(g, p, g.accounts())
+        tools = prod.start()
+        made.append((p, prod, tools))
+    ths = [threading.Thread(target=_one, args=(p,), daemon=True) for p in prods]
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join(60)
+    new_t, new_p = dict(TOOLS), dict(TOOL_PARAMS)
+    for p, prod, tools in made:
+        _ext_remote[p] = prod
+        if tools:
+            _register_external_tools(p, tools, into=new_t, params_into=new_p)
+            print(f"[GOOGLE] ✅ {p}: {len(tools)} tools, {len(prod.accounts)} account(s)")
+        else:
+            print(f"[GOOGLE] ❌ {p}: {prod.error[:200]}")
+    TOOL_PARAMS = new_p
+    TOOLS = new_t
+
+
+def _google_status():
+    import hoplita_google
+    g = _google()
+    c = g.client()
+    on = _google_products()
+    prods = {}
+    for p, label in hoplita_google.PRODUCTS.items():
+        d = {"label": label, "on": p in on, "taken": _google_taken(p)}
+        prod = _ext_remote.get(p)
+        if isinstance(prod, hoplita_google.Product):
+            d.update(prod.status())
+        prods[p] = d
+    return {"client": bool(c), "client_id": (c or {}).get("client_id", ""),
+            "accounts": g.accounts(), "products": prods}
+
+
 def _register_external_tools(name, tools, into=None, params_into=None):
     into = TOOLS if into is None else into
     params_into = TOOL_PARAMS if params_into is None else params_into
@@ -12419,7 +12513,9 @@ def _register_external_tools(name, tools, into=None, params_into=None):
                 return _call_external_tool(sn, tn, args)
             return caller
 
-        into[tool_name] = {"desc": f"[{name}] {desc}", "fn": make_caller(name, tool["name"])}
+        into[tool_name] = {"desc": f"[{name}] {desc}", "fn": make_caller(name, tool["name"]),
+                           "read_only": bool((tool.get("annotations") or {})
+                                             .get("readOnlyHint"))}
         params_into[tool_name] = {"properties": schema.get("properties", {}),
                                   "required": schema.get("required", [])}
 
@@ -12652,6 +12748,11 @@ def _ext_mcp_status():
         if rem is not None:
             out[k].update(state=rem.state, transport=rem.transport, error=rem.error,
                           sign_in=rem.state == "sign_in")
+            try:
+                if json.loads(_remote_auth_load(k) or "{}").get("fixed_client"):
+                    out[k]["own_client"] = True
+            except Exception:
+                pass
     return out
 
 
@@ -16469,6 +16570,7 @@ class AgentTurnReq(BaseModel):
     engine_model: str = ""
     local_only: bool = False
     rag_docs: int = 0
+    window: bool = True
 
 
 class AgentQAReq(BaseModel):
@@ -16506,6 +16608,9 @@ def agent_turn(req: AgentTurnReq):
 
 
 def _agent_turn_events(req):
+    if not req.window:
+        req.blocked_tools = list(req.blocked_tools or []) + [
+            n for n in WINDOW_TOOLS if n not in (req.blocked_tools or [])]
     import fed_agent
 
     turn_id = req.turn_id or uuid.uuid4().hex[:12]
@@ -17163,6 +17268,8 @@ class McpExtSaveReq(BaseModel):
     name: str
     value: str
     key: str = ""
+    client_id: str = ""
+    client_secret: str = ""
 
 
 @app.post("/agent/mcp_ext/save")
@@ -17176,12 +17283,21 @@ def agent_mcp_ext_save(req: McpExtSaveReq):
         value = "http:" + value
     if not value.startswith(_EXT_PREFIXES):
         return {"ok": False, "error": "an address (https://…) or stdio:<command>"}
+    if req.client_id.strip() and not value.startswith(("http:", "sse:")):
+        return {"ok": False, "error": "a client id is for a server at an address (https://…)"}
     changes = [{"section": "MCP_SERVERS", "key": name, "value": value}]
     if req.key.strip():
         changes.append({"section": "MCP_SERVERS", "key": f"{name}_key", "value": req.key.strip()})
+    if req.client_id.strip():
+        import hoplita_mcp_remote as _rm
+        _remote_auth_save(name, json.dumps({
+            "client": _rm.fixed_client(req.client_id, req.client_secret),
+            "fixed_client": True}))
     out = tool_edit_my_config(changes=changes, by_person=True)
     if out.get("error"):
         return {"ok": False, "error": out["error"]}
+    if req.client_id.strip():
+        _reattach_external_mcp(name)
     st = _ext_mcp_status().get(name) or {}
     return {"ok": True, "name": name, **st}
 
@@ -17199,8 +17315,83 @@ def agent_mcp_ext_remove(req: McpExtReq):
 
 @app.post("/agent/mcp_ext/sign_out")
 def agent_mcp_ext_sign_out(req: McpExtReq):
-    _remote_auth_save(req.name, "")
+    try:
+        d = json.loads(_remote_auth_load(req.name) or "{}")
+    except Exception:
+        d = {}
+    keep = {"client": d["client"], "fixed_client": True} if d.get("fixed_client") else None
+    _remote_auth_save(req.name, json.dumps(keep) if keep else "")
     return {"ok": True, **_reattach_external_mcp(req.name)}
+
+
+class GoogleReq(BaseModel):
+    client_id: str = ""
+    client_secret: str = ""
+    products: list = []
+    url: str = ""
+    email: str = ""
+
+
+@app.get("/agent/google")
+def agent_google():
+    return {"ok": True, **_google_status()}
+
+
+@app.post("/agent/google/client")
+def agent_google_client(req: GoogleReq):
+    if not req.client_id.strip() or not req.client_secret.strip():
+        return {"ok": False, "error": "the client ID and its secret, both"}
+    _google().set_client(req.client_id, req.client_secret)
+    _google_load()
+    return {"ok": True, **_google_status()}
+
+
+@app.post("/agent/google/products")
+def agent_google_products(req: GoogleReq):
+    import hoplita_google
+    want = [p for p in hoplita_google.PRODUCTS if p in [str(x).lower() for x in req.products]]
+    out = tool_edit_my_config(changes=[{"section": "GOOGLE", "key": "products",
+                                        "value": ", ".join(want)}], by_person=True)
+    if out.get("error"):
+        return {"ok": False, "error": out["error"]}
+    _google_load()
+    return {"ok": True, **_google_status()}
+
+
+@app.post("/agent/google/sign_in")
+def agent_google_sign_in(req: GoogleReq):
+    import hoplita_mcp_remote as _rm
+    prods = _google_products()
+    if not prods:
+        return {"ok": False, "error": "turn on at least one product first"}
+    try:
+        return {"ok": True, "url": _google().sign_in_url(prods), "redirect": _rm.REDIRECT_URI}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300]}
+
+
+@app.post("/agent/google/code")
+def agent_google_code(req: GoogleReq):
+    try:
+        email = _google().finish(req.url)
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300]}
+    _google_load()
+    return {"ok": True, "email": email, **_google_status()}
+
+
+@app.post("/agent/google/remove")
+def agent_google_remove(req: GoogleReq):
+    _google().remove(req.email)
+    _google_load()
+    return {"ok": True, **_google_status()}
+
+
+@app.post("/agent/google/default")
+def agent_google_default(req: GoogleReq):
+    _google().set_default(req.email)
+    _google_load()
+    return {"ok": True, **_google_status()}
 
 
 @app.post("/agent/engine/claude/login")
@@ -19092,6 +19283,276 @@ def feedback(req: FeedbackReq):
     return result
 
 
+
+_REVIEW_BOOT = time.time()
+_REVIEW_THREAD = {"t": None}
+
+
+def _review_cfg(key, fallback):
+    if CONFIG is None or not CONFIG.has_option("REVIEW", key):
+        return fallback
+    try:
+        if isinstance(fallback, bool):
+            return CONFIG.getboolean("REVIEW", key, fallback=fallback)
+        if isinstance(fallback, int):
+            return CONFIG.getint("REVIEW", key, fallback=fallback)
+    except Exception:
+        return fallback
+    return CONFIG.get("REVIEW", key, fallback=fallback)
+
+
+def _review_endpoint(key):
+    alias = str(_review_cfg(key, "") or "").strip()
+    if alias and alias not in ("base", "default") and alias not in _model_pool():
+        print(f"[REVIEW] '{alias}' is not in the pool; {key} uses the base")
+        alias = ""
+    return _orch_model_endpoint(alias, OrchestrationCtx(endpoint={}))
+
+
+def _review_chat(key):
+    b, k, m = _review_endpoint(key)
+
+    def chat(msgs, tools, max_tokens=None):
+        return _llm_chat_with_tools(msgs, tools, base_url=b, api_key=k, model=m,
+                                    max_tokens=max_tokens)
+    return chat
+
+
+def _review_json(prompt, system=None):
+    import fed_agent
+    chat = _review_chat("model")
+    msgs = [{"role": "system", "content": (system + "\n\n" if system else "")
+             + "Answer with the JSON object the request asks for, and nothing else."},
+            {"role": "user", "content": prompt}]
+    for _ in range(2):
+        raw = chat(msgs, None)
+        m_ = (raw or {}).get("message") or {}
+        txt = m_.get("content") or ""
+        rsn = m_.get("reasoning_content") or m_.get("reasoning") or ""
+        for o in fed_agent._json_objects(txt):
+            if isinstance(o, dict):
+                return o
+        if txt.strip() or not rsn.strip():
+            return None
+        msgs = msgs + [{"role": "assistant", "content": rsn[:6000]},
+                       {"role": "user", "content": "That was your reasoning, not an "
+                        "answer. Write ONLY the JSON object now."}]
+    return None
+
+
+def _review_rehearse(messages, extra, cancel):
+    import fed_agent
+    import hoplita_review as _hr
+    try:
+        prepared, _meta = prepare_turn_messages([dict(m) for m in messages])
+    except Exception as e:
+        return {"error": f"the turn could not be prepared: {e}"}
+    if extra:
+        prepared = _inject_block(prepared, extra, stable=True)
+    deleg, rec = _hr.rehearsal_delegate(
+        lambda n, a: fed_agent._execute_tool(n, a), lambda: TOOLS)
+    is_blocked, allowed = _turn_tool_policy()
+    allowed = {n for n in (allowed if allowed is not None else _allowed_tools())
+               if not _hr.unreachable(n)}
+    try:
+        res = fed_agent.run_agentic_turn(
+            messages=prepared, llm_chat=_review_chat("rehearse_model"),
+            delegate=deleg, delegate_names=("*",), is_blocked=is_blocked,
+            allowed_tools=allowed, qa=False, cancel=cancel,
+            max_iterations=max(2, int(_review_cfg("max_iterations", 12))),
+            turn_id=f"review-{uuid.uuid4().hex[:8]}")
+    except Exception as e:
+        return {"error": f"the rehearsal failed: {e}", **rec}
+    reply = (res or {}).get("reply") or ""
+    err = "" if reply else str((res or {}).get("error") or "no answer")
+    return {"reply": reply, "error": err, **rec}
+
+
+def _review_judge(criteria, context, a, b):
+    import fed_agent
+    try:
+        r = fed_agent.judge_compare(_review_chat("model"), criteria,
+                                    [{"case": "1", "input": context,
+                                      "standard": a, "candidate": b}], repeat=2)
+    except ValueError:
+        return None
+    return [{"score": r[0]["standard"]},
+            {"score": r[0]["candidate"], "why": r[0]["why"]}]
+
+
+def _review_apply_lesson(text, source):
+    _add_lesson_with_consolidation({"text": text, "tags": ["review"],
+                                    "confidence": USER_STATED_CONFIDENCE}, source)
+
+
+def _review_apply_skill(title, content, source):
+    r = tool_add_note(_skills_category(), title, content, _system=True)
+    if isinstance(r, dict) and r.get("error"):
+        raise ValueError(r["error"])
+
+
+def _review_session(sid):
+    r = tool_chat_session_load({"uuid": sid})
+    return (r.get("session") or None) if isinstance(r, dict) else None
+
+
+def _review_wire():
+    import hoplita_review as _hr
+    _hr.configure(
+        sql=_get_sql, session=_review_session, json_call=_review_json,
+        rehearse=_review_rehearse, judge=_review_judge,
+        skill_titles=_skill_titles,
+        language=lambda: {"es": "Spanish", "en": "English"}.get(
+            CONFIG.get("APP", "language", fallback="en"), "English"),
+        apply_lesson=_review_apply_lesson, apply_skill=_review_apply_skill)
+    return _hr
+
+
+def _review_run(item_id=None):
+    _rq = _review_wire()
+    started = time.time()
+    _REVIEWING.on = True
+    try:
+        it = _rq.run_next(cancel=lambda: _LAST_TURN_LLM > started, item_id=item_id)
+        if it is not None:
+            print(f"[REVIEW] {it['uuid']} {it.get('state')}: "
+                  f"{len(it.get('findings') or [])} finding(s)", file=sys.stderr)
+        return it
+    except _rq.Yield:
+        print("[REVIEW] a turn needs the model: the review goes back to the queue",
+              file=sys.stderr)
+        return None
+    finally:
+        _REVIEWING.on = False
+
+
+def _review_idle_loop():
+    while True:
+        time.sleep(30)
+        try:
+            if not _review_cfg("enabled", True):
+                continue
+            quiet = time.time() - max(_LAST_TURN_LLM, _REVIEW_BOOT)
+            if quiet < 60 * max(1, int(_review_cfg("idle_minutes", 10))):
+                continue
+            _rq = _review_wire()
+            if not any(r.get("state") == "queued" for r in _rq.items()):
+                continue
+            _review_run()
+        except Exception as e:
+            print(f"[REVIEW] {e}", file=sys.stderr)
+
+
+def _review_start():
+    try:
+        if _get_sql() is None:
+            return
+        _review_wire().recover()
+    except Exception as e:
+        print(f"[REVIEW] {e}", file=sys.stderr)
+        return
+    if _REVIEW_THREAD["t"] is None:
+        _REVIEW_THREAD["t"] = threading.Thread(target=_review_idle_loop, daemon=True,
+                                               name="review")
+        _REVIEW_THREAD["t"].start()
+
+
+class ReviewMarkReq(BaseModel):
+    uuid: str
+    on: bool = True
+    note: str = ""
+
+
+class ReviewConvReq(BaseModel):
+    messages: list
+    note: str = ""
+    title: str = ""
+
+
+class ReviewTurnReq(BaseModel):
+    messages: list
+    note: str = ""
+    title: str = ""
+    session: str = ""
+
+
+class ReviewDecideReq(BaseModel):
+    item: str
+    finding: str
+    action: str
+
+
+class ReviewItemReq(BaseModel):
+    item: str = ""
+
+
+@app.post("/review/mark")
+def review_mark(req: ReviewMarkReq):
+    s = _review_session(req.uuid)
+    if s is None:
+        return {"ok": False, "error": f"no saved session {req.uuid!r}"}
+    return _review_wire().mark_session(req.uuid, req.on, req.note, s.get("title", ""))
+
+
+@app.post("/review/conversation")
+def review_conversation(req: ReviewConvReq):
+    return _review_wire().add_conversation(req.messages, req.note, req.title)
+
+
+@app.post("/review/turn")
+def review_turn(req: ReviewTurnReq):
+    return _review_wire().add_turn(req.messages, req.note, req.title, req.session)
+
+
+@app.get("/review/items")
+def review_items():
+    out = []
+    for r in _review_wire().items():
+        r = {k: v for k, v in r.items() if k != "messages"}
+        out.append(r)
+    return {"items": out}
+
+
+@app.get("/review/proposals")
+def review_proposals():
+    return {"proposals": _review_wire().proposals()}
+
+
+@app.get("/review/status")
+def review_status():
+    st = _review_wire().status()
+    st["enabled"] = bool(_review_cfg("enabled", True))
+    st["idle_minutes"] = int(_review_cfg("idle_minutes", 10))
+    return st
+
+
+@app.post("/review/decide")
+def review_decide(req: ReviewDecideReq):
+    try:
+        return _review_wire().decide(req.item, req.finding, req.action)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.post("/review/remove")
+def review_remove(req: ReviewItemReq):
+    return _review_wire().remove(req.item)
+
+
+@app.post("/review/now")
+def review_now(req: ReviewItemReq):
+    _rq = _review_wire()
+    if _rq.status().get("busy"):
+        return {"started": False, "error": "a review is already running"}
+    if req.item and _rq.get(req.item) is None:
+        return {"started": False, "error": f"no review item {req.item!r}"}
+    if not req.item and not any(r.get("state") == "queued" for r in _rq.items()):
+        return {"started": False, "error": "nothing queued"}
+    threading.Thread(target=_review_run, args=(req.item or None,), daemon=True,
+                     name="review-now").start()
+    return {"started": True}
+
+
 @app.delete("/experience/{exp_id}")
 def experience_delete(exp_id: str):
     global _exp_docs, _exp_meta
@@ -19706,6 +20167,8 @@ if __name__ == "__main__":
         _load_firewall()
         _ensure_venv_in_path()
         _load_external_mcps()
+        _google_load()
+        _review_start()
         register_manager_map()
         import fed_agent as _fa_bg
         hoplita_background.configure(

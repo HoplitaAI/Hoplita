@@ -270,6 +270,11 @@ def _keep_inline_comment(old_line, new_line):
     return f"{new_line}   {m.group(1)}" if m else new_line
 
 
+def _REDIRECT():
+    import hoplita_mcp_remote as _rm
+    return _rm.REDIRECT_URI
+
+
 from hoplita_llmcfg import (set_value, del_key, del_section,
                             _scan, _is_header, repair_ini)
 
@@ -1511,6 +1516,7 @@ class ConfigEditorDialog(QDialog):
         box = QWidget()
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self._google_panel())
         title = QLabel(self._t("cfg.mcp_servers"))
         title.setStyleSheet("color:#e6edf7; font-size:13px; font-weight:600;")
         v.addWidget(title)
@@ -1537,12 +1543,215 @@ class ConfigEditorDialog(QDialog):
         form.addWidget(self._mcp_new_key)
         form.addWidget(go)
         v.addLayout(form)
+        own = QPushButton(self._t("cfg.mcp_own_client"))
+        own.setFlat(True)
+        own.setCursor(Qt.CursorShape.PointingHandCursor)
+        own.setStyleSheet("QPushButton{color:#8fb8ff; font-size:12px; text-align:left;"
+                          " border:none; padding:2px 0;}")
+        v.addWidget(own, 0, Qt.AlignmentFlag.AlignLeft)
+        self._mcp_own_row = QWidget()
+        ov = QVBoxLayout(self._mcp_own_row)
+        ov.setContentsMargins(0, 0, 0, 0)
+        orow = QHBoxLayout()
+        self._mcp_new_cid = QLineEdit()
+        self._mcp_new_cid.setPlaceholderText(self._t("cfg.mcp_client_id"))
+        self._mcp_new_csecret = QLineEdit()
+        self._mcp_new_csecret.setPlaceholderText(self._t("cfg.mcp_client_secret"))
+        self._mcp_new_csecret.setEchoMode(QLineEdit.EchoMode.Password)
+        orow.addWidget(self._mcp_new_cid, 1)
+        orow.addWidget(self._mcp_new_csecret, 1)
+        ov.addLayout(orow)
+        import hoplita_mcp_remote as _rm
+        hint = QLabel(self._t("cfg.mcp_own_client_hint", redirect=_rm.REDIRECT_URI))
+        hint.setWordWrap(True)
+        hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        hint.setStyleSheet("color:#a9b6b5; font-size:12px;")
+        ov.addWidget(hint)
+        self._mcp_own_row.setVisible(False)
+        own.clicked.connect(lambda: self._mcp_own_row.setVisible(
+            self._mcp_own_row.isHidden()))
+        v.addWidget(self._mcp_own_row)
         self._mcp_msg = QLabel("")
         self._mcp_msg.setWordWrap(True)
         self._mcp_msg.setStyleSheet("color:#e6edf7; font-size:12px;")
         v.addWidget(self._mcp_msg)
         self._mcp_refresh()
         return box
+
+    def _google_panel(self):
+        box = QWidget()
+        self._g_box = QVBoxLayout(box)
+        self._g_box.setContentsMargins(0, 0, 0, 14)
+        self._g_msg = QLabel("")
+        self._g_msg.setWordWrap(True)
+        self._g_msg.setStyleSheet("color:#e6edf7; font-size:12px;")
+        self._google_refresh()
+        return box
+
+    def _g_label(self, text, style="color:#e6edf7; font-size:12px;"):
+        lab = QLabel(text)
+        lab.setWordWrap(True)
+        lab.setStyleSheet(style)
+        return lab
+
+    def _google_refresh(self, st=None):
+        lay = self._g_box
+        while lay.count():
+            it = lay.takeAt(0)
+            w = it.widget()
+            if w is not None and w is not self._g_msg:
+                w.setParent(None)
+            elif it.layout() is not None:
+                _clear = it.layout()
+                while _clear.count():
+                    c = _clear.takeAt(0)
+                    if c.widget() is not None:
+                        c.widget().setParent(None)
+        st = st or self._mcp_api("/agent/google", timeout=8)
+        lay.addWidget(self._g_label("Google", "color:#e6edf7; font-size:13px; font-weight:600;"))
+        if not st or "products" not in st:
+            lay.addWidget(self._g_label(self._t("cfg.mcp_no_mcp")))
+            return
+        self._g_state = st
+        if not st.get("client") or getattr(self, "_g_change_client", False):
+            lay.addWidget(self._g_label(self._t("cfg.g_client_hint", redirect=_REDIRECT()),
+                                        "color:#a9b6b5; font-size:12px;"))
+            row = QHBoxLayout()
+            self._g_cid = QLineEdit()
+            self._g_cid.setPlaceholderText(self._t("cfg.mcp_client_id"))
+            self._g_csec = QLineEdit()
+            self._g_csec.setPlaceholderText(self._t("cfg.mcp_client_secret"))
+            self._g_csec.setEchoMode(QLineEdit.EchoMode.Password)
+            go = QPushButton(self._t("cfg.g_save_client"))
+            go.clicked.connect(self._google_save_client)
+            row.addWidget(self._g_cid, 1)
+            row.addWidget(self._g_csec, 1)
+            row.addWidget(go)
+            lay.addLayout(row)
+        else:
+            row = QHBoxLayout()
+            cid = st.get("client_id", "")
+            row.addWidget(self._g_label(self._t("cfg.g_client_is", id=cid[:12] + "…" + cid[-28:]
+                                                if len(cid) > 44 else cid),
+                                        "color:#a9b6b5; font-size:12px;"), 1)
+            ch = QPushButton(self._t("cfg.g_change_client"))
+            ch.clicked.connect(lambda: (setattr(self, "_g_change_client", True),
+                                        self._google_refresh(self._g_state)))
+            row.addWidget(ch)
+            lay.addLayout(row)
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        self._g_checks = {}
+        for p, d in st["products"].items():
+            txt = d.get("label", p)
+            if d.get("on") and d.get("state") == "connected":
+                txt += " · " + self._t("cfg.g_tools", n=d.get("tools", 0))
+            elif d.get("on") and d.get("state") == "failed":
+                txt += " · " + self._t("cfg.mcp_state_failed")
+            cb = QCheckBox(txt)
+            cb.setChecked(bool(d.get("on")))
+            if d.get("taken"):
+                cb.setEnabled(False)
+                cb.setToolTip(self._t("cfg.g_taken", name=p))
+            elif d.get("error"):
+                cb.setToolTip(d["error"])
+            cb.toggled.connect(lambda _=False: self._google_save_products())
+            self._g_checks[p] = cb
+            row.addWidget(cb)
+        row.addStretch(1)
+        lay.addLayout(row)
+        bad = {}
+        for p, d in st["products"].items():
+            for e, a in (d.get("accounts") or {}).items():
+                if a.get("state") != "connected":
+                    bad[e] = a.get("error") or a.get("state")
+        for i, email in enumerate(st.get("accounts") or []):
+            row = QHBoxLayout()
+            n = QLabel(email)
+            n.setStyleSheet("color:#e6edf7; font-weight:600;")
+            row.addWidget(n)
+            if i == 0 and len(st["accounts"]) > 1:
+                row.addWidget(self._g_label(self._t("cfg.g_default"), "color:#a9b6b5; font-size:12px;"))
+            row.addStretch(1)
+            if email in bad:
+                why = str(bad[email] or "")
+                auth = any(w in why.lower() for w in ("sign in again", "not signed in",
+                                                      "401", "invalid_grant"))
+                warn = self._g_label(self._t("cfg.g_needs_sign_in") if auth
+                                     else self._t("cfg.g_account_error", e=why[:160]),
+                                     "color:#f2c46d; font-size:12px;")
+                warn.setToolTip(why)
+                warn.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                row.addWidget(warn, 1)
+                if auth:
+                    b = QPushButton(self._t("cfg.mcp_sign_in"))
+                    b.clicked.connect(self._google_add_account)
+                    row.addWidget(b)
+            if i > 0:
+                b = QPushButton(self._t("cfg.g_make_default"))
+                b.clicked.connect(lambda _=False, e=email: self._google_post("/agent/google/default", {"email": e}))
+                row.addWidget(b)
+            b = QPushButton(self._t("cfg.mcp_remove"))
+            b.clicked.connect(lambda _=False, e=email: self._google_post("/agent/google/remove", {"email": e}))
+            row.addWidget(b)
+            lay.addLayout(row)
+        row = QHBoxLayout()
+        add = QPushButton(self._t("cfg.g_add_account"))
+        add.setEnabled(bool(st.get("client")) and any(d.get("on") for d in st["products"].values()))
+        add.clicked.connect(self._google_add_account)
+        row.addWidget(add)
+        if not st.get("accounts"):
+            row.addWidget(self._g_label(self._t("cfg.g_no_accounts"), "color:#a9b6b5; font-size:12px;"), 1)
+        else:
+            row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(self._g_msg)
+
+    def _google_post(self, path, body, wait_text=None):
+        if wait_text:
+            self._g_msg.setText(wait_text)
+            QApplication.processEvents()
+        r = self._mcp_api(path, body, timeout=120)
+        if not r.get("ok"):
+            self._g_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:240]))
+            return r
+        self._g_msg.setText("")
+        self._google_refresh(r)
+        return r
+
+    def _google_save_client(self):
+        cid, sec = self._g_cid.text().strip(), self._g_csec.text().strip()
+        if not cid or not sec:
+            self._g_msg.setText(self._t("cfg.g_client_need"))
+            return
+        self._g_change_client = False
+        self._google_post("/agent/google/client", {"client_id": cid, "client_secret": sec},
+                          self._t("cfg.g_connecting"))
+
+    def _google_save_products(self):
+        on = [p for p, cb in self._g_checks.items() if cb.isChecked()]
+        self._google_post("/agent/google/products", {"products": on}, self._t("cfg.g_connecting"))
+
+    def _google_add_account(self):
+        r = self._mcp_api("/agent/google/sign_in", {}, timeout=60)
+        if not r.get("ok"):
+            self._g_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:240]))
+            return
+        import hoplita_mcp_remote as _rm
+        from web_sign_in import WebSignIn
+        dlg = WebSignIn(self, r["url"], lambda u: _rm.code_from_url(u) is not None,
+                        self._t("cfg.mcp_sign_in_title", name="Google"), {
+                            "where": self._t("cfg.mcp_sign_in_where", name="Google"),
+                            "external": self._t("web.open_external"),
+                            "copy": self._t("web.copy_address"),
+                            "paste": self._t("web.paste_end"),
+                            "paste_go": self._t("web.paste_go"),
+                            "not_end": self._t("web.not_end")})
+        if not dlg.exec() or not dlg.end_url:
+            return
+        r = self._google_post("/agent/google/code", {"url": dlg.end_url}, self._t("cfg.g_connecting"))
+        if r.get("ok"):
+            self._g_msg.setText(self._t("cfg.g_added", email=r.get("email", "")))
 
     def _mcp_state_text(self, info):
         state = info.get("state") or ("connected" if info.get("connected") else "failed")
@@ -1585,6 +1794,8 @@ class ConfigEditorDialog(QDialog):
             a.setStyleSheet("color:#a9b6b5; font-size:12px;")
             h.addWidget(a, 1)
             state, txt = self._mcp_state_text(info)
+            if info.get("own_client"):
+                txt += " · " + self._t("cfg.mcp_own_client_tag")
             lab = QLabel(txt)
             lab.setStyleSheet("color:#e6edf7; font-size:12px; padding:0 8px;")
             if info.get("error"):
@@ -1611,8 +1822,10 @@ class ConfigEditorDialog(QDialog):
             return
         self._mcp_msg.setText(self._t("cfg.mcp_connecting", name=name))
         QApplication.processEvents()
-        r = self._mcp_api("/agent/mcp_ext/save", {"name": name, "value": value,
-                                                  "key": self._mcp_new_key.text()}, timeout=90)
+        r = self._mcp_api("/agent/mcp_ext/save", {
+            "name": name, "value": value, "key": self._mcp_new_key.text(),
+            "client_id": self._mcp_new_cid.text().strip(),
+            "client_secret": self._mcp_new_csecret.text().strip()}, timeout=90)
         if not r.get("ok"):
             self._mcp_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:200]))
             return
@@ -1627,6 +1840,8 @@ class ConfigEditorDialog(QDialog):
         self._mcp_new_name.clear()
         self._mcp_new_value.clear()
         self._mcp_new_key.clear()
+        self._mcp_new_cid.clear()
+        self._mcp_new_csecret.clear()
         state, txt = self._mcp_state_text(r)
         self._mcp_msg.setText(f"{name}: {txt}")
         self._mcp_refresh()
@@ -1692,7 +1907,7 @@ class ConfigEditorDialog(QDialog):
 
     def _others_tab(self):
         covered_keys = {(s, k) for s, k, _, _ in ALL_SPECS} | ROLE_KEYS
-        skip_sections = {"MODELS", "MCP_SERVERS"} | OWN_ALL
+        skip_sections = {"MODELS", "MCP_SERVERS", "GOOGLE"} | OWN_ALL
         inner = QWidget()
         lay = QVBoxLayout(inner)
         lay.setSpacing(12)
@@ -1844,10 +2059,15 @@ class ConfigEditorDialog(QDialog):
             base = text
         else:
             base = self._raw
+            try:
+                with open(self._path, "r", encoding="utf-8") as f:
+                    base = repair_ini(f.read())[0]
+            except Exception:
+                pass
         for (section, key), (w, kind) in self._widgets.items():
             val = self._value_of(w, kind)
             present, initial = self._initial.get((section, key), (True, None))
-            if not present and val == initial:
+            if val == initial:
                 continue
             base = set_value(base, section, key, val)
         for section, st in self._kv_sections.items():

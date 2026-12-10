@@ -141,6 +141,9 @@ enabled = true
 sync_on_boot = true
 sync_every_min = 15
 
+[GOOGLE]
+products =
+
 [MCP_SERVERS]
 
 [SKILLS]
@@ -150,6 +153,13 @@ ask_which = true
 enabled = true
 extract_on_feedback = true
 inject_on_chat = true
+
+[REVIEW]
+enabled = true
+idle_minutes = 10
+model =
+rehearse_model =
+max_iterations = 12
 
 [MEMORY]
 base_url =

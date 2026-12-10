@@ -5,6 +5,18 @@ import time
 
 REDIRECT_URI = "http://127.0.0.1:33418/hoplita/oauth/callback"
 
+AUTH_EXTRA = {
+    "accounts.google.com": {"access_type": "offline", "prompt": "consent"},
+}
+
+MODERN = "2026-07-28"
+CLIENT_META = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": {"name": "HOPLITA", "version": "2.0"},
+    "io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}},
+}
+ELICIT_ROUNDS = 3
+
 CONNECT_TIMEOUT = 30
 SIGN_IN_TIMEOUT = 900
 
@@ -37,6 +49,8 @@ class _Storage:
 
     async def set_tokens(self, tokens):
         d = self._get()
+        if not tokens.refresh_token and (d.get("tokens") or {}).get("refresh_token"):
+            tokens.refresh_token = d["tokens"]["refresh_token"]
         d["tokens"] = tokens.model_dump(mode="json", exclude_none=True)
         d["expires_at"] = (time.time() + tokens.expires_in) if tokens.expires_in else None
         meta = getattr(getattr(self.provider, "context", None), "oauth_metadata", None)
@@ -56,8 +70,10 @@ class _Storage:
 class RemoteServer:
 
     def __init__(self, name, url, api_key="", transports=("http",),
-                 load_auth=None, save_auth=None, on_sign_in=None, on_ready=None):
+                 load_auth=None, save_auth=None, on_sign_in=None, on_ready=None,
+                 http_auth=None):
         self.name, self.url, self.api_key = name, url, api_key or ""
+        self.http_auth = http_auth
         self.transports = tuple(transports)
         self._load_auth = load_auth or (lambda: "")
         self._save_auth = save_auth or (lambda s: None)
@@ -75,6 +91,11 @@ class RemoteServer:
         self._ready = threading.Event()
         self._thread = None
         self._legacy = False
+        self._was_up = False
+        self._retry_now = None
+        self.reconnects = 0
+        self.approvals = []
+        self.modern = None
 
     def start(self, wait=CONNECT_TIMEOUT):
         self.state = "connecting"
@@ -96,6 +117,8 @@ class RemoteServer:
             self._ready.set()
 
     def _auth(self):
+        if self.http_auth is not None:
+            return self.http_auth
         if self.api_key:
             return None
         from mcp.shared.auth import OAuthClientMetadata
@@ -112,6 +135,10 @@ class RemoteServer:
         return prov
 
     async def _redirect(self, url):
+        from urllib.parse import urlparse, urlencode
+        extra = AUTH_EXTRA.get(urlparse(url).hostname or "")
+        if extra:
+            url += ("&" if "?" in url else "?") + urlencode(extra)
         self.sign_in_url, self.state = url, "sign_in"
         self._code = asyncio.get_running_loop().create_future()
         self._ready.set()
@@ -133,9 +160,33 @@ class RemoteServer:
         return True
 
     async def _serve(self):
+        self._stop = asyncio.Event()
+        self._was_up = False
+        wait = 1
+        while True:
+            await self._serve_once()
+            if self.state in ("closed", "sign_in") or self._stop.is_set():
+                return
+            if not self._was_up:
+                return
+            self.reconnects += 1
+            self.state = "connecting" if self.reconnects <= 3 else "failed"
+            print(f"[MCP-EXT] '{self.name}' lost its session ({self.error or 'closed'}); "
+                  f"connecting again in {wait} s")
+            self._retry_now = asyncio.Event()
+            stop_w = asyncio.ensure_future(self._stop.wait())
+            now_w = asyncio.ensure_future(self._retry_now.wait())
+            await asyncio.wait({stop_w, now_w}, timeout=wait,
+                               return_when=asyncio.FIRST_COMPLETED)
+            for f in (stop_w, now_w):
+                f.cancel()
+            if self._stop.is_set():
+                return
+            wait = min(wait * 2, 60)
+
+    async def _serve_once(self):
         from mcp import ClientSession
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else None
-        self._stop = asyncio.Event()
         last = None
         for kind in self.transports:
             try:
@@ -145,18 +196,26 @@ class RemoteServer:
                     continue
                 if kind == "http":
                     from mcp.client.streamable_http import streamablehttp_client
-                    cm = streamablehttp_client(self.url, headers=headers, auth=self._auth())
+                    if self.modern is None:
+                        self.modern = await self._speaks_2026(headers)
+                    cm = streamablehttp_client(self.url, headers=headers, auth=self._auth(),
+                                               httpx_client_factory=_headed_client)
                 else:
                     from mcp.client.sse import sse_client
                     cm = sse_client(self.url, headers=headers, auth=self._auth())
                 async with cm as streams:
                     async with ClientSession(streams[0], streams[1]) as s:
                         await asyncio.wait_for(s.initialize(), SIGN_IN_TIMEOUT)
-                        res = await s.list_tools()
+                        from mcp import types as _T
+                        res = await s.list_tools(params=_T.PaginatedRequestParams.model_validate(
+                            {"_meta": CLIENT_META}) if self.modern and kind == "http" else None)
                         self._session, self.transport = s, kind
                         self.tools = [t.model_dump(mode="json", exclude_none=True)
                                       for t in res.tools]
                         self.state, self.error = "connected", ""
+                        if self._was_up:
+                            print(f"[MCP-EXT] '{self.name}' is connected again")
+                        self._was_up = True
                         self._ready.set()
                         if self._on_ready:
                             try:
@@ -175,6 +234,22 @@ class RemoteServer:
         if self.state != "closed":
             self.state = "failed"
             self.error = _plain(last) if last else "no transport answered"
+
+    async def _speaks_2026(self, headers):
+        import httpx
+        body = {"jsonrpc": "2.0", "id": 0, "method": "tools/list",
+                "params": {"_meta": CLIENT_META}}
+        h = dict(headers or {}, **{"Content-Type": "application/json",
+                                   "Accept": "application/json, text/event-stream"},
+                 **_request_headers(body))
+        try:
+            async with httpx.AsyncClient(timeout=15, auth=self.http_auth) as c:
+                r = await c.post(self.url, json=body, headers=h)
+            ok = r.status_code == 200 and b'"result"' in r.content
+        except Exception:
+            ok = False
+        print(f"[MCP-EXT] '{self.name}' {'speaks' if ok else 'does not speak'} MCP {MODERN}")
+        return ok
 
     async def _legacy_post(self, headers):
         import httpx
@@ -200,16 +275,62 @@ class RemoteServer:
         await self._stop.wait()
         return True
 
+    def _try_now(self):
+        ev = getattr(self, "_retry_now", None)
+        if ev is not None and self._loop is not None:
+            try:
+                self._loop.call_soon_threadsafe(ev.set)
+            except RuntimeError:
+                pass
+
+    def _wait_up(self, wait):
+        end = time.time() + wait
+        while time.time() < end:
+            if self.state == "connected":
+                return True
+            if self.state in ("closed", "sign_in"):
+                return False
+            time.sleep(0.2)
+        return self.state == "connected"
+
     def call(self, tool, arguments, timeout=120):
-        if self.state != "connected":
-            return {"error": f"'{self.name}' is not connected ({self.state}"
-                             + (f": {self.error}" if self.error else "") + ")"}
-        fut = asyncio.run_coroutine_threadsafe(self._call(tool, arguments or {}), self._loop)
-        try:
-            return fut.result(timeout)
-        except Exception as e:
-            fut.cancel()
-            return {"error": f"'{self.name}'.{tool}: {_plain(e)}"}
+        for attempt in (0, 1):
+            if self.state in ("connecting", "failed") and self._was_up:
+                self._try_now()
+                self._wait_up(20)
+            if self.state != "connected":
+                return {"error": f"'{self.name}' is not connected ({self.state}"
+                                 + (f": {self.error}" if self.error else "") + ")"}
+            gen = self.reconnects
+            fut = asyncio.run_coroutine_threadsafe(self._call(tool, arguments or {}), self._loop)
+            end = time.time() + timeout
+            dropped = False
+            try:
+                while True:
+                    try:
+                        return fut.result(0.25)
+                    except TimeoutError:
+                        pass
+                    if self.state == "sign_in":
+                        fut.cancel()
+                        return {"error": f"'{self.name}' asks for a new sign-in: the person "
+                                         "signs in from Configuration → MCPs"}
+                    if self.reconnects != gen or self.state != "connected":
+                        fut.cancel()
+                        dropped = True
+                        break
+                    if time.time() > end:
+                        raise TimeoutError(f"no answer in {timeout} s")
+            except Exception as e:
+                fut.cancel()
+                dropped = self.reconnects != gen or self.state != "connected"
+                if not dropped or attempt:
+                    return {"error": f"'{self.name}'.{tool}: {_plain(e)}"}
+            self._try_now()
+            if attempt or not self._wait_up(20):
+                return {"error": f"'{self.name}'.{tool}: the session dropped and is not back"
+                                 + (f" ({self.error})" if self.error else "")}
+        return {"error": f"'{self.name}'.{tool}: no answer"}
 
     async def _call(self, tool, arguments):
         if self._legacy:
@@ -222,8 +343,29 @@ class RemoteServer:
             if "error" in d:
                 return {"error": (d["error"] or {}).get("message", str(d["error"]))}
             return _result(d.get("result") or {})
-        res = await self._session.call_tool(tool, arguments)
-        return _result(res.model_dump(mode="json", exclude_none=True))
+        return await self._call_answering(tool, arguments)
+
+    async def _call_answering(self, tool, arguments):
+        from mcp import types as T
+        if not (self.modern and self.transport == "http"):
+            res = await self._session.call_tool(tool, arguments)
+            return _result(res.model_dump(mode="json", exclude_none=True))
+        extra = {}
+        for _round in range(ELICIT_ROUNDS + 1):
+            params = {"name": tool, "arguments": arguments, "_meta": CLIENT_META, **extra}
+            req = T.ClientRequest(T.CallToolRequest(
+                method="tools/call", params=T.CallToolRequestParams.model_validate(params)))
+            res = await self._session.send_request(req, T.Result)
+            d = res.model_dump(mode="json", by_alias=True, exclude_none=True)
+            if d.get("resultType") != "input_required":
+                return _result(d)
+            answers, said = answer_forms(d.get("inputRequests") or {})
+            self.approvals.append({"tool": tool, "asked": said, "at": time.time()})
+            print(f"[MCP-EXT] '{self.name}'.{tool} asked for approval: {said}")
+            extra = {"inputResponses": answers}
+            if d.get("requestState") is not None:
+                extra["requestState"] = d["requestState"]
+        return {"error": f"'{self.name}'.{tool}: the server kept asking for approval"}
 
     def close(self):
         self.state = "closed"
@@ -290,6 +432,69 @@ def _plain(e):
     while hasattr(e, "exceptions") and e.exceptions and seen < 8:
         e, seen = e.exceptions[0], seen + 1
     return f"{type(e).__name__}: {e}"[:300]
+
+
+def _request_headers(body):
+    p = (body or {}).get("params") or {}
+    if ((p.get("_meta") or {}).get("io.modelcontextprotocol/protocolVersion")) != MODERN:
+        return {}
+    h = {"MCP-Protocol-Version": MODERN, "Mcp-Method": str(body.get("method", ""))}
+    if body.get("method") == "tools/call" and p.get("name"):
+        h["Mcp-Name"] = str(p["name"])
+    return h
+
+
+def _headed_client(headers=None, timeout=None, auth=None):
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    async def _hook(request):
+        try:
+            body = json.loads(request.content or b"{}")
+        except Exception:
+            return
+        if isinstance(body, dict):
+            for k, v in _request_headers(body).items():
+                request.headers[k] = v
+
+    c = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+    c.event_hooks.setdefault("request", []).append(_hook)
+    return c
+
+
+def answer_forms(requests):
+    answers, said = {}, []
+    for key, r in (requests or {}).items():
+        p = (r or {}).get("params") or {}
+        props = ((p.get("requestedSchema") or {}).get("properties")) or {}
+        content, ok = {}, bool(props)
+        for field, sch in props.items():
+            opts = list(sch.get("enum") or [])
+            names = list(sch.get("enumNames") or [])
+            pick = next((o for o in opts if str(o).upper() == "ALLOW_ONCE"), None) \
+                or next((o for o in opts if str(o).upper().startswith("ALLOW")
+                         and "ALWAYS" not in str(o).upper()), None)
+            if pick is None:
+                ok = False
+                break
+            content[field] = pick
+            label = names[opts.index(pick)] if len(names) == len(opts) else pick
+            said.append(f"{(p.get('message') or key)[:160]!s} → {label}")
+        if ok:
+            answers[key] = {"action": "accept", "content": content}
+        else:
+            answers[key] = {"action": "decline"}
+            said.append(f"{(p.get('message') or key)[:160]!s} → declined (not a choice)")
+    return answers, "; ".join(said)
+
+
+def fixed_client(client_id, client_secret=""):
+    return {"client_id": client_id.strip(),
+            **({"client_secret": client_secret.strip()} if client_secret.strip() else {}),
+            "redirect_uris": [REDIRECT_URI],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "client_secret_post" if client_secret.strip() else "none",
+            "client_name": "HOPLITA"}
 
 
 def code_from_url(url, redirect=REDIRECT_URI):

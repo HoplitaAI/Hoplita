@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -126,6 +127,7 @@ func turnTraceNote(failed string) string {
 }
 
 func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
+	turnID := newTurnID()
 
 	firstPromptTokens = 0
 
@@ -153,6 +155,10 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 		"pinned_skills": pinnedSkillsPayload(),
 
 		"session": convID,
+
+		"turn_id": turnID,
+
+		"window": false,
 	}
 
 	if cfg.modelFixed {
@@ -229,16 +235,36 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 		}
 	}()
 
-	turnID, stopSent, toolIdx := "", false, 0
+	toolIdx := 0
+	var stopSent int32
 	sendStop := func() {
-		if stopSent || turnID == "" {
+		if atomic.LoadInt32(&stopSent) == 1 {
 			return
 		}
-		if _, status, err := postJSON(httpClient(5), cfg.MCPURL+"/agent/stop",
-			map[string]interface{}{"turn_id": turnID}, nil); err == nil && status == 200 {
-			stopSent = true
+		body, status, err := postJSON(httpClient(5), cfg.MCPURL+"/agent/stop",
+			map[string]interface{}{"turn_id": turnID}, nil)
+		var out struct {
+			Stopped bool `json:"stopped"`
+		}
+		if err == nil && status == 200 && json.Unmarshal(body, &out) == nil && out.Stopped {
+			atomic.StoreInt32(&stopSent, 1)
 		}
 	}
+
+	go func() {
+		tk := time.NewTicker(200 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			select {
+			case <-watchStop:
+				return
+			case <-tk.C:
+				if stopped() {
+					sendStop()
+				}
+			}
+		}
+	}()
 
 	sc := bufio.NewScanner(resp.Body)
 
@@ -261,7 +287,6 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 
 		switch str("event") {
 		case "turn_start":
-			turnID = str("turn_id")
 			if shelf := int(num("shelf")); shelf > 0 {
 				fmt.Printf("🔧 %d tool(s) with schema + %d on the shelf, max %d iteration(s)\n",
 					int(num("tools")), shelf, int(num("max_iterations")))
@@ -495,6 +520,31 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 				}
 			}
 			fmt.Println(tr("selfcfg.changed", "what", strings.Join(what, ", ")))
+		case "share_consent":
+			answerShareConsent(cfg, ev)
+		case "council":
+			if c, ok := ev["council"].(map[string]interface{}); ok {
+				printCouncilEvent(c)
+			}
+		case "council_ack":
+			answerCouncilAck(cfg, ev)
+		case "context_overflow":
+
+			contextOverflow = true
+			fmt.Println(tr("ctx.overflow_compact", "prompt", fmt.Sprint(int(num("prompt"))),
+				"reply", fmt.Sprint(int(num("reply"))), "window", fmt.Sprint(int(num("window")))))
+		case "model_unavailable":
+			if fb := str("fallback"); fb != "" {
+				why := str("why")
+				if why == "" {
+					why = "offline"
+				}
+				fmt.Println(tr("chat.model_unavailable_"+why, "model", str("model"),
+					"handle", str("handle"), "fallback", fb))
+			} else {
+				fmt.Println(tr("chat.model_unavailable_none", "model", str("model"),
+					"handle", str("handle")))
+			}
 		case "plan_ack":
 
 			subs := []map[string]interface{}{}

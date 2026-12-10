@@ -69,7 +69,11 @@ runs.
 ## In the CLI's interactive mode
 
 `hoplita-cli` with no arguments opens a conversation in the terminal. These
-commands act on that session; anything else goes to the model.
+commands act on that session; anything else goes to the model. A command of
+the window's chat (`/add`, `/vote`, `/browse`…) is answered as one and not
+sent, and an unknown command typed alone is not sent either; a line that
+starts with a path that exists, or a command followed by text, goes to the
+model.
 
 | Command | Description |
 |---------|-------------|
@@ -87,8 +91,13 @@ commands act on that session; anything else goes to the model.
 | `/context` | What the next prompt weighs, block by block, heaviest first |
 | `/compact` | Fold the old part of the session's context into a summary now |
 | `/memory` | The memory's weekly pass: pending proposals and what it applied. `/memory run`, `/memory ok <id>`, `/memory no <id>`, `/memory undo <id>` |
+| `/review` | The review queue and its proposals (see CONFIG.md, `[REVIEW]`). `/review add [note]` queues this conversation; `/review bad [note]` is the window's 👎 on the last reply (the lesson at once, and the turn into the queue); `/review now [item]` reviews without waiting for the machine to be idle; `/review apply <id>` and `/review dismiss <id>` decide a proposal (a unique start of its id is enough); `/review remove <item>` takes an item out of the queue |
+| `/google` | The Google accounts, as Configuration → MCPs → Google in the window. `/google client` takes the OAuth client made in the Google Cloud console (Desktop app; the secret is not echoed), `/google products gmail,calendar,…` turns products on, `/google add` signs in one more account, `/google default <address>` and `/google remove <address>` |
+| `/mcp` | The servers of `[MCP_SERVERS]` and their state. `/mcp add <name> <https://…\|stdio:<command>> [key] [--client]` adds one and connects it (`--client` asks for a client made by hand in the provider's console), `/mcp signin <name>`, `/mcp signout <name>`, `/mcp remove <name>` |
 | `/clear` | Clear the screen (what was said so far is handed to the memory first) |
 | `/quit` | Exit (`/q` and `/exit` too) |
+
+A sign-in from the terminal (`/google add`, `/mcp signin`) prints the address to open in a browser, on this machine or any other. The sign-in ends on an address that does not load (`http://127.0.0.1:33418/hoplita/oauth/callback?…`); that whole address, pasted back at the prompt, carries the code the MCP exchanges for the tokens, which are kept sealed with the rest. A turn in the CLI is not offered the window's terminals; `run_command` and `exec_command` run here without one.
 
 The CLI is one thread on purpose. A job the model starts in the background (`background_run`, `background_watch`) runs on the MCP; a report that lands while a turn runs enters that turn. One that lands between turns is announced on the prompt as it arrives, and handed to the model on the next Enter — or before whatever you type next, as the conversation's own message. The CLI has no `/watch`: to end a job from there, say so in words and the model ends it with `background_stop`; stopping the turn does not end its jobs.
 
