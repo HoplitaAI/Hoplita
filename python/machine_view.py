@@ -82,7 +82,8 @@ class Machine:
                     e[f] = str(ev.get(f))[:160]
             if ev.get("args"):
                 e["args"] = str(ev.get("args"))[:160]
-            for f in ("ok", "duration", "prompt", "cached", "completion", "limit"):
+            for f in ("ok", "duration", "prompt", "cached", "completion", "limit",
+                      "prefill_n", "prefill_s", "decode_n", "decode_s"):
                 if ev.get(f) is not None:
                     e["dur" if f == "duration" else f] = ev.get(f)
             self.log.append(e)

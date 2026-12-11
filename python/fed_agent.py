@@ -2447,7 +2447,10 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                   "estimated": bool(usage.get("estimated")),
                   "cached_tokens": usage.get("cached_tokens"),
                   "completion_tokens": usage.get("completion_tokens"),
-                  "duration_s": round(time.time() - _t_llm, 2)})
+                  "duration_s": round(time.time() - _t_llm, 2),
+                  **{f: usage[f] for f in ("prefill_tokens", "prefill_s",
+                                           "decode_tokens", "decode_s")
+                     if usage.get(f) is not None}})
 
         tool_calls = msg.get("tool_calls")
         content = msg.get("content", "") or ""

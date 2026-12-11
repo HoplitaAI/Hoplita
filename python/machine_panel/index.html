@@ -36,6 +36,8 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
 .tl li span{color:var(--faint)}.tl li b{font-weight:500;color:var(--ink)}
 .tl li div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .empty{color:var(--faint);font-size:12px;margin-top:6px}
+.split{font:11px var(--mono);color:var(--dim);margin-top:2px;display:flex;flex-wrap:wrap;gap:4px 12px}
+.split b{color:var(--ink);font-weight:500}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 </style>
 </head>
@@ -43,6 +45,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
 <div class="card">
   <div class="lbl"><span data-l="turn">This turn</span><span id="clock">—</span></div>
   <div class="big"><span id="tps">0</span><small>tok/s</small></div>
+  <div class="split" id="split"></div>
   <div class="now"><i class="dot" id="nowdot"></i><span id="now"></span></div>
   <div class="spark" id="spark"></div>
 </div>
@@ -76,6 +79,12 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
   function paint(){
     if (!S) return;
     $("tps").textContent = Math.round(S.tps || 0);
+    // the turn's time that is not the model writing: reading the prompt,
+    // and everything outside the model's calls
+    const parts = [];
+    if (S.prefill_s > 0 && S.prefill_n > 0) parts.push(`${esc(L.prefill || "reading")} <b>${Math.round(S.prefill_n / S.prefill_s)}</b> tok/s`);
+    if (S.outside_s != null && !S.running) parts.push(`${esc(L.outside || "outside")} <b>${Number(S.outside_s).toFixed(1)}</b> s`);
+    $("split").innerHTML = parts.map(p => `<span>${p}</span>`).join("");
     $("now").textContent = S.now || (S.running ? (L.working || "") : (L.idle || ""));
     $("nowdot").className = "dot" + (S.running ? " live" : "");
     const sp = (S.spark || []).slice(-36);

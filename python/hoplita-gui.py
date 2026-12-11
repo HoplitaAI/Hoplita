@@ -7396,6 +7396,10 @@ enabled = true
                                cached=ev.get("cached_tokens"),
                                completion=ev.get("completion_tokens"),
                                duration=ev.get("duration_s"),
+                               prefill_n=ev.get("prefill_tokens"),
+                               prefill_s=ev.get("prefill_s"),
+                               decode_n=ev.get("decode_tokens"),
+                               decode_s=ev.get("decode_s"),
                                limit=ev.get("context_limit") or st0.get("limit"))
         if getattr(self, "machine_panel", None) is None:
             return
@@ -7403,7 +7407,8 @@ enabled = true
         if isinstance(_o, dict) and _o.get("type") == "tokens":
             ev = {"event": "tokens", **{k: _o.get(k) for k in (
                 "prompt_tokens", "cached_tokens", "completion_tokens",
-                "duration_s", "context_limit")}}
+                "duration_s", "context_limit", "prefill_tokens", "prefill_s",
+                "decode_tokens", "decode_s")}}
             if _o.get("member"):
                 ev["now"] = str(_o["member"])
         try:

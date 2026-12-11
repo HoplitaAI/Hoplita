@@ -9,7 +9,7 @@ from PyQt6.QtWebEngineWidgets import QWebEngineView
 _PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "machine_panel", "index.html")
 
-_KEYS = {"turn": "mp.turn", "context": "mp.context", "cache": "mp.cache",
+_KEYS = {"turn": "mp.turn", "prefill": "mp.prefill", "outside": "mp.outside", "context": "mp.context", "cache": "mp.cache",
          "kept": "mp.kept", "table": "mp.table", "tools": "mp.tools",
          "no_tools": "mp.no_tools", "idle": "mp.idle", "working": "mp.working",
          "st_answering": "mp.st_answering", "st_said": "mp.st_said",
@@ -28,6 +28,7 @@ def labels(t):
 
 def fresh_state():
     return {"running": False, "t0": 0, "last_s": 0, "tps": 0, "spark": [],
+            "llm_s": 0.0, "prefill_n": 0, "prefill_s": 0.0, "outside_s": None,
             "now": "", "prompt": 0, "limit": 0, "cached": None,
             "seats": [], "tools": [], "ntools": 0}
 
@@ -36,7 +37,8 @@ def apply_event(st, ev, now=None):
     now = now or time.time()
     et = ev.get("event")
     if et == "turn_start":
-        st.update(running=True, t0=now, now="", tools=[], ntools=0)
+        st.update(running=True, t0=now, now="", tools=[], ntools=0,
+                  llm_s=0.0, prefill_n=0, prefill_s=0.0, outside_s=None)
     elif et == "llm_call":
         st["now"] = str(ev.get("model") or "")
     elif et == "tokens":
@@ -47,8 +49,17 @@ def apply_event(st, ev, now=None):
         if ev.get("cached_tokens") is not None:
             st["cached"] = int(ev["cached_tokens"])
         ct, d = ev.get("completion_tokens"), ev.get("duration_s")
-        if ct and d:
+        dn, ds = ev.get("decode_tokens"), ev.get("decode_s")
+        if d:
+            st["llm_s"] = float(st.get("llm_s") or 0) + float(d)
+        if ev.get("prefill_s") is not None:
+            st["prefill_n"] = int(st.get("prefill_n") or 0) + int(ev.get("prefill_tokens") or 0)
+            st["prefill_s"] = float(st.get("prefill_s") or 0) + float(ev["prefill_s"])
+        if dn and ds:
+            st["tps"] = round(float(dn) / max(float(ds), 0.01), 1)
+        elif ct and d:
             st["tps"] = round(float(ct) / max(float(d), 0.05), 1)
+        if (dn and ds) or (ct and d):
             st["spark"] = (st.get("spark") or [])[-35:] + [st["tps"]]
     elif et in ("tool_call", "client_tool_call"):
         st["ntools"] = int(st.get("ntools") or 0) + 1
@@ -72,6 +83,8 @@ def apply_event(st, ev, now=None):
     elif et in ("reply", "error", "cancelled"):
         st["running"] = False
         st["last_s"] = round(now - (st.get("t0") or now), 1)
+        if st.get("llm_s"):
+            st["outside_s"] = round(max(0.0, st["last_s"] - float(st["llm_s"])), 1)
         st["now"] = ""
         for s in st.get("seats") or []:
             if s.get("state") == "answering":

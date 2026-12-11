@@ -3031,11 +3031,33 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
                   f"{usage.get('prompt_tokens')} prompt tokens from cache")
             usage = dict(usage)
             usage["cached_tokens"] = int(_cached)
+    usage = dict(usage)
+    usage.update(_call_timings(data))
     _count_tokens(data.get("model") or model, usage, sent=model)
     return {"message": _fa.flatten_parts(choice.get("message", {}) or {}),
             "usage": usage,
             "finish_reason": choice.get("finish_reason", "") or "",
             "window": _window_known(base_url, api_key, model)}
+
+
+TIMING_FIELDS = ("prefill_tokens", "prefill_s", "decode_tokens", "decode_s")
+
+
+def _call_timings(data):
+    tm = data.get("timings") if isinstance(data, dict) else None
+    if not isinstance(tm, dict):
+        return {}
+    out = {}
+    try:
+        if tm.get("prompt_ms") is not None and tm.get("prompt_n") is not None:
+            out["prefill_tokens"] = int(tm["prompt_n"])
+            out["prefill_s"] = round(float(tm["prompt_ms"]) / 1000, 3)
+        if tm.get("predicted_ms") and tm.get("predicted_n"):
+            out["decode_tokens"] = int(tm["predicted_n"])
+            out["decode_s"] = round(float(tm["predicted_ms"]) / 1000, 3)
+    except (TypeError, ValueError):
+        return {}
+    return out
 
 
 _WINDOW_SEEN = {}
@@ -15917,6 +15939,7 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                 "cached_tokens": ev.get("cached_tokens"),
                 "completion_tokens": ev.get("completion_tokens"),
                 "duration_s": ev.get("duration_s"),
+                **{f: ev.get(f) for f in TIMING_FIELDS if ev.get(f) is not None},
                 "context_limit": _window_known(base_url, api_key, model)}})
         elif et == "intent" and _card:
             ctx.emit({"event": "orch", "orch": {
