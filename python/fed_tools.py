@@ -2192,6 +2192,11 @@ def _consume_envelope(envelope_id):
 
 
 
+_PERM_RESOURCES = ("notas", "proyectos", "citas", "sesiones", "modelos")
+_PERM_LEVELS = ("auto", "review", "no")
+_PERM_KEYS = {"sesiones": {"level", "tools"}, "modelos": {"level", "granted"}}
+
+
 @_trust_writer
 def tool_fed_set_permissions(handle, resource_type, perms):
     handle = _h(handle)
@@ -2200,8 +2205,18 @@ def tool_fed_set_permissions(handle, resource_type, perms):
     except Exception as e:
         return {"error": str(e)}
     if not isinstance(perms, dict):
-        return {"error": "perms must be an object (e.g. {'can_add': true, "
-                         "'visibility': 'busy'})."}
+        return {"error": "perms must be an object, e.g. {'level': 'auto'}."}
+    if resource_type not in _PERM_RESOURCES:
+        return {"error": f"Unknown resource_type '{resource_type}': it is one of "
+                         f"{', '.join(_PERM_RESOURCES)}. Nothing was changed."}
+    _allowed = _PERM_KEYS.get(resource_type, {"level"})
+    _keys = set(perms) - _allowed
+    if _keys:
+        return {"error": f"'{resource_type}' takes {sorted(_allowed)}, not "
+                         f"{sorted(_keys)}. Nothing was changed."}
+    if "level" in perms and perms["level"] not in _PERM_LEVELS:
+        return {"error": f"level is one of {', '.join(_PERM_LEVELS)}, not "
+                         f"{perms['level']!r}. Nothing was changed."}
     try:
         rows = fed.server_list_contacts(server_url, token).get("contacts", [])
     except fed.FedServerError as e:
@@ -5674,9 +5689,10 @@ FED_TOOLS = {
     "fed_share_appointment": {
         "desc": "Send an APPOINTMENT to a contact (someone you're already a "
                 "contact with), end-to-end encrypted. It does not go straight "
-                "into their calendar: it stays in their incoming appointments "
-                "until they accept it, and only if they let you add them "
-                "appointments (can_add). Pass 'handle', 'title', 'date' (e.g. "
+                "into their calendar by your hand: what happens is the 'citas' "
+                "level THEY set for you on their side: 'auto' enters by itself, "
+                "'review' waits in their incoming appointments, 'no' bounces back "
+                "to you (only they can change it). Pass 'handle', 'title', 'date' (e.g. "
                 "'2026-07-20 18:00') and optionally 'description' and 'urgency'. "
                 "Use it when the user wants to share/send an appointment or event "
                 "to someone.",
@@ -5695,8 +5711,8 @@ FED_TOOLS = {
     "fed_accept_appointment": {
         "desc": "Accept an incoming APPOINTMENT and add it to your local "
                 "calendar. Optional: 'title' and/or 'from_handle' to choose which "
-                "one if there are several. Respects the can_add permission you "
-                "have for the sender.",
+                "one if there are several. Your decision: it is never blocked "
+                "by the 'citas' level you set for the sender.",
         "fn": lambda a: tool_fed_accept_appointment(
             a.get("title"), a.get("from_handle"))},
     "fed_share_skill": {
@@ -5734,14 +5750,17 @@ FED_TOOLS = {
                          if (a.get("resource_type") or "note") in SHAREABLE_TYPES
                          else {"error": "only note or skill can be read here"})},
     "fed_set_permissions": {
-        "desc": "Configure granular permissions over a contact for a resource "
-                "type. Typical example (calendar): give someone permission to add "
-                "you appointments but only see that you're busy, not the details: "
-                "resource_type='calendar', perms={'can_add': true, 'visibility': "
-                "'busy'}. visibility can be 'none', 'busy' or 'full'. The tools a "
-                "contact's turns may use on this machine: resource_type='sesiones', "
-                "perms={'tools': [tool names]}, or {'tools': null} for everything the "
-                "firewall allows. The permissions merge with the existing ones.",
+        "desc": "Set what a contact may do with YOU, signed by you: these are "
+                "your permissions FOR them, read on your side when something of "
+                "theirs arrives; a contact's permissions for you are only theirs "
+                "to set. resource_type is one of 'notas' (folders they share), "
+                "'proyectos' (projects they share), 'citas' (appointments they "
+                "send), 'sesiones' (their turns run here), 'modelos' (your models "
+                "they borrow); perms={'level': 'auto'|'review'|'no'}: 'auto' "
+                "enters by itself, 'review' waits for your yes, 'no' refuses (an "
+                "appointment bounces back to them). For 'sesiones' also "
+                "{'tools': [tool names]}, or {'tools': null} for everything the "
+                "firewall allows. Merges with what is already set.",
         "fn": lambda a: tool_fed_set_permissions(a["handle"], a["resource_type"], a["perms"])},
     "fed_share_note": {
         "desc": "Share a REAL NOTE from your HOPLITA notes with a contact. You give "
@@ -6231,11 +6250,11 @@ FED_TOOL_PARAMS = {
         "properties": {
             "handle": {"type": "string", "description": "The contact whose "
                        "permissions to configure, e.g. 'bob@example.org'."},
-            "resource_type": {"type": "string", "description": "Resource type: "
-                              "'calendar', 'notes', etc."},
-            "perms": {"type": "object", "description": "Permissions as an object. "
-                      "For calendar: {'can_add': bool, 'visibility': 'none'|'busy'|"
-                      "'full'}."},
+            "resource_type": {"type": "string",
+                              "enum": ["notas", "proyectos", "citas", "sesiones", "modelos"],
+                              "description": "What the permission is for."},
+            "perms": {"type": "object", "description": "{'level': 'auto'|'review'|"
+                      "'no'}; for 'sesiones' also {'tools': [names] or null}."},
         },
         "required": ["handle", "resource_type", "perms"]},
     "fed_share_note": {

@@ -392,7 +392,7 @@ Local children run in **parallel**: three tasks to three children are three turn
 | `fed_accept_contact` | `handle` `trust_level?` | Accepts an incoming contact request. |
 | `fed_list_contacts` | — | Lists your contacts: status, trust level and whether they are online. |
 | `fed_remove_contact` | `handle` | Removes a contact on both sides; pending sends are dropped. Irreversible. |
-| `fed_set_permissions` | `handle` `resource_type` `perms` | Granular permissions for a contact over a resource type (e.g. calendar: may add appointments, sees only busy/free). For `sesiones`, `tools` is the list of tools that contact's turns may use on this machine, or null for everything the firewall allows. |
+| `fed_set_permissions` | `handle` `resource_type` `perms` | What a contact may do with you, signed by you: `resource_type` is `notas`, `proyectos`, `citas`, `sesiones` or `modelos`; `perms` is `{level: auto|review|no}` (`auto` enters by itself, `review` waits for your yes, `no` refuses; a refused appointment bounces back saying so). Anything else is refused and nothing changes. For `sesiones`, `tools` is the list of tools that contact's turns may use on this machine, or null for everything the firewall allows. |
 
 
 ## 📤 Federation: sharing
@@ -404,7 +404,7 @@ Local children run in **parallel**: three tasks to three children are three turn
 | `fed_share_folder` | `handle` `folder_name` | Proposes sharing a note **folder** (the unit of sharing); once accepted it is a live two-way shared space. |
 | `fed_share_project` | `project_name` `handle` | Shares a TODO project with its tasks, in one step. |
 | `fed_share_skill` | `handle` `title` `content` | Shares one of your skills; it lands in the contact's pending tray, not directly in their agent. |
-| `fed_share_appointment` | `handle` `title` `date` `description?` `urgency?` | Sends an appointment to a contact, encrypted; it waits in their incoming list and needs their `can_add` permission. |
+| `fed_share_appointment` | `handle` `title` `date` `description?` `urgency?` | Sends an appointment to a contact, encrypted; what happens is the `citas` level they set for you: `auto` enters their calendar by itself, `review` waits in their incoming list, `no` bounces back to you. |
 | `fed_share_code` | `path` `handle` | Invites a contact to **co-work** on a code project: the current branch as an end-to-end sealed git bundle, plus the project's memory folder and task project. |
 | `fed_accept_note` | `envelope_index?` | Saves a shared note from the inbox into your notes. |
 | `fed_accept_folder` | `handle` `folder_name?` `folder_id?` | Accepts a note folder someone proposed sharing with you. |
