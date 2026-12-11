@@ -11121,7 +11121,7 @@ def register_tools():
                                    "fn": lambda a: delete_lesson(a["id"])},
         "list_facts":             {"desc": "List ALL the user's facts (not by query). For periodic consolidation: see the full set and detect redundancies or obsolete facts.",
                                    "fn": lambda a: list_facts()},
-        "add_fact":               {"desc": "Save a FACT confirmed by the user about themselves or their world (name, mapping, personal detail, preference, equivalence). Use it WHEN the user explicitly says 'learn that X', 'remember that Y', 'don't forget that Z'. A fact is PRINTER INK: everything said is already kept in the log and recall finds it, so a fact is only for WHO the person is (life=permanent: rides every future prompt) or something ONGOING to follow for weeks (life=relevant: found when its topic comes up, asked about after a silence). A moment of this conversation (a search, a troubleshooting step, a device detail) is NOT a fact — the log has it. Do NOT use this for technical documentation or notes — for that use add_note. Pass `kind` when it is not a permanent truth: an intention ('wants to', 'is going to') or a state ('right now X'), so it can be retired when it stops applying instead of being injected for ever. If the result lists RELATED existing facts, READ them: when the new fact supersedes one (moved cities, changed jobs), delete_fact or edit_fact the stale one NOW — two contradictory facts injected together poison every future turn.",
+        "add_fact":               {"desc": "Save a FACT confirmed by the user about themselves or their world (name, mapping, personal detail, preference, equivalence). How the open code project works goes to its spec (project_write note='spec'), never here. Use it WHEN the user explicitly says 'learn that X', 'remember that Y', 'don't forget that Z'. A fact is PRINTER INK: everything said is already kept in the log and recall finds it, so a fact is only for WHO the person is (life=permanent: rides every future prompt) or something ONGOING to follow for weeks (life=relevant: found when its topic comes up, asked about after a silence). A moment of this conversation (a search, a troubleshooting step, a device detail) is NOT a fact — the log has it. Do NOT use this for technical documentation or notes — for that use add_note. Pass `kind` when it is not a permanent truth: an intention ('wants to', 'is going to') or a state ('right now X'), so it can be retired when it stops applying instead of being injected for ever. If the result lists RELATED existing facts, READ them: when the new fact supersedes one (moved cities, changed jobs), delete_fact or edit_fact the stale one NOW — two contradictory facts injected together poison every future turn.",
                                    "fn": lambda a: tool_add_fact_checked(a["text"], a.get("tags"), a.get("kind"), a.get("life"), a.get("until"))},
         "session_read":           {"desc": "Read the conversation log AROUND a marker: every message a log search returns (recall's conversation drawer, session_moments, session_search) carries its `at`, and a text cut short says so with the marker to read on from. Like reading a file from a line: one message after when a sentence stops half way, several before to see what started it. Whole messages, in order, with the markers to go earlier or later.",
                                    "fn": lambda a: tool_session_read(a["at"], a.get("before", 3), a.get("after", 3))},
@@ -14716,10 +14716,30 @@ def _project_notes(root):
 
 def _project_resolve(path):
     raw = (path or "").strip()
+    tp = _turn_project()
+    if tp:
+        tp_abs = os.path.abspath(os.path.expanduser(tp))
+        if raw in ("", ".", "./"):
+            return _project_category(tp_abs)
+        rx = os.path.expanduser(raw)
+        if os.path.isabs(rx):
+            rx = os.path.abspath(rx)
+            if rx == tp_abs or rx.startswith(tp_abs.rstrip(os.sep) + os.sep):
+                return _project_category(tp_abs)
+        else:
+            try:
+                if (not os.path.exists(os.path.join(tp_abs, rx))
+                        and notes_mgr is not None
+                        and raw in (notes_mgr.get_categories() or [])):
+                    return raw
+            except Exception:
+                pass
+            return _project_category(tp_abs)
     if not raw:
         return ""
-    if os.path.isdir(raw):
-        return _project_category(os.path.abspath(raw))
+    _rawx = os.path.expanduser(raw)
+    if os.path.isabs(_rawx) and os.path.isdir(_rawx):
+        return _project_category(os.path.abspath(_rawx))
     cat = _project_category(raw)
     try:
         if notes_mgr is not None and cat in (notes_mgr.get_categories() or []):
@@ -15097,7 +15117,12 @@ def _project_memory_block(root):
                 "the README; distill any agent-instructions file it has) and "
                 f"write the truth in short lines: project_write('{root}', "
                 "note='spec', text=<what it is / how it builds / how it is "
-                "tested / status>, replace=true). Tell the user you are doing it.")
+                "tested / status>, replace=true). Tell the user you are doing it. "
+                "And whenever the user tells you how this system works or "
+                "corrects you about it, write that line to 'spec' in the same "
+                "turn (project_write('.', note='spec', text=<the truth>)) — "
+                "not add_fact: this spec is what you will still know after the "
+                "conversation is compacted.")
             stats["virgin"] = True
             stats["sections"]["spec"] = parts[-1]
         else:
@@ -15117,7 +15142,11 @@ def _project_memory_block(root):
             parts.append("── 'spec' — the CURRENT TRUTH: what this is and how "
                          "it must behave, in short annotations. Read before "
                          "changing behaviour; when a change alters a truth, "
-                         "fix the line ──\n" + spec)
+                         "fix the line. Whenever the user tells you how this "
+                         "system works or corrects you about it, write that "
+                         "line here in the same turn (project_write('.', "
+                         "note='spec', text=<the truth>)) — not add_fact: this "
+                         "is what you still know after a compaction ──\n" + spec)
             stats["sections"]["spec"] = parts[-1]
     fut = _one("future")
     if fut and not _project_note_is_virgin(fut):
@@ -15128,7 +15157,8 @@ def _project_memory_block(root):
                      "done now, one line each (not on the board: the board is only "
                      "for what you are doing now). What the user is thinking "
                      "aloud about, or an option you offered, is not pending: it "
-                     "stays in the conversation. What the user asks you to keep "
+                     "stays in the conversation, and is not named here either, "
+                     "not even as undecided. What the user asks you to keep "
                      "for later goes HERE (project_write note='future'), never "
                      "to the board. Take from here when you start something; "
                      "when a line is finished, close it: project_write(note="
@@ -18448,6 +18478,7 @@ def _spec_from_folded(root, old, ep):
     if not said:
         return []
     text = "\n\n".join(said)[-_SPEC_CAPTURE_SAID_CHARS:]
+    _t0 = time.time()
     spec = ((_project_note(cat, "spec") or {}).get("content") or "").strip()
     msgs = [{"role": "system", "content": _SPEC_CAPTURE_PROMPT},
             {"role": "user", "content": "[CURRENT SPEC]\n" + (spec or "(empty)")
@@ -18481,7 +18512,8 @@ def _spec_from_folded(root, old, ep):
         if isinstance(r, dict) and r.get("ok"):
             added.append(ln)
     if added:
-        print(f"[COMPACT] spec of '{cat}': {len(added)} line(s) the user had established")
+        print(f"[COMPACT] spec of '{cat}': {len(added)} line(s) the user had "
+              f"established, in {time.time() - _t0:.1f} s")
     return added
 
 
