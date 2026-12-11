@@ -1121,7 +1121,7 @@
   "fed.activity_title": "Qué han hecho sobre lo que compartís",
   "fed.add": "Añadir",
   "fed.add_placeholder": "handle  (añadir contacto)",
-  "fed.appt_bounce_msg": "No tienes permisos para enviar citas a: {who}.",
+  "fed.appt_bounce_msg": "{who} no ha aceptado tu cita: en sus permisos para ti, las citas están en «no». Solo esa persona puede cambiarlo; en tu lado no hay nada que tocar.",
   "fed.appt_bounce_title": "Cita rechazada",
   "fed.browse_lent": "Modelos que presta…",
   "fed.browse_public": "Carpetas públicas…",

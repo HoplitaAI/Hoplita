@@ -1121,7 +1121,7 @@
   "fed.activity_title": "What they did to what you share",
   "fed.add": "Add",
   "fed.add_placeholder": "handle  (add contact)",
-  "fed.appt_bounce_msg": "You don't have permission to send appointments to: {who}.",
+  "fed.appt_bounce_msg": "{who} did not accept your appointment: in their permissions for you, appointments are set to 'no'. Only they can change that; there is nothing to change on your side.",
   "fed.appt_bounce_title": "Appointment rejected",
   "fed.browse_lent": "Models they lend…",
   "fed.browse_public": "Public folders…",

@@ -1112,6 +1112,19 @@ def _signing_keys(st):
         return None, None
 
 
+_TRUST_WRITE = _threading.RLock()
+
+
+def _trust_writer(fn):
+    def wrapped(*a, **kw):
+        with _TRUST_WRITE:
+            return fn(*a, **kw)
+    wrapped.__name__ = fn.__name__
+    wrapped.__doc__ = fn.__doc__
+    wrapped.__wrapped__ = fn
+    return wrapped
+
+
 def _sign_contact(st, peer, peer_pub, peer_sign_pub="", trust=None,
                   verified=False):
     priv, _pub = _signing_keys(st)
@@ -1154,6 +1167,7 @@ def tool_fed_safety_code(handle):
                    "means nobody stands between you"}
 
 
+@_trust_writer
 def set_contact_verified(handle, verified):
     try:
         st, server_url, token = _require_session()
@@ -1242,6 +1256,7 @@ def _pin_contact(st, handle, pub, attestation=""):
         pass
 
 
+@_trust_writer
 def _attest_contact_now(st, server_url, token, handle, pub, sign_pub_hint=""):
     att = _sign_contact(st, handle, pub, sign_pub_hint)
     if not att:
@@ -1352,6 +1367,7 @@ def _my_contact_att(st, handle, row=None):
     return best, best_att
 
 
+@_trust_writer
 def _adopt_unsigned_trust(st, server_url, token, rows):
     if st.data.get("trust_signed"):
         return
@@ -1700,6 +1716,7 @@ def _with_relogin(fn):
         raise
 
 
+@_trust_writer
 def tool_fed_add_contact(handle, trust_level="accept"):
     handle = _h(handle)
     try:
@@ -1731,6 +1748,7 @@ def tool_fed_add_contact(handle, trust_level="accept"):
                        f"the contact to be mutual."}
 
 
+@_trust_writer
 def tool_fed_accept_contact(handle, trust_level=None):
     handle = _h(handle)
     try:
@@ -2174,6 +2192,7 @@ def _consume_envelope(envelope_id):
 
 
 
+@_trust_writer
 def tool_fed_set_permissions(handle, resource_type, perms):
     handle = _h(handle)
     try:
@@ -2376,7 +2395,10 @@ def tool_fed_list_appointment_bounces():
         return {"error": str(e)}
     taken, dropped, _w = inbound.open_batch(resp.get("envelopes", []), ["cita_denied"])
     out = [{"from": o.sender,
-            "reason": (o.payload or {}).get("reason", "you don't have permission")}
+            "reason": (f"{o.sender} does not accept appointments from you: in "
+                       f"{o.sender}'s permissions for you, appointments are "
+                       f"set to 'no'. Only {o.sender} can change that; there "
+                       f"is nothing to change on your side.")}
            for o in taken]
     try:
         inbound.ack(dropped + [o.id for o in taken])
@@ -4671,6 +4693,7 @@ def lend_level(handle):
     return level, granted
 
 
+@_trust_writer
 def _lend_set_granted(handle, fn):
     try:
         st, server_url, token = _require_session()
