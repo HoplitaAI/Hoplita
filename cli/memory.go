@@ -68,37 +68,34 @@ func mcpCompact(cfg Config, history []Message) []Message {
 		return history
 	}
 
-	total := out.Total
-	if total == 0 {
-		total = out.Replaced
-	}
-	since := out.Since
-	if since == "" {
-		since = "?"
-	}
+	size := ""
 	if out.Before > 0 {
+		size = fmt.Sprintf(" (≈%s → ≈%s tokens)", kTok(out.Before), kTok(out.After))
+	}
+	fmt.Println(tr("msg.compacted", "n", fmt.Sprintf("%d", out.Replaced), "size", size))
+	if out.Before > 0 && out.After*2 > out.Before {
 		heavy := []string{}
 		for i, b := range out.Heavy {
 			if i >= 3 {
 				break
 			}
 			h := b.Head
-			if len(h) > 40 {
+			switch {
+			case strings.HasPrefix(strings.TrimSpace(h), "<INTERNAL HARNESS MESSAGE"):
+				h = tr("msg.compacted_internal")
+			case b.Role == "tool":
+				h = tr("msg.compacted_tool")
+			case len(h) > 40:
 				h = h[:40]
 			}
-			heavy = append(heavy, fmt.Sprintf("%s %s: %s", kTok(b.Tokens), b.Role, h))
+			heavy = append(heavy, fmt.Sprintf("%s (%s)", h, kTok(b.Tokens)))
 		}
 		if len(heavy) == 0 {
 			heavy = []string{"—"}
 		}
-		defer fmt.Println(tr("msg.compacted_size", "before", kTok(out.Before),
-			"after", kTok(out.After), "recent", kTok(out.Recent),
-			"heavy", strings.Join(heavy, "; ")))
+		fmt.Println(tr("msg.compacted_size", "after", kTok(out.After),
+			"recent", kTok(out.Recent), "heavy", strings.Join(heavy, "; ")))
 	}
-	fmt.Println(tr("msg.compacted",
-		"n", fmt.Sprintf("%d", out.Replaced),
-		"total", fmt.Sprintf("%d", total),
-		"since", since))
 	return out.Messages
 }
 

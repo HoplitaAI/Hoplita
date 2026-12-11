@@ -52,8 +52,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
 <div class="card">
   <div class="lbl"><span data-l="context">Context</span><span id="ctxn">—</span></div>
   <div class="meter"><i id="ctxm" style="width:0%"></i></div>
-  <div class="kv"><span data-l="cache">read from cache</span><b id="cache">—</b></div>
-  <div class="kv"><span data-l="kept">prefix kept</span><b id="pfx">—</b></div>
+  <div class="kv"><span data-l="cache">from cache</span><b id="cache">—</b></div>
 </div>
 <div class="card" id="seatcard">
   <div class="lbl"><span data-l="table">In the conversation</span><span id="who"></span></div>
@@ -82,7 +81,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
     // the turn's time that is not the model writing: reading the prompt,
     // and everything outside the model's calls
     const parts = [];
-    if (S.prefill_s > 0 && S.prefill_n > 0) parts.push(`${esc(L.prefill || "reading")} <b>${Math.round(S.prefill_n / S.prefill_s)}</b> tok/s`);
+    if (S.prefill_s > 0 && S.prefill_n > 0) parts.push(`${esc(L.prefill || "reading")} <b>${S.prefill_approx ? "≈" : ""}${Math.round(S.prefill_n / S.prefill_s)}</b> tok/s`);
     if (S.outside_s != null && !S.running) parts.push(`${esc(L.outside || "outside")} <b>${Number(S.outside_s).toFixed(1)}</b> s`);
     $("split").innerHTML = parts.map(p => `<span>${p}</span>`).join("");
     $("now").textContent = S.now || (S.running ? (L.working || "") : (L.idle || ""));
@@ -96,8 +95,10 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
     const pt = S.prompt || 0, lim = S.limit || 0;
     $("ctxn").textContent = pt ? (k(pt) + (lim ? " / " + k(lim) : "")) : "—";
     $("ctxm").style.width = (lim ? Math.min(100, 100 * pt / lim) : 0) + "%";
-    $("cache").textContent = S.cached == null ? "—" : Number(S.cached).toLocaleString("en") + " tok";
-    $("pfx").textContent = (S.cached == null || !pt) ? "—" : (100 * S.cached / pt).toFixed(1) + "%";
+    // what the server took from its cache for the last call: tokens, and
+    // how much of the prompt that was
+    $("cache").textContent = S.cached == null ? "—"
+      : k(Number(S.cached)) + " tok" + (pt ? " · " + (100 * S.cached / pt).toFixed(1) + "%" : "");
     const seats = S.seats || [];
     $("seatcard").hidden = seats.length < 2;
     $("seats").innerHTML = seats.map(s => `<div class="seat"><div class="av" style="background:${s.color}">${esc(ini(s.name))}</div><div><b>${esc(s.name)}</b><small>${esc(s.model || "")}</small></div><span class="st${s.state === "answering" ? " on" : ""}">${esc(L["st_" + (s.state || "waiting")] || s.state || "")}</span></div>`).join("");

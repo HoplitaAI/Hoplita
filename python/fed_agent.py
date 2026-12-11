@@ -2449,7 +2449,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                   "completion_tokens": usage.get("completion_tokens"),
                   "duration_s": round(time.time() - _t_llm, 2),
                   **{f: usage[f] for f in ("prefill_tokens", "prefill_s",
-                                           "decode_tokens", "decode_s")
+                                           "decode_tokens", "decode_s", "timing")
                      if usage.get(f) is not None}})
 
         tool_calls = msg.get("tool_calls")

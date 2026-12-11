@@ -7406,6 +7406,7 @@ enabled = true
                                prefill_s=ev.get("prefill_s"),
                                decode_n=ev.get("decode_tokens"),
                                decode_s=ev.get("decode_s"),
+                               timing=ev.get("timing"),
                                limit=ev.get("context_limit") or st0.get("limit"))
         if getattr(self, "machine_panel", None) is None:
             return
@@ -7414,7 +7415,7 @@ enabled = true
             ev = {"event": "tokens", **{k: _o.get(k) for k in (
                 "prompt_tokens", "cached_tokens", "completion_tokens",
                 "duration_s", "context_limit", "prefill_tokens", "prefill_s",
-                "decode_tokens", "decode_s")}}
+                "decode_tokens", "decode_s", "timing")}}
             if _o.get("member"):
                 ev["now"] = str(_o["member"])
         try:
@@ -16969,19 +16970,24 @@ enabled = true
                 self.signals.token_usage.emit(getattr(_cc, "tab_id", "") or "", int(data["tokens_after"]))
             self._last_extracted_idx = 0
             self.signals.update_rag_status.emit()
-            self.thread_msg(
-                t("msg.compacted", n=data.get("replaced", 0),
-                  total=data.get("summarised_total", data.get("replaced", 0)),
-                  since=data.get("since") or "?"), "system", keep=True)
-            if data.get("tokens_before"):
-                f = lambda n: f"{n/1000:.1f}k" if n >= 1000 else str(n)
-                heavy = "; ".join(
-                    f"{f(b.get('tokens', 0))} {b.get('role', '')}: "
-                    f"{(b.get('head') or '')[:40]}"
-                    for b in (data.get("recent_heaviest") or [])[:3])
+            f = lambda n: f"{n/1000:.1f}k" if n >= 1000 else str(n)
+            _size = (f" (≈{f(data['tokens_before'])} → ≈{f(data.get('tokens_after', 0))} tokens)"
+                     if data.get("tokens_before") else "")
+            self.thread_msg(t("msg.compacted", n=data.get("replaced", 0), size=_size),
+                            "system", keep=True)
+            if (data.get("tokens_before") and data.get("tokens_after")
+                    and data["tokens_after"] > 0.5 * data["tokens_before"]):
+                def _what(b):
+                    head = str(b.get("head") or "")
+                    if head.lstrip().startswith("<INTERNAL HARNESS MESSAGE"):
+                        return t("msg.compacted_internal")
+                    if b.get("role") == "tool":
+                        return t("msg.compacted_tool")
+                    return head[:40]
+                heavy = "; ".join(f"{_what(b)} ({f(b.get('tokens', 0))})"
+                                  for b in (data.get("recent_heaviest") or [])[:3])
                 self.thread_msg(t("msg.compacted_size",
-                                  before=f(data["tokens_before"]),
-                                  after=f(data.get("tokens_after", 0)),
+                                  after=f(data["tokens_after"]),
                                   recent=f(data.get("recent_tokens", 0)),
                                   heavy=heavy or "—"), "system", keep=True)
             try:

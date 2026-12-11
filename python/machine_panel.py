@@ -10,7 +10,7 @@ _PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "machine_panel", "index.html")
 
 _KEYS = {"turn": "mp.turn", "prefill": "mp.prefill", "outside": "mp.outside", "context": "mp.context", "cache": "mp.cache",
-         "kept": "mp.kept", "table": "mp.table", "tools": "mp.tools",
+         "table": "mp.table", "tools": "mp.tools",
          "no_tools": "mp.no_tools", "idle": "mp.idle", "working": "mp.working",
          "st_answering": "mp.st_answering", "st_said": "mp.st_said",
          "st_waiting": "mp.st_waiting"}
@@ -38,7 +38,8 @@ def apply_event(st, ev, now=None):
     et = ev.get("event")
     if et == "turn_start":
         st.update(running=True, t0=now, now="", tools=[], ntools=0,
-                  llm_s=0.0, prefill_n=0, prefill_s=0.0, outside_s=None)
+                  llm_s=0.0, prefill_n=0, prefill_s=0.0, outside_s=None,
+                  prefill_approx=False)
     elif et == "llm_call":
         st["now"] = str(ev.get("model") or "")
     elif et == "tokens":
@@ -53,6 +54,7 @@ def apply_event(st, ev, now=None):
         if d:
             st["llm_s"] = float(st.get("llm_s") or 0) + float(d)
         if ev.get("prefill_s") is not None:
+            st["prefill_approx"] = bool(st.get("prefill_approx")) or ev.get("timing") == "client"
             st["prefill_n"] = int(st.get("prefill_n") or 0) + int(ev.get("prefill_tokens") or 0)
             st["prefill_s"] = float(st.get("prefill_s") or 0) + float(ev["prefill_s"])
         if dn and ds:

@@ -2902,6 +2902,164 @@ def _msgs_without_ts(messages):
             for m in (messages or [])]
 
 
+_STREAM_REFUSED = {}
+
+
+class _StreamError(Exception):
+    pass
+
+
+class _ChatReply:
+
+    def __init__(self, status_code, text="", data=None, clock=None):
+        self.status_code = status_code
+        self.text = text
+        self._data = data
+        self.clock = clock or {}
+
+    def json(self):
+        if self._data is not None:
+            return self._data
+        return json.loads(self.text or "{}")
+
+
+def _merge_tool_delta(calls, frag):
+    idx = frag.get("index")
+    cur = None
+    if isinstance(idx, int):
+        cur = next((c for c in calls if c["_i"] == idx), None)
+    elif frag.get("id"):
+        cur = next((c for c in calls if c.get("id") == frag["id"]), None)
+    if cur is None:
+        cur = {"_i": idx if isinstance(idx, int) else len(calls), "id": "",
+               "type": "function", "function": {"name": "", "arguments": ""}}
+        calls.append(cur)
+    if frag.get("id") and not cur["id"]:
+        cur["id"] = frag["id"]
+    if frag.get("type"):
+        cur["type"] = frag["type"]
+    fn = frag.get("function") or {}
+    name = fn.get("name")
+    if name and name != cur["function"]["name"]:
+        cur["function"]["name"] += name
+    args = fn.get("arguments")
+    if args:
+        cur["function"]["arguments"] += args if isinstance(args, str) else json.dumps(args)
+
+
+def _read_stream(r, t_sent):
+    content, reasoning, rkey = [], [], "reasoning_content"
+    calls, finish, usage, timings, model, cid = [], "", None, None, "", ""
+    t_first = t_last = None
+    pieces = 0
+    for raw in r.iter_lines():
+        if not raw:
+            continue
+        line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+        if not line.startswith("data:"):
+            continue
+        body = line[5:].strip()
+        if body == "[DONE]":
+            break
+        try:
+            ch = json.loads(body)
+        except ValueError:
+            continue
+        if isinstance(ch.get("error"), (dict, str)):
+            raise _StreamError(json.dumps({"error": ch["error"]}))
+        model = ch.get("model") or model
+        cid = ch.get("id") or cid
+        if isinstance(ch.get("usage"), dict):
+            usage = ch["usage"]
+        if isinstance(ch.get("timings"), dict):
+            timings = ch["timings"]
+        for c in ch.get("choices") or []:
+            d = c.get("delta") or c.get("message") or {}
+            got = False
+            if d.get("content"):
+                content.append(d["content"] if isinstance(d["content"], str)
+                               else json.dumps(d["content"]))
+                got = True
+            for k in ("reasoning_content", "reasoning"):
+                if isinstance(d.get(k), str) and d[k]:
+                    reasoning.append(d[k])
+                    rkey = k
+                    got = True
+            for frag in d.get("tool_calls") or []:
+                _merge_tool_delta(calls, frag)
+                got = True
+            if got:
+                now = time.time()
+                t_first = t_first or now
+                t_last = now
+                pieces += 1
+            if c.get("finish_reason"):
+                finish = c["finish_reason"]
+    msg = {"role": "assistant", "content": "".join(content)}
+    if reasoning:
+        msg[rkey] = "".join(reasoning)
+    if calls:
+        for c in calls:
+            c.pop("_i", None)
+        msg["tool_calls"] = calls
+    data = {"id": cid, "model": model,
+            "choices": [{"index": 0, "message": msg, "finish_reason": finish}]}
+    if usage is not None:
+        data["usage"] = usage
+    if timings is not None:
+        data["timings"] = timings
+    return data, {"sent": t_sent, "first": t_first, "last": t_last, "pieces": pieces}
+
+
+def _chat_post(base_url, payload, headers, timeout):
+    url = f"{base_url}/chat/completions"
+    key = _norm_base(base_url)
+    if _STREAM_REFUSED.get(key):
+        r = _http().post(url, json=payload, headers=headers, timeout=timeout)
+        return _ChatReply(r.status_code, r.text or "")
+    sp = dict(payload, stream=True, stream_options={"include_usage": True})
+    t0 = time.time()
+    r = _http().post(url, json=sp, headers=headers, timeout=timeout, stream=True)
+    try:
+        if r.status_code != 200:
+            text = r.text or ""
+            if (r.status_code in (400, 404, 422) and "stream" in text.lower()
+                    and not _context_overflow_of(text)):
+                _STREAM_REFUSED[key] = text[:200]
+                print(f"[LLM] {base_url} refused a streamed call ({text[:120]!r}): "
+                      f"asked again without stream, and from now on.", file=sys.stderr)
+                r2 = _http().post(url, json=payload, headers=headers, timeout=timeout)
+                return _ChatReply(r2.status_code, r2.text or "")
+            return _ChatReply(r.status_code, text)
+        if "text/event-stream" not in (r.headers.get("Content-Type") or "").lower():
+            return _ChatReply(r.status_code, r.text or "")
+        try:
+            data, clock = _read_stream(r, t0)
+        except _StreamError as e:
+            return _ChatReply(500, str(e))
+        return _ChatReply(200, "", data, clock)
+    finally:
+        r.close()
+
+
+def _client_timings(clock, usage):
+    first, last, sent = clock.get("first"), clock.get("last"), clock.get("sent")
+    if not (first and last and sent) or clock.get("pieces", 0) < 3:
+        return {}
+    out = {}
+    ct = int(usage.get("completion_tokens") or 0)
+    if ct and last - first >= 0.05:
+        out["decode_tokens"] = ct
+        out["decode_s"] = round(last - first, 3)
+    pt = int(usage.get("prompt_tokens") or 0) if not usage.get("estimated") else 0
+    if pt:
+        out["prefill_tokens"] = max(0, pt - int(usage.get("cached_tokens") or 0))
+        out["prefill_s"] = round(first - sent, 3)
+    if out:
+        out["timing"] = "client"
+    return out
+
+
 def _llm_chat_with_tools(messages, tools, timeout=None,
                          base_url=None, api_key=None, model=None,
                          temperature=None, max_tokens=None, extra=None):
@@ -2972,8 +3130,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
                 payload[_k] = _v
         _extra_used = True
     _check_fits_ollama(base_url, api_key, model, messages, tools, payload["max_tokens"])
-    r = _http().post(f"{base_url}/chat/completions",
-                      json=payload, headers=headers, timeout=timeout)
+    r = _chat_post(base_url, payload, headers, timeout)
     if _extra_used and r.status_code == 400 and not _context_overflow_of(r.text or ""):
         _EXTRA_REJECTED[_norm_base(base_url)] = (r.text or "")[:200]
         print(f"[LLM] {base_url} rejected the per-call extra fields "
@@ -2983,8 +3140,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         for _k in dict(extra):
             payload.pop(_k, None)
         _merge_extra_body(payload, base_url, model)
-        r = _http().post(f"{base_url}/chat/completions",
-                          json=payload, headers=headers, timeout=timeout)
+        r = _chat_post(base_url, payload, headers, timeout)
     if _refuses_images(r.status_code, r.text or "") and _carries_images(messages):
         _IMAGES_REFUSED[f"{base_url}|{model}"] = time.time()
         print(f"[VISION] {model} refused a request with images "
@@ -2993,8 +3149,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         messages = _without_images(
             messages, model, "is served without vision (its server refused the picture)")
         payload["messages"] = messages
-        r = _http().post(f"{base_url}/chat/completions",
-                          json=payload, headers=headers, timeout=timeout)
+        r = _chat_post(base_url, payload, headers, timeout)
     if r.status_code != 200:
         _ov = _context_overflow_of(r.text or "")
         if _ov:
@@ -3032,7 +3187,16 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
             usage = dict(usage)
             usage["cached_tokens"] = int(_cached)
     usage = dict(usage)
-    usage.update(_call_timings(data))
+    _split = _call_timings(data)
+    if _split:
+        _split["timing"] = "server"
+    else:
+        _pd2 = usage.get("prompt_tokens_details")
+        if usage.get("cached_tokens") is None and isinstance(_pd2, dict) \
+                and _pd2.get("cached_tokens") is not None:
+            usage["cached_tokens"] = int(_pd2["cached_tokens"])
+        _split = _client_timings(getattr(r, "clock", {}) or {}, usage)
+    usage.update(_split)
     _count_tokens(data.get("model") or model, usage, sent=model)
     return {"message": _fa.flatten_parts(choice.get("message", {}) or {}),
             "usage": usage,
@@ -3040,7 +3204,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
             "window": _window_known(base_url, api_key, model)}
 
 
-TIMING_FIELDS = ("prefill_tokens", "prefill_s", "decode_tokens", "decode_s")
+TIMING_FIELDS = ("prefill_tokens", "prefill_s", "decode_tokens", "decode_s", "timing")
 
 
 def _call_timings(data):
