@@ -1960,21 +1960,27 @@ def _said_by_person(m):
 
 
 def _assistant_label_of(win, tab_id=None):
+    tab = tab_id or win._active_tab_id
+    prev = getattr(win._tls, "tab_id", None)
+    win._tls.tab_id = tab
     try:
-        own = win._seat_label(win._own_seat())
-    except Exception:
-        own = t("label.assistant")
-    try:
-        ctx = win._chat_ctxs.get(tab_id or win._active_tab_id)
-        served = str((getattr(ctx, "last_llm_call", None) or {}).get("model")
-                     or "").strip()
-        if served and served != str(win._chat_base_endpoint()[2] or "").strip():
-            alias = next((n for n, m in win._model_pool().items()
-                          if str(m.get("model") or "").strip() == served), None)
-            return win._seat_label(alias) if alias else served
-    except Exception:
-        pass
-    return own
+        try:
+            own = win._seat_label(win._own_seat())
+        except Exception:
+            own = t("label.assistant")
+        try:
+            ctx = win._chat_ctxs.get(tab)
+            served = str((getattr(ctx, "last_llm_call", None) or {}).get("model")
+                         or "").strip()
+            if served and served != str(win._chat_base_endpoint()[2] or "").strip():
+                alias = next((n for n, m in win._model_pool().items()
+                              if str(m.get("model") or "").strip() == served), None)
+                return win._seat_label(alias) if alias else served
+        except Exception:
+            pass
+        return own
+    finally:
+        win._tls.tab_id = prev
 
 
 def app_stylesheet():
@@ -14890,6 +14896,7 @@ enabled = true
                 cur.setPosition(hit[1])
                 cur.setPosition(hit[2], QTextCursor.MoveMode.KeepAnchor)
                 cur.insertHtml(self._tu_link_html(rid, hide=(hit[0] == "tu-hide")))
+                self._tu_relabel(rec, hit, tab_id, self.chat_display)
                 sb.setValue(sb.maximum() if at_bottom else keep)
                 if getattr(self, "_tu_shown", 0) == rid:
                     self.turn_view.follow(rec, self._tu_heading(rec))
@@ -14902,14 +14909,33 @@ enabled = true
                 cur.setPosition(hit[1])
                 cur.setPosition(hit[2], QTextCursor.MoveMode.KeepAnchor)
                 cur.insertHtml(self._tu_link_html(rid, hide=(hit[0] == "tu-hide")))
+                self._tu_relabel(rec, hit, tab_id, view)
                 return
+        import html as _h
         rec["painted"] = True
+        rec["label"] = _assistant_label_of(self, tab_id)
         ts = datetime.now().strftime("%H:%M:%S")
         self._append_html_to_tab(tab_id, (
             f'<br><p style="margin:0;color:#e6edf7;">'
             f'<span style="color:{UI["teal"]};">●</span>&nbsp;&nbsp;'
-            f'<span style="color:{UI["ink2"]};">{_assistant_label_of(self, tab_id)}</span>'
+            f'<span style="color:{UI["ink2"]};">{_h.escape(rec["label"])}</span>'
             f'&nbsp;&nbsp;{self._tu_link_html(rid)}</p>'))
+
+    def _tu_relabel(self, rec, hit, tab_id, view):
+        new = _assistant_label_of(self, tab_id)
+        old = rec.get("label") or ""
+        if not old or new == old:
+            return
+        doc = view.document()
+        blk = doc.findBlock(hit[1])
+        i = blk.text().rfind(old, 0, hit[1] - blk.position())
+        if i < 0:
+            return
+        cur = QTextCursor(doc)
+        cur.setPosition(blk.position() + i)
+        cur.setPosition(blk.position() + i + len(old), QTextCursor.MoveMode.KeepAnchor)
+        cur.insertText(new, cur.charFormat())
+        rec["label"] = new
 
     def _tu_heading(self, rec):
         when = datetime.fromtimestamp(rec.get("t0") or time.time()).strftime("%H:%M:%S")
