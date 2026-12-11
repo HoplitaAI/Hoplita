@@ -33,7 +33,9 @@ func mcpCompact(cfg Config, history []Message) []Message {
 	payload := map[string]interface{}{"messages": history,
 		"keep_recent": cfg.CompactKeep,
 
-		"conv": []string{convID}}
+		"conv": []string{convID},
+
+		"code_project": sessionProject}
 	if cfg.modelFixed {
 		payload["endpoint"] = map[string]string{
 			"base_url": cfg.BaseURL, "api_key": cfg.APIKey, "model": cfg.Model,
@@ -51,8 +53,9 @@ func mcpCompact(cfg Config, history []Message) []Message {
 		Replaced  int       `json:"replaced"`
 		Why       string    `json:"why"`
 
-		Total int    `json:"summarised_total"`
-		Since string `json:"since"`
+		Total     int      `json:"summarised_total"`
+		SpecAdded []string `json:"spec_added"`
+		Since     string   `json:"since"`
 
 		Before int `json:"tokens_before"`
 		After  int `json:"tokens_after"`
@@ -73,6 +76,14 @@ func mcpCompact(cfg Config, history []Message) []Message {
 		size = fmt.Sprintf(" (≈%s → ≈%s tokens)", kTok(out.Before), kTok(out.After))
 	}
 	fmt.Println(tr("msg.compacted", "n", fmt.Sprintf("%d", out.Replaced), "size", size))
+	if len(out.SpecAdded) > 0 {
+		lines := make([]string, 0, len(out.SpecAdded))
+		for _, l := range out.SpecAdded {
+			lines = append(lines, "   · "+l)
+		}
+		fmt.Println(tr("msg.compacted_spec", "n", fmt.Sprintf("%d", len(out.SpecAdded)),
+			"lines", strings.Join(lines, "\n")))
+	}
 	if out.Before > 0 && out.After*2 > out.Before {
 		heavy := []string{}
 		for i, b := range out.Heavy {

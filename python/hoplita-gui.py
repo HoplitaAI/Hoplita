@@ -16942,6 +16942,7 @@ enabled = true
             _c = self._turn_ctx()
             _summary = self._compact_by_turn(hist, keep_recent)
             payload = {"summary": _summary,
+                       "code_project": getattr(_c, "code_project", "") or "",
                        "messages": [m for m in self._flatten_pictures(hist, every_list=True)
                                     if isinstance(m.get("content"), str)],
                        "keep_recent": keep_recent,
@@ -16990,6 +16991,10 @@ enabled = true
                                   after=f(data["tokens_after"]),
                                   recent=f(data.get("recent_tokens", 0)),
                                   heavy=heavy or "—"), "system", keep=True)
+            if data.get("spec_added"):
+                self.thread_msg(t("msg.compacted_spec", n=len(data["spec_added"]),
+                                  lines="\n".join(f"   · {ln}" for ln in data["spec_added"])),
+                                "system", keep=True)
             try:
                 self._persist_tab(getattr(self._tls, "tab_id", None)
                                   or self._active_tab_id, quiet=True)

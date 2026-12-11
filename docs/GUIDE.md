@@ -685,8 +685,8 @@ parts, and each one does one thing:
 | Part | Its one job | Written by | Seen in |
 |---|---|---|---|
 | `rules` | your standing orders for this project | you (the agent only reads them) | Notes, the project's folder |
-| `spec` | what the project IS and how it must behave, in short annotations | the agent (`project_write note=spec`) and you | Notes |
-| `future` | what is pending and not being done now — a plan lives here; a finished line is closed and leaves for the journal, never left as done | the agent and you | Notes |
+| `spec` | what the project IS and how it must behave, in short annotations; what you tell the agent about how the system works goes here, and when a conversation is compacted what you had established in the part folded away is added, and said | the agent (`project_write note=spec`), the compaction and you | Notes |
+| `future` | what you decided is pending and not being done now — a plan you asked for lives here, never an idea you were only thinking about; a finished line is closed and leaves for the journal, never left as done | the agent and you | Notes |
 | board | at most **seven** open tasks: only what is being done now and you asked for or approved | the agent and you | CODE tab; the 🧩/🕸/🕒 pages of the TODO tab |
 | `journal` | what happened, dated — decisions, traps, what changed, every closed `future` line and every finished whiteboard; never rewritten | the agent; a whiteboard writes its own line | Notes; its tail rides every code turn |
 | whiteboard | **seeing and weighing a change**: what, why, the design as one diagram, the old and new call path, each claim anchored to the code at pinned commits | the agent (`wb_*`), or one in the background from the page | CODE → 🧭; «Whiteboard of these changes» in CODE |

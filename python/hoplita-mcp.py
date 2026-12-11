@@ -11462,7 +11462,7 @@ def register_tools():
                                    "fn": lambda a: tool_project_journal(a["path"], a["entry"], a.get("title", ""))},
         "project_journal_search": {"desc": "Journal entries naming a file or topic, whole, newest first: what was already changed there and why. Look before a fix or a change.",
                                    "fn": lambda a: tool_project_journal_search(a["path"], a["query"])},
-        "project_write":          {"desc": "Write one of the open project's notes: 'spec' (a settled truth), 'future' (what is still PENDING, one line per item, never what was done) or 'journal' (a dated entry, never rewritten). replace=true rewrites 'spec' or 'future' whole. done=true with note='future' closes the pending line that says `text`: it moves to the journal, dated. add_note with one of these titles goes the same way; any other title in a project folder is refused.",
+        "project_write":          {"desc": "Write one of the open project's notes: 'spec' (a settled truth), 'future' (what is still PENDING because the user decided it, one line per item: what they ask you to keep for later goes here, not to the board; never what was done, nor an idea being discussed or an option you offered) or 'journal' (a dated entry, never rewritten). replace=true rewrites 'spec' or 'future' whole. done=true with note='future' closes the pending line that says `text`: it moves to the journal, dated. add_note with one of these titles goes the same way; any other title in a project folder is refused.",
                                    "fn": lambda a: tool_project_write(a.get("path", ""), a.get("note", ""), a.get("text", ""), bool(a.get("replace", False)), bool(a.get("done", False)))},
         "search_working_memory":  {"desc": "Search INSIDE the full texts of the large results digested in this conversation (its working memory): the digest you got is an extract, the original is here whole. Words, a name, a figure — whatever you think of — and it returns the passages that mention it with the paragraphs around them and their lines; regex=true is grep. Use it before re-calling a tool for something an earlier result may already hold.",
                                    "fn": lambda a: tool_search_working_memory(a.get("query", ""), a.get("title", ""), bool(a.get("regex")), a.get("context", 1), a.get("k", 5))},
@@ -15124,9 +15124,13 @@ def _project_memory_block(root):
         stats["pending"] = len(re.findall(r"^\s*(?:[-*]|\d+[.)]|##)\s*\S", fut, re.M))
         if len(fut) > _FUTURE_CAP:
             fut = fut[:_FUTURE_CAP] + "\n…(truncated — read_note for the rest)"
-        parts.append("── 'future' — what is PENDING and not being done now, one "
-                     "line each (not on the board: the board is only for what you "
-                     "are doing now). Take from here when you start something; "
+        parts.append("── 'future' — what the user decided is PENDING and not being "
+                     "done now, one line each (not on the board: the board is only "
+                     "for what you are doing now). What the user is thinking "
+                     "aloud about, or an option you offered, is not pending: it "
+                     "stays in the conversation. What the user asks you to keep "
+                     "for later goes HERE (project_write note='future'), never "
+                     "to the board. Take from here when you start something; "
                      "when a line is finished, close it: project_write(note="
                      "'future', text=<its line>, done=true) takes it out of here "
                      "and into the journal, dated. Nothing done is ever written "
@@ -15175,8 +15179,10 @@ def _project_memory_block(root):
         f"[PROJECT MEMORY] Folder '{cat}' is this project's memory across "
         "sessions and faces (a shared folder shares it). You write FOUR notes "
         "and nothing else: rules (the user's, read only), spec (settled truths, "
-        "short lines — project_write note='spec'), future (what is still "
-        "PENDING — project_write note='future'; a line you finished is closed "
+        "short lines — project_write note='spec'; what the user tells you about "
+        "how the system works, or corrects you on, goes there in that turn: "
+        "it is what you still know once the conversation is compacted), "
+        "future (what the user decided is still PENDING — project_write note='future'; a line you finished is closed "
         "with done=true, never left there as done), journal (what HAPPENED — "
         "project_journal). Any other note there is the user's own. The board "
         "holds only what is being done NOW.")
@@ -18104,6 +18110,7 @@ class MemoryCompactReq(BaseModel):
     summary: str = ""
     endpoint: dict = {}
     conv: List[str] = []
+    code_project: str = ""
 
 
 @app.get("/memory/proposals")
@@ -18412,6 +18419,72 @@ def _log_first_ts(session_ids):
     return ""
 
 
+_SPEC_CAPTURE_PROMPT = (
+    "You keep the 'spec' of a software project: its settled truths, one short "
+    "line each. Below are the current spec and then what the user said in a "
+    "part of the conversation that is about to be folded into a summary. List "
+    "each thing the user stated or corrected about how this project or its "
+    "system works, or how it must behave, that the spec does not already say. "
+    "Only facts about the system that the user gave as true: not requests, not "
+    "plans, not ideas they were weighing, not opinions about the work, not "
+    "what was done. One line each, starting with '- ', in the user's own "
+    "terms, at most 12. If there is none, reply exactly NONE.")
+_SPEC_CAPTURE_SAID_CHARS = 30000
+_SPEC_CAPTURE_LINES = 12
+
+
+def _spec_from_folded(root, old, ep):
+    import fed_agent as _fa
+    cat = _project_resolve(root)
+    if not cat:
+        return []
+    said = []
+    for m in old or []:
+        if m.get("role") != "user":
+            continue
+        txt = (_fa.user_said(m) or "").strip()
+        if txt:
+            said.append(txt)
+    if not said:
+        return []
+    text = "\n\n".join(said)[-_SPEC_CAPTURE_SAID_CHARS:]
+    spec = ((_project_note(cat, "spec") or {}).get("content") or "").strip()
+    msgs = [{"role": "system", "content": _SPEC_CAPTURE_PROMPT},
+            {"role": "user", "content": "[CURRENT SPEC]\n" + (spec or "(empty)")
+             + "\n\n[WHAT THE USER SAID]\n" + text}]
+    out = ""
+    for _attempt in range(2):
+        raw = _llm_chat_with_tools(
+            msgs, None, temperature=0.2, timeout=_compact_timeout(),
+            base_url=ep.get("base_url"), api_key=ep.get("api_key"),
+            model=ep.get("model"))
+        m = raw.get("message") or {}
+        out = _strip_think(m.get("content", "") or "").strip()
+        if out:
+            break
+        msgs.append({"role": "assistant",
+                     "content": m.get("reasoning_content", "") or m.get("reasoning", "") or ""})
+        msgs.append({"role": "user", "content": _tr("inject.answer_after_thinking")})
+    if not out or out.upper().startswith("NONE"):
+        return []
+    lines = []
+    for ln in out.splitlines():
+        ln = ln.strip()
+        if ln[:1] in ("-", "*"):
+            ln = ln[1:].strip()
+            if ln:
+                lines.append(ln[:200])
+    lines = lines[:_SPEC_CAPTURE_LINES]
+    added = []
+    for ln in lines:
+        r = tool_project_write(root, "spec", ln)
+        if isinstance(r, dict) and r.get("ok"):
+            added.append(ln)
+    if added:
+        print(f"[COMPACT] spec of '{cat}': {len(added)} line(s) the user had established")
+    return added
+
+
 @app.post("/memory/compact")
 def memory_compact(req: MemoryCompactReq):
     keep = max(1, req.keep_recent)
@@ -18518,7 +18591,14 @@ def memory_compact(req: MemoryCompactReq):
           "tokens": _estimate_prompt_tokens([m])}
          for m in recent if isinstance(m.get("content"), str)),
         key=lambda b: -b["tokens"])
+    _spec_added = []
+    if (req.code_project or "").strip():
+        try:
+            _spec_added = _spec_from_folded(req.code_project.strip(), old, ep)
+        except Exception as e:
+            print(f"[COMPACT] spec capture failed: {e}", file=sys.stderr)
     return {"compacted": True, "messages": [head] + recent,
+            "spec_added": _spec_added,
             "replaced": len(old), "summarised_total": n_total,
             "since": first_ts,
             "tokens_before": _estimate_prompt_tokens(hist),
