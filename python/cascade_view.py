@@ -36,7 +36,7 @@ _KEYS = {"duration": "cv.duration", "rounds": "cv.rounds", "tools": "cv.tools",
          "c_tools": "cv.c_tools", "k_cached": "cv.k_cached", "k_new": "cv.k_new",
          "k_out": "cv.k_out", "k_in": "cv.k_in", "k_prompt": "cv.k_prompt",
          "k_hit": "cv.k_hit", "k_avg": "cv.k_avg", "k_max": "cv.k_max",
-         "k_reading": "cv.k_reading",
+         "k_reading": "cv.k_reading", "k_writing": "cv.k_writing",
          "k_kinds": "cv.k_kinds", "k_of_window": "cv.k_of_window"}
 
 

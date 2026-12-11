@@ -78,9 +78,10 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
   function paint(){
     if (!S) return;
     $("tps").textContent = Math.round(S.tps || 0);
-    // the turn's time that is not the model writing: reading the prompt,
+    // where the turn's time went: the model writing, reading the prompt,
     // and everything outside the model's calls
     const parts = [];
+    if (S.decode_s > 0 && S.decode_n > 0) parts.push(`${esc(L.decode || "writing")} <b>${Math.round(S.decode_n / S.decode_s)}</b> tok/s`);
     if (S.prefill_s > 0 && S.prefill_n > 0) parts.push(`${esc(L.prefill || "reading")} <b>${S.prefill_approx ? "≈" : ""}${Math.round(S.prefill_n / S.prefill_s)}</b> tok/s`);
     if (S.outside_s != null && !S.running) parts.push(`${esc(L.outside || "outside")} <b>${Number(S.outside_s).toFixed(1)}</b> s`);
     $("split").innerHTML = parts.map(p => `<span>${p}</span>`).join("");

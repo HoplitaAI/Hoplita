@@ -538,7 +538,10 @@ function drawCharts(){
   // speed: tokens out per second of each call
   {
     const [g, w, h] = cctx("c_spd"); gridLines(g, w, h, 4);
-    const sp = cs.map(c => decodeRate(c.tok, c.dur));
+    // what arrived: each call's tokens over its whole time, waiting included
+    const sp = cs.map(c => { const d = Number(c.tok.duration || c.dur) || 0; return d > 0 ? (Number(c.tok.completion) || 0) / d : 0; });
+    const wn = cs.reduce((t, c) => t + (Number(c.tok.decode_s) > 0 ? Number(c.tok.decode_n) || 0 : 0), 0);
+    const ws = cs.reduce((t, c) => t + (Number(c.tok.decode_s) > 0 && Number(c.tok.decode_n) > 0 ? Number(c.tok.decode_s) : 0), 0);
     const mx = Math.max(10, ...sp) * 1.12, n = Math.max(sp.length, 12);
     const pts = sp.map((v, i) => [w * (i + .5) / n, h - 6 - (h - 14) * v / mx]);
     if (pts.length) {
@@ -552,6 +555,7 @@ function drawCharts(){
     const rn = cs.reduce((t, c) => t + (Number(c.tok.prefill_s) > 0 ? Number(c.tok.prefill_n) || 0 : 0), 0);
     const rs = cs.reduce((t, c) => t + (Number(c.tok.prefill_s) > 0 && Number(c.tok.prefill_n) > 0 ? Number(c.tok.prefill_s) : 0), 0);
     $("c_spd_k").textContent = ok.length ? `${L.k_avg || "avg"} ${Math.round(avg)} · ${L.k_max || "max"} ${Math.round(Math.max(...ok))}`
+      + (ws > 0 ? ` · ${L.k_writing || "writing"} ${Math.round(wn / ws)}` : "")
       + (rs > 0 ? ` · ${L.k_reading || "reading"} ${cs.some(c => c.tok.timing === "client") ? "≈" : ""}${Math.round(rn / rs)} tok/s` : "") : "";
   }
   // context: the prompt each call carried against the window, and how much of it the cache served
@@ -649,7 +653,7 @@ $("stage").addEventListener("mousemove", e => {
   const tip = $("tip");
   if (n) {
     tip.style.display = "block";
-    const tk = n.kind === "model" && n.tok ? `<br>${k(n.tok.prompt)} ${esc(L.k_in || "in")} · ${k(n.tok.completion)} ${esc(L.k_out || "out")}${n.tok.cached != null ? " · " + k(n.tok.cached) + " " + esc(L.cached_w || "cached") : ""}${decodeRate(n.tok) > 0 ? " · " + Math.round(decodeRate(n.tok)) + " tok/s" : ""}${Number(n.tok.prefill_s) > 0 && Number(n.tok.prefill_n) > 0 ? " · " + esc(L.k_reading || "reading") + " " + (n.tok.timing === "client" ? "≈" : "") + k(n.tok.prefill_n) + " / " + Number(n.tok.prefill_s).toFixed(1) + " s" : ""}` : "";
+    const tk = n.kind === "model" && n.tok ? `<br>${k(n.tok.prompt)} ${esc(L.k_in || "in")} · ${k(n.tok.completion)} ${esc(L.k_out || "out")}${n.tok.cached != null ? " · " + k(n.tok.cached) + " " + esc(L.cached_w || "cached") : ""}${Number(n.tok.duration) > 0 ? " · " + Math.round((Number(n.tok.completion) || 0) / Number(n.tok.duration)) + " tok/s" : ""}${Number(n.tok.decode_s) > 0 && Number(n.tok.decode_n) > 0 ? " · " + esc(L.k_writing || "writing") + " " + Math.round(decodeRate(n.tok)) : ""}${Number(n.tok.prefill_s) > 0 && Number(n.tok.prefill_n) > 0 ? " · " + esc(L.k_reading || "reading") + " " + (n.tok.timing === "client" ? "≈" : "") + k(n.tok.prefill_n) + " / " + Number(n.tok.prefill_s).toFixed(1) + " s" : ""}` : "";
     tip.innerHTML = `<b>${esc(n.kind === "turn" ? (n.label || L.k_turn || "turn") : n.label)}</b>${esc(kindName(n))} · T+${clockOf(n.t - D.t0)}${n.dur != null ? " · " + fmt(n.dur) : ""}${tk}${n.args ? "<br>" + esc(n.args.slice(0, 160)) : ""}`;
     tip.style.left = Math.min(x + 16, r.width - 370) + "px"; tip.style.top = Math.min(y + 14, r.height - 90) + "px";
   } else tip.style.display = "none";
