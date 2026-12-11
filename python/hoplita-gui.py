@@ -5035,7 +5035,7 @@ timeout = 60
 
 [CHAT]
 timeout = 120
-max_tokens = 8000
+max_tokens = 32768
 
 [BROWSER]
 base_url =
@@ -15370,7 +15370,7 @@ enabled = true
         return self._chat_base_endpoint()
 
     def _max_tokens(self):
-        return self.config.getint("CHAT", "max_tokens", fallback=8000)
+        return self.config.getint("CHAT", "max_tokens", fallback=32768)
 
 
     def _render_markdown(self, text, base_color):
@@ -17631,7 +17631,7 @@ enabled = true
         lim = int(getattr(ctx, "context_limit", 0) or 0) or (
             self._context_limit(measured_only=True)
             if (tab_id or self._active_tab_id) == self._active_tab_id else 0)
-        _reserve = min(self._max_tokens(), lim // 2) if lim else 0
+        _reserve = min(self._max_tokens(), lim // 4) if lim else 0
         if lim and ((prompt_tokens + _reserve) / lim) >= threshold:
             ctx.compact_pending = True
             if (tab_id or self._active_tab_id) == self._active_tab_id:

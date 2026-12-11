@@ -292,7 +292,7 @@ Adding a model = adding its section. **No code changes.** Without `[MODELS]`, ev
 | `vision` | Whether the model sees images, for a model that does not declare it | `false` |
 | `font_size` | Base font size of the chat transcript (see *Legibility*) | `13` |
 | `agentic_max_iterations` | Maximum tool rounds per chat turn (sub-agents of a plan use 5 when unset) | `8` |
-| `max_tokens` | Cap on the LLM's response tokens | `8000` |
+| `max_tokens` | Cap on the LLM's response tokens | `32768` |
 | `auto_route_models` | Automatic model router: a pre-decision that sends the turn to a pool specialist when it fits. `false` = manual `/model` only | `true` |
 | `multi_max_parallel` | Sub-agents running in parallel in the multi-agent | `4` |
 | `multi_max_retries` | Retries per failing sub-task | `2` |

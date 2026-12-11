@@ -233,6 +233,16 @@ def _context_overflow_of(text):
     return None
 
 
+_REPLY_FLOOR = 8192
+
+
+def _reply_that_fits(prompt, reply, window, margin=256):
+    room = int(window) - int(prompt) - margin
+    if room >= min(int(reply), _REPLY_FLOOR):
+        return min(int(reply), room)
+    return None
+
+
 class VaultPasswordError(Exception):
     pass
 
@@ -2114,7 +2124,7 @@ def init_lessons():
         print(f"[MCP] ⚠ Lessons load: {e}")
 
 def _llm_max_tokens():
-    return CONFIG.getint("CHAT", "max_tokens", fallback=8000)
+    return CONFIG.getint("CHAT", "max_tokens", fallback=32768)
 
 
 def _side_timeout(floor):
@@ -2841,7 +2851,10 @@ def _check_fits_ollama(base_url, api_key, model, messages, tools, max_tokens):
     prompt = _estimate_prompt_tokens(messages, tools)
     reply = min(int(max_tokens or 0), window // 2)
     if prompt + reply <= window:
-        return
+        return None
+    fits = _reply_that_fits(prompt, reply, window)
+    if fits:
+        return fits
     fixed = _estimate_prompt_tokens([m for m in messages if m.get("role") == "system"], tools)
     if fixed + reply > window:
         raise PromptCannotFit(
@@ -3129,7 +3142,10 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
             else:
                 payload[_k] = _v
         _extra_used = True
-    _check_fits_ollama(base_url, api_key, model, messages, tools, payload["max_tokens"])
+    _fits = _check_fits_ollama(base_url, api_key, model, messages, tools,
+                               payload["max_tokens"])
+    if _fits:
+        payload["max_tokens"] = _fits
     r = _chat_post(base_url, payload, headers, timeout)
     if _extra_used and r.status_code == 400 and not _context_overflow_of(r.text or ""):
         _EXTRA_REJECTED[_norm_base(base_url)] = (r.text or "")[:200]
@@ -3152,6 +3168,14 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         r = _chat_post(base_url, payload, headers, timeout)
     if r.status_code != 200:
         _ov = _context_overflow_of(r.text or "")
+        _fit = _reply_that_fits(*_ov) if _ov else None
+        if _fit:
+            print(f"[LLM] reply reserve {_ov[1]} does not fit {model}'s window "
+                  f"({_ov[2]}) after a {_ov[0]}-token prompt: asking for {_fit}.",
+                  file=sys.stderr)
+            payload["max_tokens"] = _fit
+            r = _chat_post(base_url, payload, headers, timeout)
+            _ov = _context_overflow_of(r.text or "") if r.status_code != 200 else None
         if _ov:
             raise ContextOverflow(*_ov)
     if r.status_code != 200:

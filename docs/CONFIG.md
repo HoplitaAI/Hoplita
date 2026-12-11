@@ -79,7 +79,7 @@ Everything else follows the base on its own; the other tabs carry sane defaults.
 | `council_gate_timeout` | int | `900` | Seconds a council waits for your decision when its vote came back split. On timeout it STOPS and hands back the answer with the disagreement signed — never another round nobody asked for |
 | `council_max_rounds` | int | `4` | Ceiling on a council's rounds. NOT the policy: a split vote ASKS you whether to spend another one and never repeats on its own. This only stops a stuck loop with nobody watching |
 | `heavy_sterile_cut` | int | `3` | Sterile results IN A ROW (empty/error/repeat) that turn an expensive tool (the browser) off for the rest of the turn, told to the model in the result itself. Never a count of uses: a navigation that keeps paying may run a hundred times |
-| `max_tokens` | int | `8000` | Cap on the LLM's RESPONSE tokens |
+| `max_tokens` | int | `32768` | Cap on the LLM's RESPONSE tokens |
 | `metacog` | bool | `True` | Metacognition: when a turn stalls, the model is asked to stop and rethink the path. It asks, never dictates; at most twice per turn, re-armed only by real progress |
 | `metacog_stall_seconds` | int | `120` | Seconds without progress (a new tool result, an intent item crossed out) before the tap. Checked between tools, never inside one: a long browse that brings data home never triggers it |
 | `metacog_stall_tools` | int | `4` | Consecutive tools with nothing new (repeats, errors, empties) before the tap, however fast they run |

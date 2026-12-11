@@ -131,6 +131,8 @@ func printUsage() {
   hoplita-cli                          interactive chat (REPL)
   hoplita-cli "<request>"              one shot: answer on stdout, exit code
   <cmd> | hoplita-cli ["<request>"]    the piped input becomes the material
+  hoplita-cli [flags] -- "<request>"   everything after -- is the request,
+                                       even when it starts with "-"
 
 Flags:
   --verify "<cmd>"   definition of done: the turn is not finished until <cmd>

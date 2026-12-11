@@ -171,7 +171,7 @@ DEFAULTS = {
     ("CHAT", "auto_route_models"): "true",
     ("CHAT", "session_inject_context"): "true",
     ("CHAT", "vision"): "false",
-    ("CHAT", "max_tokens"): "8000",
+    ("CHAT", "max_tokens"): "32768",
     ("CHAT", "client_tool_timeout"): "3600",
     ("CHAT", "max_threads"): "8",
     ("CHAT", "qa_review"): "off",

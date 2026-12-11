@@ -686,6 +686,11 @@ func main() {
 	var freeArgs []string
 	args := os.Args[1:]
 	for i := 0; i < len(args); i++ {
+
+		if args[i] == "--" {
+			freeArgs = append(freeArgs, args[i+1:]...)
+			break
+		}
 		switch args[i] {
 		case "--json":
 			one.asJSON = true
@@ -719,7 +724,8 @@ func main() {
 				spawnHandle = args[i]
 			}
 		default:
-			if !strings.HasPrefix(args[i], "-") {
+
+			if !strings.HasPrefix(args[i], "-") || strings.ContainsAny(args[i], " \t\n") {
 				freeArgs = append(freeArgs, args[i])
 			}
 		}
