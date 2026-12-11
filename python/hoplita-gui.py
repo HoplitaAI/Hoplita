@@ -5542,7 +5542,7 @@ enabled = true
         fh.addWidget(QLabel(t("mem.facts_title")))
         fh.addStretch()
         refresh_facts_btn = QPushButton(t("btn.reload"))
-        refresh_facts_btn.clicked.connect(self._load_memory_facts)
+        refresh_facts_btn.clicked.connect(self._reload_facts_view)
         fh.addWidget(refresh_facts_btn)
         fl.addLayout(fh)
         _hint = QLabel(t("mem.facts_hint_full"))
@@ -5563,8 +5563,10 @@ enabled = true
         _sl.setSpacing(2)
         self._facts_view = "live"
         self._facts_view_btns = {}
-        for _v in ("live", "archive"):
-            _b = QPushButton(t(f"mem.view_{_v}"))
+        for _v, _label in (("live", t("mem.view_live")),
+                           ("archive", t("mem.view_archive")),
+                           ("graph", t("mem.view_graph"))):
+            _b = QPushButton(_label)
             _b.setCheckable(True)
             _b.setChecked(_v == "live")
             _b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -5593,6 +5595,8 @@ enabled = true
         self.facts_table.keyPressEvent = self._make_del_keyhandler(
             self.facts_table, self._delete_selected_fact)
         fl.addWidget(self.facts_table, 1)
+        self._facts_layout = fl
+        self._mem_graph = None
         self.facts_count = QLabel("")
         self.facts_count.setStyleSheet("color:#e6edf7; font-size:12px;")
         fl.addWidget(self.facts_count)
@@ -5628,6 +5632,7 @@ enabled = true
         del_fact_btn.clicked.connect(self._delete_selected_fact)
         facts_btns.addWidget(edit_fact_btn)
         facts_btns.addWidget(del_fact_btn)
+        self._facts_row_btns = (edit_fact_btn, del_fact_btn)
         facts_btns.addStretch()
         fl.addLayout(facts_btns)
         sub.addTab(facts_w, t("tabs.facts"))
@@ -5823,10 +5828,35 @@ enabled = true
             QMessageBox.warning(self, t("dlg.error"), str(e))
         self._load_memory_facts()
 
+    def _reload_facts_view(self):
+        if self._mem_graph is not None and self._mem_graph.isVisible():
+            self._mem_graph.reload()
+        else:
+            self._load_memory_facts()
+
     def _set_facts_view(self, view):
-        self._facts_view = view
         for v, b in self._facts_view_btns.items():
             b.setChecked(v == view)
+        graph = view == "graph"
+        for w in (self.facts_table, self.facts_filter, self.facts_sort,
+                  self.facts_count, *self._facts_row_btns):
+            w.setVisible(not graph)
+        if graph:
+            self.facts_only_generic.setVisible(False)
+            self.facts_purge_archive.setVisible(False)
+            self.facts_purge_all.setVisible(False)
+            if self._mem_graph is None:
+                from PyQt6.QtWebEngineWidgets import QWebEngineView
+                self._mem_graph = QWebEngineView()
+                self._facts_layout.insertWidget(
+                    self._facts_layout.indexOf(self.facts_table) + 1, self._mem_graph, 1)
+            from PyQt6.QtCore import QUrl
+            self._mem_graph.load(QUrl(f"{self._mcp_url}/memory/graph/app"))
+            self._mem_graph.show()
+            return
+        if self._mem_graph is not None:
+            self._mem_graph.hide()
+        self._facts_view = view
         self.facts_only_generic.setVisible(view == "live")
         self.facts_purge_archive.setVisible(view == "archive")
         self.facts_purge_all.setVisible(view == "live")

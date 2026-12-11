@@ -484,6 +484,16 @@ The page the CODE tab's 🧭 whiteboard page loads, and its reads, all at a whit
 
 A turn that creates or opens a whiteboard emits `tool_progress` with key `wb.open` and `args.id`; the GUI shows the tab.
 
+## The memory graph: `/memory/graph…`
+The facts as packages and lines, for the memory page's Graph view. A package is a fact's `group` (a path, `food/japanese`, at most three levels) and a line is one of its `links` (`{to, label}`), both written on the fact itself; where things sit on screen is this machine's alone and never travels.
+- `GET /memory/graph` → `{groups: [{id, label, parent, count}], nodes: [{id, text, group, life}], edges: [{from, to, label}], view: {positions, folded}, can_undo}`: the live facts.
+- `POST /memory/graph/op` one edit, answered with the graph as above (or `error`): `{op: "move", id, group}` (`""` takes it out of every package) · `{op: "rename", group, to}` (a package and everything in it; moving it inside itself is refused) · `{op: "unpack", group}` (its facts and sub-packages go up one level) · `{op: "link", from, to, label}` (adds, or relabels an existing line) · `{op: "unlink", from, to}` · `{op: "text", id, text}`.
+- `POST /memory/graph/view {positions, folded}` keeps the layout: `positions` maps a fact id, or `pkg:<path>` for a folded package, to `[x, y]`.
+- `POST /memory/graph/organize {}` a model proposes packages and lines for the facts that sit in no package yet, and nothing is written: → `{proposal, preview: {path: [texts]}, links_preview: [[text, text, label]]}` (or `message` when there is nothing to arrange). `POST /memory/graph/organize {apply: proposal}` writes it and keeps what it changed so that `POST /memory/graph/undo` can put every fact back as it was.
+- `GET /memory/graph/app` the page; `GET /memory/graph/static/{name}` its files; `GET /memory/graph/i18n` its words (keys `mg.*`).
+
+The prompt's catalogue of facts shows packages as headings with their facts indented under them and a line as `→ label [id]` after its fact; a recall that finds a fact brings the rest of its package and the facts linked to it.
+
 ## Distributed autoresearch: `/ar/…`
 The window's side of the research cards (see TOOLS.md, 🧪). Errors come back as `{error}` with status 200.
 - `GET /ar/cards` → `{cards: [{key, objective, owner, solo, judged, metric, platform, standards, joined, mine, loop, phase, finished, story, platform_misses}], me}`: the cards this node holds, and this node's handle (empty outside the federation); `story` tells each in numbers: `start`, `best` (the metric where the best kept change has it), `gain_pct` between them, `spark` (the best so far after each attempt, up to 40 points), `attempts`, `kept`, `last_ts`; `phase` is what the running loop does now. `GET /ar/card?key=<id@version>&last=20` one whole: `card`, `standards` (`seq`, `explanation`, `gain_pct`, `author`, `verifiers`, `line_survived`), `claims` (`status` ready / sent / stale / not sent / superseded / refused / standard / local, `server_id`; `standard` with its `seq` when this node's own claim became that standard), `attempts` (`status` keep / discard / refused / crash / verify), `loop`, `solo`, `platform_misses` (what this node lacks to run the card: its platform, the model its evaluator measures with, a container runtime when it runs in one).

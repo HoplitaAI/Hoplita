@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Memory</title>
+<link rel="stylesheet" href="/memory/graph/static/style.css">
+</head>
+<body>
+<header id="bar">
+  <div class="title" data-t="mg.title"></div>
+  <input id="find" type="search" autocomplete="off">
+  <div class="spacer"></div>
+  <span id="status"></span>
+  <button id="b-new" class="btn" data-t="mg.new_package"></button>
+  <button id="b-undo" class="btn ghost" data-t="mg.undo"></button>
+  <button id="b-organize" class="btn primary" data-t="mg.organize"></button>
+</header>
+<main id="stage">
+  <svg id="edges"></svg>
+  <div id="world"></div>
+  <div id="hint" data-t="mg.hint"></div>
+</main>
+<aside id="proposal" hidden>
+  <div class="p-head">
+    <b data-t="mg.proposal_title"></b>
+    <span id="p-sum"></span>
+  </div>
+  <div id="p-body"></div>
+  <div class="p-foot">
+    <button id="p-cancel" class="btn ghost" data-t="mg.cancel"></button>
+    <button id="p-apply" class="btn primary" data-t="mg.apply"></button>
+  </div>
+</aside>
+<div id="edgepop" class="pop" hidden>
+  <input id="edge-label" type="text">
+  <button id="edge-del" class="btn ghost danger" data-t="mg.unlink"></button>
+</div>
+<script src="/memory/graph/static/app.js"></script>
+</body>
+</html>

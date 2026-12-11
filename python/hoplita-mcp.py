@@ -12,6 +12,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 from collections import OrderedDict
 import asyncio
+import hoplita_memgraph as _mg
 import threading
 import configparser
 import shutil
@@ -2029,7 +2030,7 @@ def facts_catalogue(budget=None):
         except Exception:
             return None
 
-    lines, used, inside = [], 0, 0
+    lines, used, inside, chosen = [], 0, 0, []
     for f in all_facts:
         t_ = (f.get("text", "") or "").strip().replace("\n", " ")
         if not t_:
@@ -2046,8 +2047,12 @@ def facts_catalogue(budget=None):
         if used + len(line_) > budget and inside:
             break
         lines.append(line_)
+        chosen.append(dict(f, text=f"{t_}{_mark}"))
         used += len(line_) + 1
         inside += 1
+    tree = _mg.outline(chosen)
+    if tree:
+        lines = ["  " + ln for ln in tree]
     return "\n".join(lines), inside, len(all_facts) - inside
 
 
@@ -2065,6 +2070,9 @@ def facts_relevant(query, shown_ids, since=""):
                                lambda f: f.get("text", ""), k=12):
             if h.get("score", 0) > 0:
                 picked.setdefault(h["id"], next(f for f in rest if f["id"] == h["id"]))
+        hits = [i for i in picked if i not in {f["id"] for f in fresh}]
+        for f in _mg.siblings(rest, hits):
+            picked.setdefault(f["id"], f)
     out, used = [], 0
     for f in picked.values():
         line = f"  • [{f.get('id')}] {(f.get('text') or '').strip()}"
@@ -20000,6 +20008,185 @@ def _fact_looks_generic(text):
         if w[:1].isupper() or "/" in w or "." in w[1:]:
             return False
     return True
+
+
+_MG_VIEW_KEY = "memgraph:view"
+_MG_UNDO_KEY = "memgraph:undo"
+_MG_ORGANIZE_BATCH = 120
+
+
+def _mg_meta(key, default):
+    try:
+        sql = _get_sql()
+        raw = sql.meta_get(key) if sql is not None else None
+        return json.loads(raw) if raw else default
+    except Exception:
+        return default
+
+
+def _mg_meta_set(key, value):
+    sql = _get_sql()
+    if sql is not None:
+        sql.meta_set(key, json.dumps(value, ensure_ascii=False))
+
+
+def _mg_payload():
+    with _facts_lock:
+        g = _mg.graph([f for f in _facts_data if _fact_live(f)])
+    g["view"] = _mg_meta(_MG_VIEW_KEY, {})
+    g["can_undo"] = bool(_mg_meta(_MG_UNDO_KEY, None))
+    return g
+
+
+class MemGraphView(BaseModel):
+    positions: dict = {}
+    folded: list = []
+
+
+class MemGraphOrganize(BaseModel):
+    apply: dict = {}
+
+
+_MG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memgraph")
+_MG_FILES = {"index.html": "text/html", "app.js": "text/javascript",
+             "style.css": "text/css"}
+_MG_KEYS = ("mg.title", "mg.find", "mg.new_package", "mg.new_name", "mg.undo",
+            "mg.organize", "mg.organizing", "mg.proposal_title", "mg.proposal_sum",
+            "mg.nothing_to_do", "mg.links", "mg.cancel", "mg.apply", "mg.unlink",
+            "mg.link_words", "mg.counts", "mg.hint")
+
+
+@app.get("/memory/graph/app")
+def memory_graph_app():
+    from fastapi.responses import FileResponse
+    return FileResponse(os.path.join(_MG_DIR, "index.html"), media_type="text/html",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/memory/graph/static/{name}")
+def memory_graph_static(name: str):
+    from fastapi.responses import FileResponse
+    if name not in _MG_FILES:
+        raise HTTPException(404, "no such file")
+    return FileResponse(os.path.join(_MG_DIR, name), media_type=_MG_FILES[name],
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/memory/graph/i18n")
+def memory_graph_i18n():
+    out = {}
+    for k in _MG_KEYS:
+        try:
+            out[k] = _tr(k, **{a: "{" + a + "}" for a in ("facts", "packages", "links")})
+        except Exception:
+            out[k] = k
+    return out
+
+
+@app.get("/memory/graph")
+def memory_graph():
+    return _mg_payload()
+
+
+@app.post("/memory/graph/op")
+async def memory_graph_op(request: Request):
+    try:
+        op = await request.json()
+    except Exception:
+        op = None
+    if not isinstance(op, dict):
+        return {"error": "the body is one op object"}
+    return await asyncio.to_thread(_memory_graph_op, op)
+
+
+def _memory_graph_op(op):
+    with _facts_lock:
+        changed, err = _mg.apply_op([f for f in _facts_data if _fact_live(f)], op)
+        if changed:
+            _save_facts_to_disk()
+    if err:
+        return {"error": err, **_mg_payload()}
+    return {"ok": True, "changed": changed, **_mg_payload()}
+
+
+@app.post("/memory/graph/view")
+def memory_graph_view(req: MemGraphView):
+    _mg_meta_set(_MG_VIEW_KEY, {"positions": req.positions, "folded": req.folded})
+    return {"ok": True}
+
+
+@app.post("/memory/graph/organize")
+def memory_graph_organize(req: MemGraphOrganize):
+    if req.apply:
+        prop = req.apply
+        with _facts_lock:
+            live = {f.get("id"): f for f in _facts_data if _fact_live(f)}
+            before = {}
+            for fid, path in (prop.get("groups") or {}).items():
+                f = live.get(fid)
+                if f is None:
+                    continue
+                before.setdefault(fid, {"group": f.get("group", ""),
+                                        "links": list(f.get("links") or [])})
+                f["group"] = _mg.clean_group(path)
+            for ln in prop.get("links") or []:
+                if not isinstance(ln, list) or len(ln) < 2:
+                    continue
+                a, b, w = (list(ln) + [""])[:3]
+                f = live.get(a)
+                if f is None or b not in live:
+                    continue
+                before.setdefault(a, {"group": f.get("group", ""),
+                                      "links": list(f.get("links") or [])})
+                _mg.apply_op(list(live.values()), {"op": "link", "from": a, "to": b,
+                                                   "label": w})
+            _save_facts_to_disk()
+        _mg_meta_set(_MG_UNDO_KEY, before)
+        return {"ok": True, "applied": len(before), **_mg_payload()}
+    facts = [dict(f) for f in _live_facts()]
+    loose = [f for f in facts if not _mg.clean_group(f.get("group", ""))]
+    if not loose:
+        return {"ok": True, "proposal": {"groups": {}, "links": []},
+                "message": "Every fact is already in a package."}
+    existing = {g["id"] for g in _mg.graph(facts)["groups"]}
+    known = {f.get("id") for f in facts}
+    prop = {"groups": {}, "links": []}
+    _llm_breaker_rearm()
+    for i in range(0, len(loose), _MG_ORGANIZE_BATCH):
+        batch = loose[i:i + _MG_ORGANIZE_BATCH]
+        msgs = _mg.organize_request(batch, existing | set(prop["groups"].values()))
+        r = _llm_call_json(msgs[1]["content"], system=msgs[0]["content"],
+                           breaker=False, quiet=True, timeout=600)
+        got = _mg.parse_organize(json.dumps(r) if isinstance(r, (dict, list)) else str(r or ""),
+                                 known)
+        if got is None:
+            return {"error": "The memory model gave no arrangement it could be "
+                             "read from. Nothing was changed."}
+        prop["groups"].update(got["groups"])
+        prop["links"] += [list(x) for x in got["links"]]
+    by_id = {f.get("id"): f.get("text", "") for f in facts}
+    preview = {}
+    for fid, path in prop["groups"].items():
+        preview.setdefault(path, []).append(by_id.get(fid, ""))
+    return {"ok": True, "proposal": prop, "preview": preview,
+            "links_preview": [[by_id.get(a, ""), by_id.get(b, ""), w]
+                              for a, b, w in prop["links"]]}
+
+
+@app.post("/memory/graph/undo")
+def memory_graph_undo():
+    before = _mg_meta(_MG_UNDO_KEY, None)
+    if not before:
+        return {"error": "Nothing to undo."}
+    with _facts_lock:
+        for f in _facts_data:
+            b = before.get(f.get("id"))
+            if b is not None:
+                f["group"] = b.get("group", "")
+                f["links"] = b.get("links", [])
+        _save_facts_to_disk()
+    _mg_meta_set(_MG_UNDO_KEY, None)
+    return {"ok": True, **_mg_payload()}
 
 
 @app.get("/facts/list")

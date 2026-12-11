@@ -7,7 +7,7 @@ import tempfile
 
 IMAGE = "hoplita-child"
 
-_DIRS = ("lang", "wb_canvas", "wb_instructions")
+_DIRS = ("lang", "wb_canvas", "wb_instructions", "memgraph")
 
 _SKIP_REQ = ("pyqt6",)
 

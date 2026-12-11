@@ -661,7 +661,7 @@ The main window's tabs:
 | **NOTES** | Notes by category, edited as rich text and stored as plain markdown |
 | **CRON** | Scheduled tasks (`fixed`/`interval`/`daily`/`weekly`/`startup`). Agentic execution with its own log. `startup` («When HOPLITA starts») runs once each time the app opens — for a machine that is not on all day |
 | **Tools** | The firewall: enable/disable tools globally |
-| **Memory** | Sub-tabs **Facts**, **Lessons**, **Experience**, **Conversations** and **Proposals**. Facts shows **Live** and **Archive** apart, each with its count; the archive with its size and **Empty archive…**. Proposals lists what the memory pass did on its own, each with **↩ Undo**, and **🔎 Curate memory** runs the pass over the whole store. It refreshes when you click the tab |
+| **Memory** | Sub-tabs **Facts**, **Lessons**, **Experience**, **Conversations** and **Proposals**. Facts shows **Live** and **Archive** apart, each with its count, and **Graph**: packages and lines you arrange by hand; the archive with its size and **Empty archive…**. Proposals lists what the memory pass did on its own, each with **↩ Undo**, and **🔎 Curate memory** runs the pass over the whole store. It refreshes when you click the tab |
 | **Canvas** | The agent's free visual surface, one per chat tab, as a curtain that slides over its transcript from the right (**Canvas** on the federation line, the line above the chat tabs, shows or hides it; ⤢ on its bar puts it over the whole page): charts, pages, generated pictures (as figures; **Save as…** writes them to files); `canvas_eval`/`canvas_see` let the model check what it drew |
 | **Terminal** | Terminals in tabs, like Konsole (Linux, macOS and Windows, where cmd or PowerShell run through ConPTY, in UTF-8): each conversation has its own, the page shows the ones of the conversation on screen, **+** beside the tabs or Ctrl+Shift+T opens one, its × or Ctrl+Shift+W closes it, the right button has both, a double click renames it, Ctrl+PgUp/PgDn moves between them; each keeps its number while it lives (closing one never renumbers the others, nor is a number given again), and closing the conversation closes them. Its model reaches only its own: `run_command` by number or name, and the `terminal_*` tools to drive what runs in one (ssh, tmux, an interactive agent) |
 | **Contacts** | Federation: identity, contacts, presence, permissions |
@@ -1447,6 +1447,18 @@ arrives, not by pruning it once a week.
   their next sync (every deletion leaves a dated tombstone), and a curation
   change that touched a deleted fact says it can no longer be undone instead of
   bringing it back.
+- **Packages and lines, drawn by hand.** Memory → Facts → **Graph** shows the
+  same facts as cards inside packages (folders that nest, up to three levels:
+  *food → japanese*) and lines between facts with a few words on them. Drag a
+  fact into a package or out of it, drag a package's title onto another to put
+  it inside, double-click to rename or rewrite, drag the dot on a fact's edge
+  to another fact to link them. **Organize** has the model propose packages and
+  lines for the facts in none yet; nothing is written until you apply it, and
+  **Undo arrangement** puts everything back. Packages and lines are written on
+  the facts and travel with them; where each card sits stays on this machine.
+  The model reads its facts the same way: a package is a heading with its facts
+  under it, and a fact found by a recall brings its package-mates and the facts
+  linked to it.
 - **Every fact has a life.** *Permanent* (who you are: name, family, IDs,
   your machines' addresses), *relevant* (something ongoing: a project, a trip,
   a purchase) or *volatile* (one moment: a search, a troubleshooting step).
