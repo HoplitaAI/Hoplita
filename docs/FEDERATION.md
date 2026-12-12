@@ -903,6 +903,21 @@ GUI to press **Accept**, so tell it to accept:
 4. Saving again re-sends the pack. Setting **Runs on** back to *here, as a
    sub-agent* brings it home.
 
+**Change its model.** A child thinks with the model of its starter kit until
+you give it another. Right-click it in **Contacts** → **🧩 Change its model…**,
+and pick one of your pool, your base, or a model of its own (URL, model id,
+key). Or from the chat: «give my child alice-server-1 the model fast»
+(`fed_child_model`).
+
+- It travels end-to-end encrypted, like the kit.
+- The child takes it only from you, its owner. From anyone else it is dropped.
+- It becomes the child's base model (its `[API]`, with no pool model elected
+  over it), and its MCP reads its config again: no restart.
+- It switches at its next sync: in seconds if it is online, when it comes back
+  if not.
+- Its memory, tools and packs stay as they were.
+- The child holds the key it gets and can spend it.
+
 **Revoke it.** In the **Contacts** tab a federated child carries 👶; right-click
 it → **🗑 Revoke child**. Or from the chat: «revoke my child alice-server-1»
 (`fed_revoke_child`).

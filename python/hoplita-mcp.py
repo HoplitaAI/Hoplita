@@ -2852,19 +2852,52 @@ class PromptCannotFit(Exception):
     no_retry = True
 
 
-def _check_fits_ollama(base_url, api_key, model, messages, tools, max_tokens):
-    window = _ollama_window(base_url, api_key, model)
-    if window <= 0:
+_CHARS_PER_TOKEN = {}
+_CHARS_PER_TOKEN_FIRST = 3.5
+
+
+def _prompt_chars(messages, tools):
+    return _estimate_prompt_tokens(messages, tools) * 4
+
+
+def _prompt_tokens_ahead(base_url, model, messages, tools, optimistic=False):
+    ratio = _CHARS_PER_TOKEN.get(f"{base_url}|{model}",
+                                 4.0 if optimistic else _CHARS_PER_TOKEN_FIRST)
+    return int(_prompt_chars(messages, tools) / ratio * (1.0 if optimistic else 1.03)) + 1
+
+
+def _learn_token_ratio(base_url, model, messages, tools, usage):
+    pt = int((usage or {}).get("prompt_tokens") or 0)
+    if pt < 1000 or (usage or {}).get("estimated"):
         return
-    prompt = _estimate_prompt_tokens(messages, tools)
-    reply = min(int(max_tokens or 0), window // 2)
+    r = _prompt_chars(messages, tools) / pt
+    if not 1.0 <= r <= 8.0:
+        return
+    key = f"{base_url}|{model}"
+    old = _CHARS_PER_TOKEN.get(key)
+    _CHARS_PER_TOKEN[key] = r if old is None else old * 0.7 + r * 0.3
+
+
+def _check_fits(base_url, api_key, model, messages, tools, max_tokens):
+    window = _ollama_window(base_url, api_key, model)
+    ollama = window > 0
+    if not ollama:
+        window = _window_known(base_url, api_key, model)
+    if window <= 0:
+        return None
+    prompt = _prompt_tokens_ahead(base_url, model, messages, tools)
+    reply = int(max_tokens or 0)
+    if ollama:
+        reply = min(reply, window // 2)
     if prompt + reply <= window:
         return None
     fits = _reply_that_fits(prompt, reply, window)
     if fits:
         return fits
-    fixed = _estimate_prompt_tokens([m for m in messages if m.get("role") == "system"], tools)
-    if fixed + reply > window:
+    fixed = _prompt_tokens_ahead(
+        base_url, model, [m for m in messages if m.get("role") == "system"], tools,
+        optimistic=True)
+    if ollama and fixed + reply > window:
         raise PromptCannotFit(
             f"Ollama runs {model} with a {window}-token window, and HOPLITA's "
             f"instructions and tools alone are about {fixed} tokens: Ollama would "
@@ -2872,6 +2905,11 @@ def _check_fits_ollama(base_url, api_key, model, messages, tools, max_tokens):
             f"window — 32768 or more — in the Ollama app (Settings → Context "
             f"length) or with OLLAMA_CONTEXT_LENGTH=32768 where Ollama starts, "
             f"then restart Ollama.")
+    if not ollama and fixed + _REPLY_FLOOR > window:
+        raise PromptCannotFit(
+            f"{model} runs with a {window}-token window, and HOPLITA's "
+            f"instructions and tools alone are about {fixed} tokens: no "
+            f"compaction makes room. Run it with a bigger window.")
     raise ContextOverflow(prompt, reply, window)
 
 
@@ -3150,8 +3188,8 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
             else:
                 payload[_k] = _v
         _extra_used = True
-    _fits = _check_fits_ollama(base_url, api_key, model, messages, tools,
-                               payload["max_tokens"])
+    _fits = _check_fits(base_url, api_key, model, messages, tools,
+                        payload["max_tokens"])
     if _fits:
         payload["max_tokens"] = _fits
     r = _chat_post(base_url, payload, headers, timeout)
@@ -3230,6 +3268,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         _split = _client_timings(getattr(r, "clock", {}) or {}, usage)
     usage.update(_split)
     _count_tokens(data.get("model") or model, usage, sent=model)
+    _learn_token_ratio(base_url, model, messages, tools, usage)
     return {"message": _fa.flatten_parts(choice.get("message", {}) or {}),
             "usage": usage,
             "finish_reason": choice.get("finish_reason", "") or "",
@@ -3757,9 +3796,12 @@ def init_managers(password):
                     f"it; read_note(category='{WORKING_MEMORY}', "
                     f"title='{_tq}') reads it in order")
         fed_agent.configure_spill(_spill_tool_result)
+        fed_agent.configure_turn_summariser(
+            lambda lines, prior: _summarise_lines(lines, prior)[0] or None)
         fed_tools.set_todo_getter(lambda: todo_mgr)
         fed_tools.set_sql_getter(_get_sql)
         fed_tools.set_reload_getter(reload_all_data)
+        fed_tools.set_config_reloader(reload_config_endpoint)
         hoplita_children.set_runner(_child_run_local)
         hoplita_children.set_models_getter(lambda: list(_model_pool()))
         print("[MCP] ✓ Federation ready")
@@ -3983,6 +4025,39 @@ def _cmd_cwd(cwd):
 WINDOW_TOOLS = ("terminal_tabs", "terminal_open", "terminal_type", "terminal_screen")
 
 
+_WINDOW_CALLS = {}
+_WINDOW_LOCK = threading.Lock()
+_WINDOW_POLLED = [0.0]
+
+
+def _window_call(conv, tab, tool, arguments, timeout=20):
+    if time.time() - _WINDOW_POLLED[0] > 5:
+        return _no_terminal()
+    box = {"id": uuid.uuid4().hex[:12], "conv": conv or "", "tab": tab or "",
+           "tool": tool, "args": arguments or {}, "claimed": False,
+           "ev": threading.Event(), "result": None}
+    with _WINDOW_LOCK:
+        _WINDOW_CALLS[box["id"]] = box
+    try:
+        if not box["ev"].wait(timeout):
+            return {"error": "the window did not answer in time"}
+        return box["result"]
+    finally:
+        with _WINDOW_LOCK:
+            _WINDOW_CALLS.pop(box["id"], None)
+
+
+def _window_calls_claim():
+    _WINDOW_POLLED[0] = time.time()
+    out = []
+    with _WINDOW_LOCK:
+        for b in _WINDOW_CALLS.values():
+            if not b["claimed"]:
+                b["claimed"] = True
+                out.append({k: b[k] for k in ("id", "conv", "tab", "tool", "args")})
+    return out
+
+
 def _no_terminal():
     return {"error": "There is no terminal window on this side: the terminals live in "
                      "the HOPLITA window, and this turn runs without one. run_command "
@@ -4120,6 +4195,9 @@ def tool_background_watch(a):
     elif (a.get("command") or "").strip():
         probe = {"kind": "command", "command": a["command"].strip(),
                  "cwd": (a.get("cwd") or "").strip()}
+    elif str(a.get("terminal") or "").strip():
+        probe = {"kind": "terminal", "terminal": str(a["terminal"]).strip(),
+                 "text": str(a.get("text") or "")}
     elif (a.get("tool") or "").strip():
         probe = {"kind": "tool", "tool": a["tool"].strip(),
                  "arguments": a.get("arguments") if isinstance(a.get("arguments"), dict) else {}}
@@ -11113,7 +11191,7 @@ def register_tools():
                                    "fn": lambda a: tool_exec_command(a["command"], a.get("cwd"), a.get("timeout", 600))},
         "background_run":         {"desc": "Run ANY tool in the background: it answers at once with a job id and the tool runs on its own; its result reaches you as a message when it lands — in this turn if you are still working, or as this conversation's next turn if you ended it. Use it for anything that takes long (a test suite, a build, a slow fetch, a long browse) so you keep working, or end your turn and get woken. Never wait for it by polling. background_stop(job_id) cancels it.",
                                    "fn": lambda a: tool_background_run(a["tool"], a.get("arguments") or {}, a.get("label", ""))},
-        "background_watch":       {"desc": "Watch something WITHOUT you: a file (it appears, disappears or changes), a shell command (its output or exit code changes) or a tool (its result changes), probed every few seconds by the machine alone. You are told when it changes (wake='change', the default: before and after) or every round (wake='always'). The report arrives like a background_run result: in this turn if you are working, or it wakes this conversation. It keeps watching until background_stop(job_id), its time limit (until_s) or the tab closing; call it again with job_id to change its pace.",
+        "background_watch":       {"desc": "Watch something WITHOUT you: a file (it appears, disappears or changes), a shell command (its output or exit code changes), a tool (its result changes) or a terminal of this conversation (it comes to rest, or shows `text`: to know when a program you typed into has finished), probed every few seconds by the machine alone. You are told when it changes (wake='change', the default: before and after) or every round (wake='always'). The report arrives like a background_run result: in this turn if you are working, or it wakes this conversation. It keeps watching until background_stop(job_id), its time limit (until_s) or the tab closing; call it again with job_id to change its pace.",
                                    "fn": lambda a: tool_background_watch(a)},
         "background_stop":        {"desc": "End a background job (a run or a watch) you or the person no longer want: a run's process is killed and its result dropped; a watch stops probing. Use it when a result is no longer needed, when a watch has served its purpose, or when something is wedged on it.",
                                    "fn": lambda a: tool_background_stop(a["job_id"])},
@@ -11779,12 +11857,12 @@ def register_tool_params():
         "search_web":             {"properties": {"query": {"type": "string"}}, "required": ["query"]},
         "terminal_tabs":          {"properties": {}},
         "terminal_open":          {"properties": {"name": {"type": "string", "description": "What to call it (e.g. the machine it will reach)."}, "command": {"type": "string", "description": "A first command to type into it."}}},
-        "terminal_type":          {"properties": {"tab": {"type": "string", "description": "The terminal's number or name (terminal_tabs)."}, "text": {"type": "string"}, "keys": {"type": "array", "items": {"type": "string"}, "description": "Named keys pressed after the text: enter, tab, esc, backspace, space, up, down, left, right, home, end, pageup, pagedown, delete, ctrl-<letter>."}, "enter": {"type": "boolean", "description": "Press Enter at the end (default true)."}, "wait": {"type": "number", "description": "Seconds before reading the screen back (default 2)."}}, "required": ["tab"]},
-        "terminal_screen":        {"properties": {"tab": {"type": "string", "description": "The terminal's number or name (terminal_tabs)."}, "wait": {"type": "number", "description": "Seconds to wait before reading it (default 0)."}}, "required": ["tab"]},
+        "terminal_type":          {"properties": {"tab": {"type": "string", "description": "The terminal's number or name (terminal_tabs)."}, "text": {"type": "string"}, "keys": {"type": "array", "items": {"type": "string"}, "description": "Named keys pressed after the text: enter, tab, esc, backspace, space, up, down, left, right, home, end, pageup, pagedown, delete, ctrl-<letter>."}, "enter": {"type": "boolean", "description": "Press Enter at the end (default true)."}, "wait": {"type": "number", "description": "Seconds before reading the screen back (default 2); with until_text or until_still, the most to wait (default 60, at most 240)."}, "until_text": {"type": "string", "description": "Read the screen back as soon as it shows this text."}, "until_still": {"type": "number", "description": "Read the screen back once it has not changed for this many seconds: the program has come to rest."}}, "required": ["tab"]},
+        "terminal_screen":        {"properties": {"tab": {"type": "string", "description": "The terminal's number or name (terminal_tabs)."}, "wait": {"type": "number", "description": "Seconds to wait before reading it (default 0); with until_text or until_still, the most to wait (default 60, at most 240)."}, "until_text": {"type": "string", "description": "Read it as soon as the screen shows this text."}, "until_still": {"type": "number", "description": "Read it once the screen has not changed for this many seconds: the program has come to rest."}}, "required": ["tab"]},
         "run_command":            {"properties": {"command": {"type": "string"}, "tab": {"type": "string", "description": "Which terminal of this conversation: its number or name (terminal_tabs). The first when omitted."}, "cwd": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds to wait. Raise it well above the default for installs, builds, migrations and test suites — 300 or more."}}, "required": ["command"]},
         "exec_command":           {"properties": {"command": {"type": "string"}, "cwd": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds to wait (default 600). A cut returns exit_code -1 with the partial output and the file that holds it."}}, "required": ["command"]},
         "background_run":         {"properties": {"tool": {"type": "string", "description": "the tool's exact name (any tool you have, including the shelved ones)"}, "arguments": {"type": "object", "description": "its arguments", "additionalProperties": True}, "label": {"type": "string", "description": "a few words that say what this job is for; they come back with its result"}}, "required": ["tool"]},
-        "background_watch":       {"properties": {"label": {"type": "string", "description": "what this watch is for"}, "every_s": {"type": "integer", "description": "seconds between probes (minimum 5, default 30)"}, "file": {"type": "string", "description": "a path: fires when it appears, disappears or changes"}, "command": {"type": "string", "description": "a shell command: fires when its exit code or output changes"}, "cwd": {"type": "string", "description": "the directory the command runs in"}, "tool": {"type": "string", "description": "a tool to call each round: fires when its result changes"}, "arguments": {"type": "object", "description": "the tool's arguments", "additionalProperties": True}, "wake": {"type": "string", "enum": ["change", "always"], "description": "change (default) = only when the probe's answer differs from the last round; always = every round"}, "until_s": {"type": "integer", "description": "life limit in seconds (0 = none)"}, "job_id": {"type": "string", "description": "an existing watch to re-pace or re-label instead of starting one"}}, "required": []},
+        "background_watch":       {"properties": {"label": {"type": "string", "description": "what this watch is for"}, "every_s": {"type": "integer", "description": "seconds between probes (minimum 5, default 30)"}, "file": {"type": "string", "description": "a path: fires when it appears, disappears or changes"}, "command": {"type": "string", "description": "a shell command: fires when its exit code or output changes"}, "cwd": {"type": "string", "description": "the directory the command runs in"}, "tool": {"type": "string", "description": "a tool to call each round: fires when its result changes"}, "arguments": {"type": "object", "description": "the tool's arguments", "additionalProperties": True}, "terminal": {"type": "string", "description": "a terminal's number or name (terminal_tabs): fires when its screen has not changed since the round before, or, with `text`, when the screen shows it"}, "text": {"type": "string", "description": "with `terminal`: the text whose appearance on the screen fires it; one not on the screen already, nor in what you typed there"}, "wake": {"type": "string", "enum": ["change", "always"], "description": "change (default) = only when the probe's answer differs from the last round; always = every round"}, "until_s": {"type": "integer", "description": "life limit in seconds (0 = none)"}, "job_id": {"type": "string", "description": "an existing watch to re-pace or re-label instead of starting one"}}, "required": []},
         "background_stop":        {"properties": {"job_id": {"type": "string", "description": "the job to end (from background_run, background_watch or background_list)"}}, "required": ["job_id"]},
         "background_list":        {"properties": {"all": {"type": "boolean", "description": "true = every conversation's jobs, not only this one's"}}, "required": []},
         "render_html":            {"properties": {"html": {"type": "string", "description": "HTML/CSS/JS/SVG to render. Chart.js 4 available; D3/Plotly/three.js via CDN. <body> fragment or complete document."}, "append": {"type": "boolean", "description": "true = ADD this chunk to what is already on the canvas. Use it to build a LARGE document in 2-4 calls: a single huge call gets truncated by the output token cap and the server rejects it."}}, "required": ["html"]},
@@ -13096,7 +13174,8 @@ FED_CONSENT_TOOLS = frozenset((
     "fed_accept_folder", "fed_accept_project", "fed_accept_code",
     "fed_accept_note", "fed_accept_skill", "fed_accept_appointment",
     "fed_add_contact", "fed_accept_contact", "fed_set_permissions",
-    "fed_spawn_child", "fed_delete_shared_folder", "fed_delete_shared_project",
+    "fed_spawn_child", "fed_child_model", "fed_delete_shared_folder",
+    "fed_delete_shared_project",
 ))
 
 
@@ -13554,7 +13633,27 @@ def agent_session_events():
             "wake": fed_tools.drain_wake_events(),
             "lend_live": fed_tools.lend_live_rows(),
             "background": hoplita_background.drain_events(),
-            "background_live": hoplita_background.live_counts()}
+            "background_live": hoplita_background.live_counts(),
+            "window_calls": _window_calls_claim()}
+
+
+class WindowResultReq(BaseModel):
+    id: str
+    result: str = ""
+
+
+@app.post("/agent/window/result")
+def agent_window_result(req: WindowResultReq):
+    with _WINDOW_LOCK:
+        box = _WINDOW_CALLS.get(req.id)
+    if box is None:
+        return {"accepted": False}
+    try:
+        box["result"] = json.loads(req.result)
+    except Exception:
+        box["result"] = {"error": req.result[:500] or "empty answer"}
+    box["ev"].set()
+    return {"accepted": True}
 
 
 class BackgroundDoneReq(BaseModel):
@@ -13603,6 +13702,8 @@ class BackgroundWatchReq(BaseModel):
     cwd: str = ""
     tool: str = ""
     arguments: dict = {}
+    terminal: str = ""
+    text: str = ""
     wake: str = "change"
     until_s: int = 0
 
@@ -13614,6 +13715,9 @@ def agent_background_watch(req: BackgroundWatchReq):
     elif req.command.strip():
         probe = {"kind": "command", "command": req.command.strip(),
                  "cwd": req.cwd.strip()}
+    elif req.terminal.strip():
+        probe = {"kind": "terminal", "terminal": req.terminal.strip(),
+                 "text": req.text}
     elif req.tool.strip():
         probe = {"kind": "tool", "tool": req.tool.strip(),
                  "arguments": req.arguments or {}}
@@ -18549,37 +18653,11 @@ def _spec_from_folded(root, old, ep):
     return added
 
 
-@app.post("/memory/compact")
-def memory_compact(req: MemoryCompactReq):
-    keep = max(1, req.keep_recent)
-    hist = req.messages or []
-    if len(hist) <= keep + 2:
-        return {"compacted": False, "messages": hist, "why": "little to compact"}
-    import fed_agent as _fa
-    cut = max(1, len(hist) - keep)
-    _floor = max(1, len(hist) - keep * 4)
-    while cut > _floor and not (hist[cut].get("role") == "user"
-                                and _fa.user_said(hist[cut])):
-        cut -= 1
-    old, recent = hist[:cut], hist[cut:]
-
-    prior, first_ts, n_prior = "", "", 0
-    if old and old[0].get("role") == "system" \
-            and str(old[0].get("content", "")).lstrip().startswith(_SUMMARY_MARK):
-        _h = str(old.pop(0).get("content", ""))
-        prior = _h.split("\n", 1)[-1].strip()
-        first_ts, n_prior = _summary_head_parse(_h)
-        if not old:
-            return {"compacted": False, "messages": hist,
-                    "why": "only the previous summary left to compact"}
-
-    _lines = [f"[{m.get('role','?')}]: {m.get('content','')}"
-              for m in old if isinstance(m.get("content"), str)]
-    dump = "\n\n".join(_lines)
-    if not dump.strip():
-        return {"compacted": False, "messages": hist, "why": "nothing readable"}
+def _summarise_lines(lines, summary="", ep=None):
+    ep = ep or {}
+    summary = (summary or "").strip()
     _slices, _cur, _size = [], [], 0
-    for _ln in _lines:
+    for _ln in lines:
         if _cur and _size + len(_ln) + 2 > _COMPACT_SLICE_CHARS:
             _slices.append(_cur)
             _cur, _size = [], 0
@@ -18587,16 +18665,6 @@ def memory_compact(req: MemoryCompactReq):
         _size += len(_ln) + 2
     if _cur:
         _slices.append(_cur)
-
-    _ids = [i for i in (req.conv or []) if (i or "").strip()]
-    if not first_ts:
-        first_ts = _log_first_ts(_ids)
-
-    ep = req.endpoint or {}
-    summary = (prior or "").strip()
-    if (getattr(req, "summary", "") or "").strip():
-        summary = req.summary.strip()
-        _slices = []
     for _k, _sl in enumerate(_slices):
         _msgs = [{"role": "system", "content": _tr("prompts.compactor")}]
         if summary:
@@ -18629,12 +18697,54 @@ def memory_compact(req: MemoryCompactReq):
         if not _part.strip():
             _fail_why = f"slice {_k + 1}/{len(_slices)}: {_why_slice or 'no summary'}"
             print(f"[COMPACT] summary failed ({_fail_why})")
-            summary = ""
-            break
+            return "", _fail_why
         summary = _part
+    return summary, ("" if summary.strip() else "nothing to summarise")
+
+
+@app.post("/memory/compact")
+def memory_compact(req: MemoryCompactReq):
+    keep = max(1, req.keep_recent)
+    hist = req.messages or []
+    if len(hist) <= keep + 2:
+        return {"compacted": False, "messages": hist, "why": "little to compact"}
+    import fed_agent as _fa
+    cut = max(1, len(hist) - keep)
+    _floor = max(1, len(hist) - keep * 4)
+    while cut > _floor and not (hist[cut].get("role") == "user"
+                                and _fa.user_said(hist[cut])):
+        cut -= 1
+    old, recent = hist[:cut], hist[cut:]
+
+    prior, first_ts, n_prior = "", "", 0
+    if old and old[0].get("role") == "system" \
+            and str(old[0].get("content", "")).lstrip().startswith(_SUMMARY_MARK):
+        _h = str(old.pop(0).get("content", ""))
+        prior = _h.split("\n", 1)[-1].strip()
+        first_ts, n_prior = _summary_head_parse(_h)
+        if not old:
+            return {"compacted": False, "messages": hist,
+                    "why": "only the previous summary left to compact"}
+
+    _lines = [f"[{m.get('role','?')}]: {m.get('content','')}"
+              for m in old if isinstance(m.get("content"), str)]
+    dump = "\n\n".join(_lines)
+    if not dump.strip():
+        return {"compacted": False, "messages": hist, "why": "nothing readable"}
+    _ids = [i for i in (req.conv or []) if (i or "").strip()]
+    if not first_ts:
+        first_ts = _log_first_ts(_ids)
+
+    ep = req.endpoint or {}
+    summary = (prior or "").strip()
+    _fail_why = ""
+    if (getattr(req, "summary", "") or "").strip():
+        summary = req.summary.strip()
+    else:
+        summary, _fail_why = _summarise_lines(_lines, summary, ep)
     if not summary.strip():
         return {"compacted": False, "messages": hist,
-                "why": locals().get("_fail_why") or "summary failed"}
+                "why": _fail_why or "summary failed"}
 
     n_total = n_prior + len(old)
     head_line = _summary_head_line(n_total, first_ts)
@@ -20693,7 +20803,8 @@ if __name__ == "__main__":
         import fed_agent as _fa_bg
         hoplita_background.configure(
             _hb(), run_fn=_background_run_tool,
-            deliver_fn=_background_deliver, max_fn=_background_ceiling)
+            deliver_fn=_background_deliver, max_fn=_background_ceiling,
+            window_fn=_window_call)
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()

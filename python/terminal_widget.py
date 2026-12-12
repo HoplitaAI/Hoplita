@@ -473,6 +473,8 @@ def _win_foreground(shell_pid):
         return "?"
 
 
+KEY_AFTER_TEXT_S = 0.3
+
 KEYS = {
     "enter": "\r", "tab": "\t", "esc": "\x1b", "escape": "\x1b",
     "backspace": "\x7f", "space": " ",
@@ -703,6 +705,8 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
     def type_text(self, text="", keys=(), enter=False):
         if text:
             self.pty.write(text)
+            if keys or enter:
+                time.sleep(KEY_AFTER_TEXT_S)
         unknown = []
         for k in keys or ():
             b = key_bytes(k)

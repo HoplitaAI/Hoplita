@@ -62,6 +62,57 @@ def strip_images(messages, model=""):
     return out, n
 
 
+TURN_FOLD_AT = 0.85
+TURN_KEEP_RECENT = 0.25
+_turn_summariser = None
+
+
+def configure_turn_summariser(fn):
+    global _turn_summariser
+    _turn_summariser = fn
+
+
+def _msg_chars(msgs):
+    try:
+        return len(json.dumps(msgs, ensure_ascii=False))
+    except Exception:
+        return sum(len(str(m)) for m in msgs)
+
+
+def _round_lines(msgs, cap=8000):
+    out = []
+    for m in msgs:
+        role = m.get("role", "?")
+        c = m.get("content")
+        if isinstance(c, list):
+            c = " ".join(str(p.get("text", "")) for p in c if isinstance(p, dict))
+        c = str(c or "")
+        if len(c) > cap:
+            c = c[:cap] + f" [... {len(c) - cap} more characters not shown]"
+        line = f"[{role}]: {c}" if c.strip() else f"[{role}]:"
+        for tc in m.get("tool_calls") or []:
+            fn = (tc or {}).get("function") or {}
+            args = str(fn.get("arguments") or "")
+            if len(args) > 1500:
+                args = args[:1500] + " ..."
+            line += f"\n  call {fn.get('name', '?')}({args})"
+        out.append(line)
+    return out
+
+
+def _fold_point(messages, start, keep_chars):
+    starts = [i for i in range(start + 1, len(messages))
+              if messages[i].get("role") == "assistant"]
+    if not starts:
+        return None
+    cut = starts[-1]
+    for i in reversed(starts):
+        if _msg_chars(messages[i:]) > keep_chars:
+            break
+        cut = i
+    return cut if cut - start >= 2 else None
+
+
 def harness_msg(text, tag=HARNESS_TAG):
     return {"role": "user", "content": f"{tag}\n{text}"}
 
@@ -2021,6 +2072,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     _final_answer_done = False
     _plan_gated = False
     _thought_only_retried = False
+    _cut_thinking_retried = False
     _plan_original = None
     _plan_nudge = ""
     _plan_trace_len = 0
@@ -2179,6 +2231,10 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     _turn_base = len(messages)
     if _shelf_note:
         messages.append(harness_msg(_shelf_note))
+    _fold_start = len(messages)
+    _pt_seen, _pt_n = 0, 0
+    _fold_summary = ""
+    _fold_failed = 0
 
     try:
         _total_avail = (len(allowed) if allowed is not None
@@ -2367,10 +2423,43 @@ def run_agentic_turn(user_message=None, history=None, system=None,
 
         tools = all_tools
 
+        if _window and _turn_summariser is not None and _pt_seen \
+                and _fold_failed < 2:
+            _est = _pt_seen + _msg_chars(messages[_pt_n:]) // 3
+            if _est > _window * TURN_FOLD_AT:
+                _cut = _fold_point(messages, _fold_start,
+                                   int(_window * TURN_KEEP_RECENT * 3))
+                if _cut is not None:
+                    _old = messages[_fold_start + (1 if _fold_summary else 0):_cut]
+                    try:
+                        _sum = _turn_summariser(_round_lines(_old), _fold_summary)
+                    except Exception as _e:
+                        _sum = None
+                        print(f"[FOLD] summary failed: {_e}")
+                    if _sum and str(_sum).strip():
+                        _fold_summary = str(_sum).strip()
+                        messages[_fold_start:_cut] = [harness_msg(
+                            _t("inject.turn_folded", n=len(_old))
+                            + "\n\n" + _fold_summary)]
+                        _est_after = _pt_seen - _msg_chars(_old) // 3 \
+                            + _msg_chars(messages[_fold_start:_fold_start + 1]) // 3
+                        emit({"event": "turn_folded", "iteration": iteration,
+                              "folded": len(_old), "prompt_est": _est,
+                              "window": _window})
+                        emit({"event": "tool_progress", "key": "chat.turn_folded",
+                              "args": {"n": len(_old), "est": _est,
+                                       "window": _window}})
+                        _pt_seen, _pt_n = max(0, _est_after), len(messages)
+                    else:
+                        _fold_failed += 1
+                        emit({"event": "turn_fold_failed", "iteration": iteration,
+                              "prompt_est": _est, "window": _window})
+                        _pt_seen = 0
         try:
             _pk = len(json.dumps(messages, ensure_ascii=False)) // 1024
         except Exception:
             _pk = 0
+        _n_sending = len(messages)
         emit({"event": "llm_call", "n_messages": len(messages),
               "n_tools": len(tools), "payload_kb": _pk,
               "model": model_label})
@@ -2441,6 +2530,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             msg, usage, finish_reason = (raw or {}), {}, ""
 
         pt = usage.get("prompt_tokens")
+        if pt and not usage.get("estimated"):
+            _pt_seen, _pt_n = int(pt), _n_sending
         if pt:
             emit({"event": "tokens", "prompt_tokens": pt,
                   "iteration": iteration,
@@ -2496,6 +2587,16 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 messages.append(_assistant_as_generated(msg))
                 messages.append(harness_msg(_t("inject.answer_after_thinking")))
                 emit({"event": "reasoning_only", "iteration": iteration,
+                      "chars": len(reasoning)})
+                continue
+            if not content and reasoning and finish_reason == "length" \
+                    and (usage or {}).get("completion_tokens", 49) > 48 \
+                    and not _cut_thinking_retried and iteration < max_it \
+                    and not is_cancelled():
+                _cut_thinking_retried = True
+                messages.append(_assistant_as_generated(msg))
+                messages.append(harness_msg(_t("inject.act_after_cut_thinking")))
+                emit({"event": "reasoning_cut", "iteration": iteration,
                       "chars": len(reasoning)})
                 continue
             reply = _clean_reply(content, reasoning, finish_reason)

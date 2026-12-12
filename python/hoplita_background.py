@@ -17,12 +17,14 @@ KEEP_DONE_S = 24 * 3600
 KEEP_OUTPUT_S = 7 * 24 * 3600
 EVENTS_MAX = 200
 WAKES = ("change", "always")
-PROBES = ("file", "command", "tool")
+PROBES = ("file", "command", "tool", "terminal")
 NOT_IN_BACKGROUND = frozenset({
     "background_run", "background_watch", "background_stop",
     "background_list", "use_tool", "intent", "load_tools",
     "plan_and_orchestrate", "call_council", "sticky_note"})
 _VOLATILE = ("duration_s", "elapsed_s", "timestamp", "at", "now")
+WINDOW_TOOLS = frozenset({"terminal_tabs", "terminal_open", "terminal_type",
+                          "terminal_screen"})
 DANGEROUS = ("rm -rf /", "format c:", "mkfs", "dd if=/dev/zero")
 
 _LOCK = threading.RLock()
@@ -33,17 +35,19 @@ _HOME = ""
 _RUN = None
 _DELIVER = None
 _MAX = None
+_WINDOW = None
 _STARTED = False
 _WAKE = threading.Event()
 CURRENT = threading.local()
 
 
-def configure(home, run_fn=None, deliver_fn=None, max_fn=None):
-    global _HOME, _RUN, _DELIVER, _MAX
+def configure(home, run_fn=None, deliver_fn=None, max_fn=None, window_fn=None):
+    global _HOME, _RUN, _DELIVER, _MAX, _WINDOW
     _HOME = home or ""
     _RUN = run_fn
     _DELIVER = deliver_fn
     _MAX = max_fn
+    _WINDOW = window_fn
 
 
 def _path():
@@ -291,7 +295,7 @@ def new_watch(conv, tab, turn, label, probe, every_s=DEFAULT_EVERY_S,
                              f"({ceiling()}, [CHAT] max_threads) is reached. "
                              "Stop one you no longer need with "
                              "background_stop, or wait for one to end."}
-    h, pv, _full = _probe(probe)
+    h, pv, _full = _probe(probe, where=(conv or "", tab or ""))
     with _LOCK:
         j = {"id": _new_id(), "kind": "watch",
              "label": (label or _probe_label(probe))[:80],
@@ -301,6 +305,8 @@ def new_watch(conv, tab, turn, label, probe, every_s=DEFAULT_EVERY_S,
              "until_s": until_s, "state": "live", "created": _now(),
              "fires": 0, "rounds": 0, "busy": False,
              "last_hash": h, "last_preview": pv, "next_at": _now() + every_s}
+        if isinstance(_full, dict) and _full.get("screen_hash"):
+            j["screen_hash"] = _full["screen_hash"]
         _JOBS[j["id"]] = j
     _save()
     return {"job": j, "baseline": pv}
@@ -327,8 +333,16 @@ def _check_probe(probe, blocked):
             return "`tool` needs the tool's exact name."
         if t in NOT_IN_BACKGROUND:
             return f"'{t}' cannot be a probe."
+        if t in WINDOW_TOOLS:
+            return ("a terminal is watched with `terminal` (its number or "
+                    "name), not by calling a terminal tool each round.")
         if callable(blocked) and blocked(t):
             return f"'{t}' is not available to this agent."
+    if k == "terminal":
+        if not str(probe.get("terminal") or "").strip():
+            return "`terminal` needs the terminal's number or name (terminal_tabs)."
+        if callable(blocked) and blocked("terminal_screen"):
+            return "'terminal_screen' is not available to this agent."
     return ""
 
 
@@ -338,6 +352,8 @@ def _probe_label(probe):
         return os.path.basename(probe.get("path", "")) or "file"
     if k == "command":
         return (probe.get("command") or "")[:40]
+    if k == "terminal":
+        return f"terminal {probe.get('terminal')}"
     return probe.get("tool") or "tool"
 
 
@@ -351,9 +367,11 @@ def _hash(obj):
     return hashlib.sha1(s.encode("utf-8", "replace")).hexdigest()
 
 
-def _probe(probe):
+def _probe(probe, where=("", ""), last_screen=None):
     k = (probe or {}).get("kind")
     try:
+        if k == "terminal":
+            return _probe_terminal(probe, where, last_screen)
         if k == "file":
             p = os.path.expanduser(probe.get("path") or "")
             if not os.path.exists(p):
@@ -393,6 +411,33 @@ def _probe(probe):
     return _hash(st), "unknown probe", st
 
 
+def _probe_terminal(probe, where, last_screen):
+    if _WINDOW is None:
+        st = {"error": "no window here: terminals live in the HOPLITA window"}
+        return _hash(st), st["error"], st
+    r = _WINDOW(where[0], where[1], "terminal_screen",
+                {"tab": str(probe.get("terminal") or "")})
+    if isinstance(r, str):
+        try:
+            r = json.loads(r)
+        except Exception:
+            r = {"error": r}
+    if not isinstance(r, dict) or r.get("screen") is None:
+        st = {"error": str((r or {}).get("error") if isinstance(r, dict) else r)}
+        return _hash(st), f"error: {st['error']}"[:PREVIEW_CHARS], st
+    screen = str(r.get("screen") or "")
+    sh = hashlib.sha1(screen.encode("utf-8", "replace")).hexdigest()
+    text = str(probe.get("text") or "")
+    if text:
+        st = {"shows": text in screen}
+        hit = st["shows"]
+    else:
+        st = {"still": last_screen is not None and sh == last_screen}
+        hit = st["still"]
+    tail = "\n".join(ln for ln in screen.split("\n") if ln.strip())[-PREVIEW_CHARS:]
+    return _hash(st), tail, {**st, "hit": hit, "screen_hash": sh}
+
+
 def _scheduler():
     while True:
         _WAKE.wait(1.0)
@@ -414,7 +459,8 @@ def _scheduler():
 
 def _round(j):
     try:
-        h, pv, _full = _probe(j.get("probe") or {})
+        h, pv, _full = _probe(j.get("probe") or {}, where=(j.get("conv") or "",
+                              j.get("tab") or ""), last_screen=j.get("screen_hash"))
         with _LOCK:
             if j["state"] != "live":
                 return
@@ -423,6 +469,10 @@ def _round(j):
             before = j.get("last_preview") or ""
             j["last_hash"], j["last_preview"] = h, pv
             fire = changed or j.get("wake") == "always"
+            if (j.get("probe") or {}).get("kind") == "terminal":
+                _full = _full if isinstance(_full, dict) else {}
+                j["screen_hash"] = _full.get("screen_hash")
+                fire = fire and bool(_full.get("hit"))
             if fire:
                 j["fires"] = int(j.get("fires") or 0) + 1
             over = (j.get("until_s") and
@@ -602,6 +652,14 @@ def _text_finished(j, text):
 
 
 def _text_fired(j, before, now, changed):
+    probe = j.get("probe") or {}
+    if probe.get("kind") == "terminal":
+        what = (f"its screen shows {probe['text']!r}" if probe.get("text")
+                else f"it has come to rest (its screen did not change in {j.get('every_s')} s)")
+        return (f"[BACKGROUND WATCH] '{j.get('label')}' (job {j['id']}) fired: {what}."
+                f"\nThe screen ends on: {now}"
+                f"\nIt keeps watching and reports again the next time. "
+                f"background_stop(\"{j['id']}\") ends it.")
     head = (f"[BACKGROUND WATCH] '{j.get('label')}' (job {j['id']}) "
             f"{'fired: it changed' if changed else 'reports its round'}"
             f" (round {j.get('rounds')}, every {j.get('every_s')} s).")

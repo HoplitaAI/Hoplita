@@ -667,6 +667,61 @@ class _BoxChildDialog(QDialog):
         return v
 
 
+class _ChildModelDialog(QDialog):
+
+    def __init__(self, parent, handle, models):
+        super().__init__(parent)
+        self.setWindowTitle(t("child.model_title", name=handle))
+        self.setMinimumWidth(520)
+        self.setStyleSheet("QDialog { background:#0e171a; } QLabel { color:#e2e8f0; } "
+                           + _BoxChildDialog._FIELD)
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+        intro = QLabel(t("child.model_intro"))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        lay.addWidget(QLabel(t("child.box_model")))
+        self.model = QComboBox()
+        self.model.addItem(t("child.box_model_base"), "")
+        for m in models:
+            self.model.addItem(m, m)
+        self.model.addItem(t("child.box_model_own"), "__own__")
+        lay.addWidget(self.model)
+        self.own = QWidget()
+        ol = QVBoxLayout(self.own)
+        ol.setContentsMargins(0, 0, 0, 0)
+        self.url = QLineEdit()
+        self.url.setPlaceholderText(t("child.box_url"))
+        self.model_id = QLineEdit()
+        self.model_id.setPlaceholderText(t("child.box_model_id"))
+        self.key = QLineEdit()
+        self.key.setPlaceholderText(t("child.box_key"))
+        self.key.setEchoMode(QLineEdit.EchoMode.Password)
+        for w in (self.url, self.model_id, self.key):
+            ol.addWidget(w)
+        self.own.setVisible(False)
+        lay.addWidget(self.own)
+        self.model.currentIndexChanged.connect(
+            lambda _i: self.own.setVisible(self.model.currentData() == "__own__"))
+        note = QLabel(t("child.box_key_note"))
+        note.setWordWrap(True)
+        note.setStyleSheet("QLabel { color:#fbbf24; }")
+        lay.addWidget(note)
+        bb = QDialogButtonBox()
+        bb.addButton(t("child.model_send"), QDialogButtonBox.ButtonRole.AcceptRole)
+        bb.addButton(QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def values(self):
+        if self.model.currentData() == "__own__":
+            return {"base_url": self.url.text().strip(),
+                    "model_id": self.model_id.text().strip(),
+                    "api_key": self.key.text().strip()}
+        return {"model": self.model.currentData() or ""}
+
+
 class _CopyableResult(QDialog):
 
     def __init__(self, parent, title, text):
@@ -1178,6 +1233,10 @@ class FederationWidget(QWidget):
             act_lent = QAction("🧠 " + t("fed.browse_lent"), self)
             act_lent.triggered.connect(lambda: self._browse_lent(c))
             menu.addAction(act_lent)
+            if c.get("kind") == "child":
+                act_model = QAction("🧩 " + t("child.model_menu"), self)
+                act_model.triggered.connect(lambda: self._child_model(c))
+                menu.addAction(act_model)
             menu.addSeparator()
 
         act_perms = QAction("⚙ " + t("fed.edit_perms"), self)
@@ -1196,6 +1255,23 @@ class FederationWidget(QWidget):
         menu.addAction(act_remove)
 
         menu.exec(self.list.mapToGlobal(pos))
+
+    def _child_model(self, c):
+        handle = c.get("handle", "")
+        dlg = _ChildModelDialog(self, handle, self._pool_models())
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._run("fed_child_model", {"handle": handle, **dlg.values()},
+                  self._on_child_model)
+
+    def _on_child_model(self, data):
+        data = data if isinstance(data, dict) else {}
+        if data.get("error"):
+            QMessageBox.warning(self, t("child.model_menu"), data["error"])
+        else:
+            QMessageBox.information(self, t("child.model_menu"),
+                                    t("child.model_sent", name=data.get("child", ""),
+                                      model=data.get("model", "")))
 
     def _browse_lent(self, c):
         handle = c.get("handle", "")

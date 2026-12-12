@@ -3139,5 +3139,13 @@
   "mg.link_words": "Cómo se relacionan (opcional)",
   "mg.counts": "{facts} hechos · {packages} paquetes",
   "mg.hint": "Arrastra un hecho a un paquete · arrastra el título de un paquete sobre otro para meterlo dentro · doble clic para editar · arrastra el punto del borde de un hecho hasta otro para unirlos",
-  "mem.view_graph": "Grafo"
+  "mem.view_graph": "Grafo",
+  "inject.act_after_cut_thinking": "Tu razonamiento gastó todo el presupuesto de respuesta y se cortó antes de que escribieras o llamaras a nada. No vuelvas a razonar en largo: da ahora el siguiente paso, una llamada a una tool o la respuesta, y piensa en pasos cortos.",
+  "inject.turn_folded": "[Antes en este turno: {n} mensajes de tus propias llamadas a herramientas y sus resultados, plegados en este resumen para que el turno quepa en la ventana del modelo. Lo que no esté aquí se puede volver a leer o ejecutar.]",
+  "chat.turn_folded": "🗜 Este turno se acercaba a la ventana del modelo (~{est} de {window} tokens): sus {n} mensajes más antiguos se pliegan en un resumen y el turno sigue.",
+  "child.model_menu": "Cambiar su modelo…",
+  "child.model_title": "El modelo con el que piensa {name}",
+  "child.model_intro": "Tu hijo conserva su memoria y sus herramientas; solo cambia el modelo con el que piensa. Se envía cifrado de extremo a extremo, tu hijo solo lo acepta de ti y lo cambia en su siguiente sincronización (en segundos si está en línea; si no, cuando vuelva).",
+  "child.model_send": "Enviar",
+  "child.model_sent": "Se ha enviado {model} a {name}. Lo cambia en su siguiente sincronización."
 }

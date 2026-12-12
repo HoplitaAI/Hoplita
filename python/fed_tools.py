@@ -1098,6 +1098,14 @@ def set_reload_getter(getter):
     _get_reload = getter
 
 
+_reload_config = None
+
+
+def set_config_reloader(fn):
+    global _reload_config
+    _reload_config = fn
+
+
 def _sql():
     return _get_sql() if _get_sql is not None else None
 
@@ -2030,6 +2038,90 @@ def _apply_child_kit(kit):
     return done
 
 
+def tool_fed_child_model(handle, model="", base_url="", model_id="", api_key=""):
+    try:
+        _, server_url, token = _require_session()
+    except Exception as e:
+        return {"error": str(e)}
+    handle = (handle or "").strip()
+    try:
+        kids = fed.server_list_children(server_url, token).get("children") or []
+    except fed.FedServerError as e:
+        return {"error": f"Could not list children: {e}"}
+    if handle not in {k.get("handle") for k in kids if isinstance(k, dict)}:
+        return {"error": f"'{handle}' is not one of your children "
+                         "(fed_list_children)."}
+    kit, kerr = _child_kit(model, base_url, model_id, api_key, False)
+    if kerr:
+        return {"error": kerr}
+    r = _send_resource(handle, CHILD_MODEL_TYPE, {"v": 1, "api": kit["api"]})
+    if r.get("error"):
+        return r
+    online = any(k.get("handle") == handle and k.get("online") for k in kids)
+    return {"ok": True, "child": handle, "model": kit["api"]["model"],
+            "message": (f"'{handle}' was sent the model {kit['api']['model']} "
+                        "(end-to-end encrypted). "
+                        + ("It is online and switches at its next sync, in seconds."
+                           if online else
+                           "It is offline: it switches when it comes back."))}
+
+
+def _apply_child_model(api):
+    import hoplita_llmcfg as llm
+    import hoplita_paths as _hp
+    path = _hp.config_path()
+    text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    for k in ("base_url", "api_key", "model", "extra_body", "vision"):
+        v = str(api.get(k) or "")
+        text = (llm.set_value(text, "API", k, v) if v or k in ("api_key",)
+                else llm.del_key(text, "API", k))
+    cfg, _p = llm.read_config(path, restore=False)
+    if llm.base_alias(cfg):
+        text = llm.set_value(text, "MODELS", "base", "")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+    if _reload_config is not None:
+        _reload_config()
+    return str(api.get("model") or "")
+
+
+def _collect_child_models():
+    try:
+        inbox = tool_fed_inbox(CHILD_MODEL_TYPE)
+    except Exception:
+        return 0
+    owner = my_owner()
+    newest, acked = None, []
+    for env in (inbox.get("items") or []):
+        sender = str(env.get("from") or "").strip()
+        acked.append(env.get("envelope_id"))
+        api = (env.get("payload") or {}).get("api")
+        if not owner or sender != owner or not isinstance(api, dict):
+            print(f"[FED] refused a model from {sender!r}: this node belongs to "
+                  f"{owner or 'nobody'}", file=_sys.stderr)
+            continue
+        newest = api
+    taken = 0
+    if newest is not None:
+        try:
+            mid = _apply_child_model(newest)
+            taken = 1
+            _push_share_event({"kind": "model_changed", "model": mid, "peer": owner})
+            print(f"[FED] my owner set my model to {mid}", file=_sys.stderr)
+        except Exception as e:
+            print(f"[FED] the model my owner sent was not applied: {e}",
+                  file=_sys.stderr)
+    ids = [i for i in acked if i]
+    if ids:
+        try:
+            inbound.ack(ids)
+        except Exception:
+            pass
+    return taken
+
+
 def tool_fed_list_children():
     try:
         _, server_url, token = _require_session()
@@ -2318,11 +2410,18 @@ def tool_fed_accept_note(envelope_index=0):
 SHARED_SKILLS_CATEGORY = "shared-skills"
 SKILLS_MARK_TYPE = "folder.skills"
 CHILD_PACK_TYPE = "child.pack"
+CHILD_MODEL_TYPE = "child.model"
 
 
 @inbound.rule("note", "skill", SKILLS_MARK_TYPE)
 def _offered_rule(o):
     return inbound.TAKE if isinstance(o.payload, dict) else inbound.DROP
+
+
+@inbound.rule(CHILD_MODEL_TYPE)
+def _child_model_rule(o):
+    owner = my_owner()
+    return inbound.TAKE if owner and o.sender == owner else inbound.DROP
 
 
 @inbound.rule(CHILD_PACK_TYPE)
@@ -4337,6 +4436,8 @@ def _sync_loop(interval):
                             _collect_skills_marks()
                         if _has("child.pack"):
                             _collect_child_packs()
+                        if _has(CHILD_MODEL_TYPE):
+                            _collect_child_models()
                     except Exception:
                         pass
                     try:
@@ -5629,6 +5730,16 @@ FED_TOOLS = {
             a.get("label", ""), a.get("handle", ""), a.get("model", ""),
             a.get("base_url", ""), a.get("model_id", ""), a.get("api_key", ""),
             bool(a.get("search")), bool(a.get("launch")), bool(a.get("gpu")))},
+    "fed_child_model": {
+        "desc": "Change the model an emancipated (federated) child of yours "
+                "thinks with: 'model', a pool alias, empty for your base; or a "
+                "model of its OWN with base_url + model_id + api_key. It is "
+                "sent end-to-end encrypted, the child takes it only from you, "
+                "and it becomes the child's base model at its next sync. The "
+                "child holds every key it gets and can spend it.",
+        "fn": lambda a: tool_fed_child_model(
+            a["handle"], a.get("model", ""), a.get("base_url", ""),
+            a.get("model_id", ""), a.get("api_key", ""))},
     "fed_list_children": {
         "desc": "List your FEDERATED children (headless agents you have "
                 "enrolled on other machines) with their online/offline presence. "
@@ -6159,6 +6270,20 @@ FED_TOOL_PARAMS = {
                     "podman's CDI must be set up). Default false."},
         },
         "required": []},
+    "fed_child_model": {
+        "properties": {
+            "handle": {"type": "string", "description": "The child "
+                       "(fed_list_children)."},
+            "model": {"type": "string", "description": "Pool alias of the model "
+                      "it will think with. Empty = your base model."},
+            "base_url": {"type": "string", "description": "A model of its own: "
+                         "OpenAI-compatible endpoint URL (with model_id)."},
+            "model_id": {"type": "string", "description": "A model of its own: "
+                         "the model id at base_url."},
+            "api_key": {"type": "string", "description": "A model of its own: "
+                        "its key, if the endpoint needs one."},
+        },
+        "required": ["handle"]},
     "fed_list_children": {"properties": {}, "required": []},
     "fed_ask_agent": {
         "properties": {

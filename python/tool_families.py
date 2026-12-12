@@ -5,6 +5,7 @@ _EXACT = {
     "plan_and_orchestrate": "agents", "call_council": "agents",
     "fed_ask_agent": "agents", "fed_spawn_child": "agents",
     "fed_list_children": "agents", "fed_revoke_child": "agents",
+    "fed_child_model": "agents",
     "search_web": "web", "browse_web": "web", "scrape_url": "web",
     "screenshot_web": "web", "call_api": "web",
     "run_command": "system", "exec_command": "system",

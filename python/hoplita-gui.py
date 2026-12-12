@@ -3359,6 +3359,8 @@ class ChatAssistantWindow(QMainWindow):
                     print(f"[BACKGROUND] deliver: {_e}", file=sys.stderr)
             if "background_live" in payload:
                 self._paint_background_live(payload.get("background_live") or [])
+            for _wc in payload.get("window_calls", []) or []:
+                self._run_window_call(_wc)
             if "lend_live" in payload:
                 self._paint_lend_live(payload.get("lend_live") or [])
             _wake = payload.get("wake", []) or []
@@ -5990,6 +5992,46 @@ enabled = true
         else:
             time.sleep(secs)
 
+    def _term_until(self, e, text, still, most):
+        t0 = time.time()
+        screen = e["w"].read_screen()
+        since = t0
+        while True:
+            if text and text in screen:
+                return True, round(time.time() - t0, 1), screen
+            if still and not text and time.time() - since >= still:
+                return True, round(time.time() - t0, 1), screen
+            if time.time() - t0 >= most:
+                return False, round(time.time() - t0, 1), screen
+            self._term_wait(0.5)
+            now = e["w"].read_screen()
+            if now != screen:
+                screen, since = now, time.time()
+
+    def _run_window_call(self, c):
+        cid = str(c.get("id") or "")
+        tid = self._tab_for_conversation(c.get("conv") or "", c.get("tab") or "")
+        tool = c.get("tool") or ""
+
+        def work():
+            if tool not in ("terminal_screen", "terminal_tabs"):
+                res = {"error": f"'{tool}' is not run for a watch"}
+            elif tid is None:
+                res = {"error": "the conversation of this watch has no tab open"}
+            else:
+                self._tls.tab_id = tid
+                try:
+                    res = self._terminal_tool(tool, c.get("args") or {})
+                except Exception as ex:
+                    res = {"error": str(ex)}
+            try:
+                requests.post(f"{self._mcp_url}/agent/window/result",
+                              json={"id": cid, "result": json.dumps(res, ensure_ascii=False)},
+                              timeout=10)
+            except Exception as ex:
+                print(f"[WINDOW] {tool}: {ex}", file=sys.stderr)
+        threading.Thread(target=work, daemon=True, name="window-call").start()
+
     def _term_state(self, e):
         fg = e["w"].foreground()
         return {"running": fg or "shell"}
@@ -6045,6 +6087,21 @@ enabled = true
                     return {"error": f"Unknown keys: {', '.join(unknown)}. Known: "
                                      "enter, tab, esc, backspace, space, up, down, left, "
                                      "right, home, end, pageup, pagedown, delete, ctrl-<letter>."}
+            until_text = str(a.get("until_text") or "")
+            try:
+                until_still = max(0.0, float(a.get("until_still") or 0))
+            except (TypeError, ValueError):
+                until_still = 0.0
+            if until_text or until_still:
+                try:
+                    most = float(a.get("wait") or 60)
+                except (TypeError, ValueError):
+                    most = 60.0
+                met, waited, screen = self._term_until(e, until_text, until_still,
+                                                       min(max(most, 1.0), 240.0))
+                return {"tab": e["n"], "name": self.terminal.label(e),
+                        **self._term_state(e), "met": met, "waited_s": waited,
+                        "screen": screen}
             try:
                 wait = float(a.get("wait", 2 if tool_name == "terminal_type" else 0) or 0)
             except (TypeError, ValueError):

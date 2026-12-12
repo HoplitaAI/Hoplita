@@ -3139,5 +3139,13 @@
   "mg.link_words": "How they go together (optional)",
   "mg.counts": "{facts} facts · {packages} packages",
   "mg.hint": "Drag a fact into a package · drag a package's title onto another to put it inside · double-click to edit · drag the dot on a fact's edge to another fact to link them",
-  "mem.view_graph": "Graph"
+  "mem.view_graph": "Graph",
+  "inject.act_after_cut_thinking": "Your reasoning used the whole reply budget and was cut before you wrote or called anything. Do not reason at length again: take the next step now, a tool call or the answer, and think in short steps.",
+  "inject.turn_folded": "[Earlier in this turn — {n} messages of your own tool calls and their results, folded into this summary so the turn fits the model's window. What is not here can be read or run again.]",
+  "chat.turn_folded": "🗜 This turn was near the model's window (~{est} of {window} tokens): its {n} oldest messages are folded into a summary, and the turn goes on.",
+  "child.model_menu": "Change its model…",
+  "child.model_title": "The model {name} thinks with",
+  "child.model_intro": "Your child keeps its memory and its tools; only the model it thinks with changes. It is sent end-to-end encrypted, your child takes it only from you, and switches at its next sync (in seconds if it is online, when it comes back if not).",
+  "child.model_send": "Send",
+  "child.model_sent": "{name} was sent {model}. It switches at its next sync."
 }
