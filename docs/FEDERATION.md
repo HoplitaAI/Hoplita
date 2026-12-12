@@ -554,7 +554,12 @@ up» (`fed_ask_agent`).
 
 1. A chat tab opens, connected to their agent: *Session tab with bob: what
    you type here goes to their agent…*
-2. Everything you type there runs on their machine.
+2. Everything you type there runs on their machine. Each message starts from
+   the earlier ones of the same session, as their agent saw them: what you
+   said, the tools it ran and what they returned, its answers. Their machine
+   keeps them in memory while it runs: after it restarts, the session starts
+   again from your next message. What no longer fits half of their model's
+   window is left out, oldest message first, and their agent is told so.
 3. Attachments do not travel.
 4. Press ✕ on the banner to end the session.
 

@@ -18141,10 +18141,67 @@ def _distill_lessons(history):
     return saved
 
 
+_SESSION_TURNS = OrderedDict()
+_SESSION_TURNS_LOCK = threading.Lock()
+_SESSION_TURNS_MAX = 32
+
+
+def _session_past(sid, window_tokens):
+    with _SESSION_TURNS_LOCK:
+        turns = [list(t) for t in _SESSION_TURNS.get(sid, ())]
+    budget = (window_tokens or 65536) * 3 // 2
+    sizes = [len(json.dumps(t, ensure_ascii=False, default=str)) for t in turns]
+    dropped = 0
+    while turns and sum(sizes) > budget:
+        turns.pop(0)
+        sizes.pop(0)
+        dropped += 1
+    flat = [m for t in turns for m in t]
+    if dropped:
+        flat.insert(0, {"role": "user", "content":
+                        f"[{dropped} earlier turn(s) of this session do not fit "
+                        f"here and are left out.]"})
+    return flat
+
+
+def _session_keep(sid, user_message, result):
+    if not sid or not isinstance(result, dict):
+        return
+    turn = [{"role": "user", "content": user_message or ""}]
+    turn += [m for m in (result.get("transcript") or [])
+             if isinstance(m, dict) and m.get("role")]
+    if result.get("reply"):
+        end = result["reply"]
+    elif result.get("cancelled"):
+        end = "[Turn stopped]"
+    else:
+        end = f"[Turn FAILED: {str(result.get('error', ''))[:200]}]"
+    turn.append({"role": "assistant", "content": end})
+    with _SESSION_TURNS_LOCK:
+        _SESSION_TURNS.setdefault(sid, []).append(turn)
+        _SESSION_TURNS.move_to_end(sid)
+        while len(_SESSION_TURNS) > _SESSION_TURNS_MAX:
+            _SESSION_TURNS.popitem(last=False)
+
+
 def _session_run_turn(**kw):
     import fed_agent
     emit = kw.get("on_event")
     box = {}
+    sid = kw.get("turn_id") or ""
+    question = kw.get("user_message")
+    if sid and kw.get("messages") is None and question is not None:
+        try:
+            _eb, _ek, _em = _resolve_endpoint("API")
+            _win = int(agent_context_limit(_eb, _ek or "", _em or "").get("limit", 0) or 0)
+        except Exception:
+            _win = 0
+        past = _session_past(sid, _win)
+        if past:
+            system = kw.pop("system", None)
+            kw.pop("user_message", None)
+            kw["messages"] = (([{"role": "system", "content": system}] if system else [])
+                              + past + [{"role": "user", "content": question}])
 
     def on_event(ev):
         if ev.get("event") == "tokens":
@@ -18161,7 +18218,10 @@ def _session_run_turn(**kw):
 
     if emit is not None:
         kw["on_event"] = on_event
-    return fed_agent.run_agentic_turn(**kw)
+    result = fed_agent.run_agentic_turn(**kw)
+    if question is not None:
+        _session_keep(sid, question, result)
+    return result
 
 
 @app.get("/agent/context_limit")
