@@ -12606,15 +12606,17 @@ def _connect_external_mcp(key):
         return None
     api_key = CONFIG.get("MCP_SERVERS", f"{key}_key", fallback="")
     print(f"[MCP-EXT] Connecting '{key}': {value[:60]}...")
+    _t0c = time.time()
     tools = None
     if value.startswith("stdio:"):
         tools = _connect_stdio_mcp(key, value[6:])
     else:
         tools = _connect_remote_mcp(key, value, api_key)
+    _dt = time.time() - _t0c
     if tools:
-        print(f"[MCP-EXT] ✅ '{key}': {len(tools)} tools")
+        print(f"[MCP-EXT] ✅ '{key}': {len(tools)} tools in {_dt:.1f}s")
     else:
-        print(f"[MCP-EXT] ❌ '{key}': no tools or connection failed")
+        print(f"[MCP-EXT] ❌ '{key}': no tools or connection failed after {_dt:.1f}s")
     return tools
 
 
@@ -20222,7 +20224,8 @@ _MG_FILES = {"index.html": "text/html", "app.js": "text/javascript",
 _MG_KEYS = ("mg.title", "mg.find", "mg.new_package", "mg.new_name", "mg.undo",
             "mg.organize", "mg.organizing", "mg.proposal_title", "mg.proposal_sum",
             "mg.nothing_to_do", "mg.links", "mg.cancel", "mg.apply", "mg.unlink",
-            "mg.link_words", "mg.counts", "mg.hint")
+            "mg.link_words", "mg.counts", "mg.hint", "mg.tidy", "mg.loose",
+            "mg.fold", "mg.unfold", "mg.link_drag")
 
 
 @app.get("/memory/graph/app")
@@ -20833,6 +20836,12 @@ if __name__ == "__main__":
         pass
     _load_spawn_file()
     password = _get_vault_password()
+    _boot = {"t": time.time(), "steps": []}
+
+    def _boot_mark(label):
+        now = time.time()
+        _boot["steps"].append((label, now - _boot["t"]))
+        _boot["t"] = now
 
     try:
         _attempt = 0
@@ -20850,13 +20859,18 @@ if __name__ == "__main__":
                 print(_t("mcp.wrong_password"))
                 password = _get_vault_password(
                     note=_t("mcp.wrong_password_try", n=_attempt + 1, of=3))
+                _boot["t"] = time.time()
+        _boot_mark("vault+data")
         register_tools()
         register_tool_params()
         register_hands_tools()
         _load_firewall()
         _ensure_venv_in_path()
+        _boot_mark("tools")
         _load_external_mcps()
+        _boot_mark("external MCPs")
         _google_load()
+        _boot_mark("Google")
         _review_start()
         register_manager_map()
         import fed_agent as _fa_bg
@@ -20984,6 +20998,9 @@ if __name__ == "__main__":
         except Exception:
             pass
         sys.exit(1)
+    _boot_mark("the rest")
+    print("[BOOT] " + " · ".join(f"{k} {v:.1f}s" for k, v in _boot["steps"])
+          + f" · serving after {sum(v for _, v in _boot['steps']):.1f}s")
     print(f"\n  ✓ {len(TOOLS)} tools\n  ✓ http://{args.host}:{args.port}\n")
     print(f"[HOPLITA MCP] {_ver.long_label()} starting on "
           f"{args.host}:{args.port}")

@@ -1448,14 +1448,19 @@ arrives, not by pruning it once a week.
   change that touched a deleted fact says it can no longer be undone instead of
   bringing it back.
 - **Packages and lines, drawn by hand.** Memory → Facts → **Graph** shows the
-  same facts as cards inside packages (folders that nest, up to three levels:
-  *food → japanese*) and lines between facts with a few words on them. Drag a
-  fact into a package or out of it, drag a package's title onto another to put
-  it inside, double-click to rename or rewrite, drag the dot on a fact's edge
-  to another fact to link them. **Organize** has the model propose packages and
-  lines for the facts in none yet; nothing is written until you apply it, and
-  **Undo arrangement** puts everything back. Packages and lines are written on
-  the facts and travel with them; where each card sits stays on this machine.
+  same facts as a map: **Memory** at the root, its packages branching out of
+  it (they nest, up to three levels: *food → japanese*), each branch in its
+  own colour, the facts at the ends in one column, and the links between facts
+  as arrows on its right with a few words on them. A package folds into a
+  count with one click; a memory of more than 40 facts opens with its packages
+  folded. Drag a fact or a package onto a package to put it inside, onto
+  **Memory** to take it to the top, or onto empty space to leave it there;
+  double-click to rename or rewrite; drag the dot on a fact's edge to another
+  fact to link them. **Tidy up** puts every piece back in its place on the map.
+  **Organize** has the model propose packages and lines for the facts in none
+  yet; nothing is written until you apply it, and **Undo arrangement** puts
+  everything back. Packages and lines are written on the facts and travel with
+  them; where a piece was moved by hand stays on this machine.
   The model reads its facts the same way: a package is a heading with its facts
   under it, and a fact found by a recall brings its package-mates and the facts
   linked to it.
