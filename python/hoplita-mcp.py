@@ -14131,8 +14131,7 @@ def _unavailable_tools():
 
 
 _SAME_DOOR = {"exec_command": "run_command", "code_worktree": "git_branch",
-              "terminal_tabs": "run_command", "terminal_open": "run_command",
-              "terminal_type": "run_command", "terminal_screen": "run_command"}
+              "terminal_open": "terminal_type"}
 
 
 def _door_of(name):

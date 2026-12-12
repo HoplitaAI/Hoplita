@@ -476,7 +476,7 @@ A mailbox is a credential of kind **Mailbox (IMAP)**: address, password, IMAP an
 | Tool | Description |
 |------|-------------|
 | `run_command` | Run a system command in a terminal of the conversation, the person watching (`tab` picks which); one held by a program is refused |
-| `terminal_tabs` · `terminal_open` · `terminal_type` · `terminal_screen` | The conversation's terminals: list them, open one, type into the program holding one (an interactive agent, an editor, a REPL, ssh) and read its screen. Behind `run_command`'s door |
+| `terminal_tabs` · `terminal_open` · `terminal_type` · `terminal_screen` | The conversation's terminals: list them, open one, type into the program holding one (an interactive agent, an editor, a REPL, ssh) and read its screen. A permission of their own, apart from `run_command`: what is typed there stays on a screen the person can read back |
 | `exec_command` | Run a command on its own, outside the shared terminal: its whole output goes to a file and the tail comes back; several can run at once |
 | `read_file` | Read a file |
 | `list_dir` | List a directory |

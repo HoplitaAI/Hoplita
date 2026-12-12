@@ -9,8 +9,8 @@ _EXACT = {
     "search_web": "web", "browse_web": "web", "scrape_url": "web",
     "screenshot_web": "web", "call_api": "web",
     "run_command": "system", "exec_command": "system",
-    "terminal_tabs": "system", "terminal_open": "system",
-    "terminal_type": "system", "terminal_screen": "system",
+    "terminal_tabs": "terminal", "terminal_open": "terminal",
+    "terminal_type": "terminal", "terminal_screen": "terminal",
     "read_file": "system", "read_folder": "system",
     "see_image": "system",
     "list_dir": "system", "edit_file": "system", "generate_pdf": "system",
@@ -98,7 +98,7 @@ def tool_category(name):
     return OTHER
 
 
-_ORDER = ("system", "code", "web", "mail", "desktop", "notes", "memory", "tasks", "calendar",
+_ORDER = ("system", "terminal", "code", "web", "mail", "desktop", "notes", "memory", "tasks", "calendar",
           "cron", "chat", "canvas", "whiteboard", "research", "creds", "agents", "device",
           "fedaccount", "fedcontacts", "fedshare", "fedcode", "fedsync")
 

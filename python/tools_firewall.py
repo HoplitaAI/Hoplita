@@ -12,7 +12,8 @@ except Exception:
     def t(k, **kw):
         return k
 
-_SYSTEM = {"run_command", "exec_command", "edit_file", "code_write_file", "code_apply_patch",
+_SYSTEM = {"run_command", "exec_command", "terminal_open", "terminal_type",
+           "edit_file", "code_write_file", "code_apply_patch",
            "call_api", "screenshot_web", "browse_web",
            "hands_click", "hands_type", "hands_key", "edit_my_config",
            "mail_send"}
@@ -21,7 +22,7 @@ from tool_families import (_EXACT, _PREFIX, _FED_ACCOUNT, _FED_CONTACTS,
                            _FED_INBOX, _SUBJECT, OTHER, _ORDER,
                            tool_category, group_tools)
 
-_ICON = {"system": "📂", "code": "💻", "web": "🌐", "mail": "✉", "desktop": "🖱", "notes": "📝",
+_ICON = {"system": "📂", "terminal": "⌨", "code": "💻", "web": "🌐", "mail": "✉", "desktop": "🖱", "notes": "📝",
          "memory": "🧠", "tasks": "✅", "calendar": "📅", "cron": "⏰",
          "background": "👁",
          "chat": "💬", "canvas": "🎨", "whiteboard": "🧭", "research": "🧪", "creds": "🔐", "agents": "🤖",
