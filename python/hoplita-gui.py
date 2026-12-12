@@ -19378,7 +19378,7 @@ enabled = true
             panel.close_ack()
             self._ack_showing_tab = None
         panel.update_state(self._agents_cards_for_active())
-        panel.set_intent(getattr(ctx, "intent", []) or [])
+        panel.set_intent(self._intent_for_active())
 
     def _on_ack_decided(self, data):
         tab = getattr(self, "_ack_showing_tab", None)

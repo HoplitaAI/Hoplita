@@ -702,6 +702,7 @@ class AgentsWidget(QWidget):
         self._pending = None
         self._pending_ask = None
         self._pending_intent = None
+        self._shown_intent = None
         self._labels_json = None
         self._update_sig.connect(self._apply_update)
         self._intent_sig.connect(self._apply_intent)
@@ -800,6 +801,9 @@ class AgentsWidget(QWidget):
         if not self._ready:
             self._pending_intent = payload
             return
+        if payload == self._shown_intent:
+            return
+        self._shown_intent = payload
         self.view.page().runJavaScript("setIntent(" + json.dumps(payload) + ");")
 
     def clear(self):
