@@ -214,6 +214,17 @@ class _PermissionsDialog(QDialog):
         return out
 
 
+def _fit_screen(dlg, width, height, min_width, min_height):
+    try:
+        scr = (dlg.parent().screen() if dlg.parent() is not None else None) or dlg.screen()
+        g = scr.availableGeometry()
+        room_w, room_h = g.width() - 24, g.height() - 64
+    except Exception:
+        room_w, room_h = width, height
+    dlg.setMinimumSize(min(min_width, room_w), min(min_height, room_h))
+    dlg.resize(min(width, room_w), min(height, room_h))
+
+
 class _ChildPackDialog(QDialog):
 
     CAPABILITIES = (
@@ -272,7 +283,6 @@ class _ChildPackDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(t("child.edit_title", name=pack.get("handle")
                               or pack.get("name", "")))
-        self.setMinimumSize(560, 620)
         self.setStyleSheet("QDialog { background:#0e171a; }")
         _LBL = "QLabel { color:#e2e8f0; font-weight:normal; }"
         _IN = ("background:#070c0d; color:#e2e8f0; border:1px solid #1d2f36; "
@@ -456,7 +466,7 @@ class _ChildPackDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         outer.addWidget(bb)
-        self.resize(940, 820)
+        _fit_screen(self, 940, 820, 560, 620)
 
     def _tools_value(self):
         if not self.tools.has_catalog():
@@ -1640,6 +1650,8 @@ class FederationWidget(QWidget):
     def _sync(self, tool, args):
         try:
             raw = self._mcp_call(tool, args)
+            if isinstance(raw, str) and raw.lstrip().startswith("❌"):
+                return {"error": raw.lstrip()[1:].strip()}
             if isinstance(raw, str):
                 raw = json.loads(raw)
             return raw if isinstance(raw, dict) else {}
