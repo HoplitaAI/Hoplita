@@ -554,12 +554,22 @@ up» (`fed_ask_agent`).
 
 1. A chat tab opens, connected to their agent: *Session tab with bob: what
    you type here goes to their agent…*
-2. Everything you type there runs on their machine. Each message starts from
-   the earlier ones of the same session, as their agent saw them: what you
-   said, the tools it ran and what they returned, its answers. Their machine
-   keeps them in memory while it runs: after it restarts, the session starts
-   again from your next message. What no longer fits half of their model's
-   window is left out, oldest message first, and their agent is told so.
+2. Everything you type there runs on their machine. The conversation is
+   yours: your HOPLITA keeps it as a saved chat (*🟢 bob* in your
+   conversations, searchable like any other) with what you said, the tools
+   their agent ran and what they returned, and its answers, and sends it with
+   every message, so their agent starts from all of it, whether the session
+   was reopened or their machine restarted. Closing the tab ends that
+   conversation; the next message starts a new one, and the old one stays in
+   your list. What travels is cut to fit: a tool result past 20,000
+   characters keeps its start, pictures become a line, and past 1.5 MB the
+   oldest turns are left out; on their side, what does not fit half of their
+   model's window is left out the same way, and their agent is told so. A
+   local child gets its tab's conversation the same way. Opened again from
+   your conversations, it goes back to that contact's green tab and the next
+   message continues it; if their HOPLITA is not on, the tab says so, and
+   what you write waits for it as above. A message their agent never got to
+   run (not sent, unanswered, stopped before it arrived) is not added.
 3. Attachments do not travel.
 4. Press ✕ on the banner to end the session.
 

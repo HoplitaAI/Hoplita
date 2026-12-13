@@ -582,11 +582,24 @@ agent, or answering one that pilots yours; the work runs in the MCP because the
 vault (identity and keys) lives there.
 
 - `POST /agent/session-send {peer, message}` opens or continues an OUTBOUND
-  session with a contact.
+  session with a contact. The conversation with that peer is kept here as a
+  saved chat (title `🟢 <peer>`): each turn that ends adds the message, the
+  turn's `transcript` from the `reply` event and the answer, and the whole of
+  it travels in the turn as `history` (tool results cut at 20,000 characters,
+  pictures as a line, the oldest turns left out past 1.5 MB). The receiving
+  machine starts the turn from it, cut to half its model's window.
 - `POST /agent/session-inject {peer, message}` writes into an INBOUND session
   (one a contact opened with you): your own agent runs the turn, and its events
   go to your tab and back to the originator.
-- `POST /agent/session-stop {peer}` cuts an outbound session;
+- `POST /agent/session-chat-open {peer, uuid}` makes a saved session chat
+  (one whose row names a `peer`, reopened from the list) the one the next
+  message to that peer continues, and answers `{ok, local, online}`: a local
+  child is always online; a contact or a remote child only while its HOPLITA
+  is on the server. Only turns the other side's agent got to run are added
+  to the chat: a message that never left, waited unanswered or was stopped
+  before it got there is not.
+- `POST /agent/session-stop {peer}` cuts an outbound session and ends its
+  conversation: the next message starts a new saved chat;
   `POST /agent/session-close-inbound {peer}` closes an inbound one (the
   originator gets `session_closed`, the running turn is cancelled).
 - `GET /agent/session-events` → `{events, shares, wake, background, background_live, lend_live}`: everything buffered
@@ -786,7 +799,7 @@ above lists the calls of this machine's own lent models in flight
 
 **Token meter** — `GET /stats/tokens` · `POST /stats/tokens/reset` · `POST /stats/tokens/add` (see above).
 
-**Federated sessions** — `POST /agent/session-send` · `POST /agent/session-inject` ·
+**Federated sessions** — `POST /agent/session-send` · `POST /agent/session-chat-open` · `POST /agent/session-inject` ·
 `POST /agent/session-stop` · `POST /agent/session-close-inbound` ·
 `GET /agent/session-events` · `GET /agent/pending-approvals` ·
 `POST /agent/resolve-approval` · `POST /fed/contact-verified` (see above).

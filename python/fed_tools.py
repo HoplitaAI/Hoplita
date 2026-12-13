@@ -2729,13 +2729,13 @@ def tool_device_regenerate(args=None):
 
 
 def tool_fed_ask_agent(handle, message, max_iterations=None, device="", tab="",
-                       terminal=True, event_sink=None):
+                       terminal=True, event_sink=None, history=None):
     import fed_session
     pack = hoplita_children.find(handle)
     if pack is not None and pack.get("node"):
         handle, pack = pack["node"], None
     if pack is not None:
-        reply = hoplita_children.run(pack, message, terminal, event_sink)
+        reply = hoplita_children.run(pack, message, terminal, event_sink, history)
         _activity_record(pack["name"], "child_task", "",
                          title=(message or "")[:80])
         return {"ok": True, "from": pack["name"], "local": True, "reply": reply,
@@ -4689,7 +4689,135 @@ def _push_inbound_session_event(peer, ev):
 
 
 def _push_outbound_session_event(peer, ev):
+    _session_chat_event(peer, ev)
     _push_session_event(peer, "out", ev)
+
+
+_SESSION_CHAT_IO = {"load": None, "save": None}
+_SESSION_CHATS = {}
+_SESSION_CHATS_LOCK = _threading.RLock()
+_SESSION_SEND_RESULT_CHARS = 20_000
+_SESSION_SEND_CHARS = 1_500_000
+
+
+def set_session_chat_store(load, save):
+    _SESSION_CHAT_IO.update(load=load, save=save)
+
+
+def _session_chat(peer):
+    with _SESSION_CHATS_LOCK:
+        c = _SESSION_CHATS.get(peer)
+        if c is None:
+            uid = _code_meta(f"session_chat:{peer}") or ""
+            hist = None
+            if uid and _SESSION_CHAT_IO["load"]:
+                try:
+                    hist = _SESSION_CHAT_IO["load"](uid)
+                except Exception:
+                    hist = None
+            c = {"uuid": uid if hist is not None else "", "history": list(hist or []),
+                 "pending": None}
+            _SESSION_CHATS[peer] = c
+        return c
+
+
+def session_chat_to_send(peer):
+    import base64 as _b64
+    with _SESSION_CHATS_LOCK:
+        hist = list(_session_chat(peer)["history"])
+    out = []
+    for m in hist:
+        m = dict(m)
+        c = m.get("content")
+        if isinstance(c, list):
+            n = sum(1 for p_ in c if isinstance(p_, dict) and "image" in str(p_.get("type", "")))
+            txt = " ".join(str(p_.get("text", "")) for p_ in c
+                           if isinstance(p_, dict) and p_.get("type") == "text").strip()
+            m["content"] = (txt + (f"\n[{n} picture(s) shown]" if n else "")).strip()
+        elif m.get("role") == "tool" and isinstance(c, str) and len(c) > _SESSION_SEND_RESULT_CHARS:
+            m["content"] = (c[:_SESSION_SEND_RESULT_CHARS]
+                            + f"\n[... {len(c) - _SESSION_SEND_RESULT_CHARS} more characters "
+                              f"of this result are kept on the other machine]")
+        m.pop("ts", None)
+        out.append(m)
+    starts = [i for i, m in enumerate(out) if m.get("role") == "user" and not m.get("tool_call_id")]
+    cut = 0
+    while out[cut:] and len(_json.dumps(out[cut:], ensure_ascii=False, default=str)) > _SESSION_SEND_CHARS:
+        nxt = [i for i in starts if i > cut]
+        cut = nxt[0] if nxt else len(out)
+    return out[cut:]
+
+
+def _session_chat_sent(peer, message):
+    with _SESSION_CHATS_LOCK:
+        _session_chat(peer).update(pending=message, reached=False)
+
+
+_SESSION_LOCAL_EVENTS = {"session_open", "status", "session_ack", "session_refused",
+                         "error", "cancelled", "reply", "session_closed"}
+
+
+def session_chat_open(peer, uuid):
+    import hoplita_children
+    hist = None
+    if uuid and _SESSION_CHAT_IO["load"]:
+        try:
+            hist = _SESSION_CHAT_IO["load"](uuid)
+        except Exception:
+            hist = None
+    if hist is None:
+        return {"error": "chat not found"}
+    with _SESSION_CHATS_LOCK:
+        c = _session_chat(peer)
+        if c["uuid"] != uuid:
+            c.update(uuid=uuid, history=list(hist), pending=None)
+            _code_meta(f"session_chat:{peer}", uuid)
+    local = hoplita_children.find(peer) is not None
+    return {"ok": True, "local": local,
+            "online": True if local else contact_online(peer, fresh=True)}
+
+
+def _session_chat_end(peer):
+    with _SESSION_CHATS_LOCK:
+        _SESSION_CHATS.pop(peer, None)
+        _code_meta(f"session_chat:{peer}", "")
+
+
+def _session_chat_event(peer, ev):
+    et = (ev or {}).get("event")
+    if et not in ("reply", "error", "cancelled"):
+        if et and et not in _SESSION_LOCAL_EVENTS:
+            with _SESSION_CHATS_LOCK:
+                c = _SESSION_CHATS.get(peer)
+                if c is not None and c.get("pending") is not None:
+                    c["reached"] = True
+        return
+    with _SESSION_CHATS_LOCK:
+        c = _session_chat(peer)
+        msg, c["pending"] = c["pending"], None
+        if msg is None or (et != "reply" and not c.get("reached")):
+            return
+        turn = [{"role": "user", "content": msg}]
+        turn += [m for m in (ev.get("transcript") or []) if isinstance(m, dict) and m.get("role")]
+        if et == "reply":
+            end = str(ev.get("reply") or "")
+        elif et == "cancelled":
+            end = "[Turn stopped]"
+        else:
+            end = f"[Turn FAILED: {str(ev.get('error', ''))[:200]}]"
+        turn.append({"role": "assistant", "content": end})
+        c["history"].extend(turn)
+        save = _SESSION_CHAT_IO["save"]
+        if save is None:
+            return
+        try:
+            uid = save(c["uuid"], peer, c["history"])
+        except Exception as e:
+            print(f"[SESSION-OUT] the chat with {peer!r} was not saved: {e}", file=_sys.stderr)
+            return
+        if uid and uid != c["uuid"]:
+            c["uuid"] = uid
+            _code_meta(f"session_chat:{peer}", uid)
 
 
 def drain_session_events():
@@ -5099,12 +5227,15 @@ def _unregister_outbound_originator(peer):
 
 def start_outbound_session(peer, message):
     import fed_session
+    hist = session_chat_to_send(peer)
+    _session_chat_sent(peer, message)
     pack = hoplita_children.find(peer)
     if pack is not None:
         def _local_worker():
             res = tool_fed_ask_agent(
                 pack["name"], message,
-                event_sink=lambda ev, _p=peer: _push_outbound_session_event(_p, ev))
+                event_sink=lambda ev, _p=peer: _push_outbound_session_event(_p, ev),
+                history=hist)
             if isinstance(res, dict) and res.get("error"):
                 _push_outbound_session_event(peer, {"event": "error",
                                                     "error": res["error"]})
@@ -5115,7 +5246,7 @@ def start_outbound_session(peer, message):
         orig = _OUTBOUND_ORIGINATORS.get(peer)
     if orig is not None and orig.is_alive():
         try:
-            orig.send_turn(message)
+            orig.send_turn(message, history=hist)
             return {"ok": True}
         except Exception as e:
             print(f"[SESSION-OUT] resend ERROR with {peer!r}: {e}",
@@ -5128,7 +5259,7 @@ def start_outbound_session(peer, message):
 
     def worker():
         try:
-            o.start(message, persistent=True)
+            o.start(message, persistent=True, history=hist)
             print(f"[SESSION-OUT] {peer!r} listener ended", file=_sys.stderr)
         except Exception as e:
             print(f"[SESSION-OUT] ERROR with {peer!r}: {e}", file=_sys.stderr)
@@ -5167,6 +5298,7 @@ def close_inbound_session(peer):
 
 
 def stop_outbound_session(peer):
+    _session_chat_end(peer)
     with _OUTBOUND_LOCK:
         orig = _OUTBOUND_ORIGINATORS.get(peer)
     if orig:

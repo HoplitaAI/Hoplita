@@ -9371,6 +9371,8 @@ enabled = true
                     return then(None)
                 self.add_message(t("sess.load_fail"), "error")
                 return
+            if sess.get("peer"):
+                return self._reopen_session_chat(sess)
             if sess.get("kind") == "cron":
                 self._ensure_cron_tab()
                 _cctx = self._chat_ctxs.get(CRON_TAB_ID)
@@ -10108,6 +10110,42 @@ enabled = true
                 "title": f"🟢 {peer}", "history_ref": False})
             self._render_chat_tabs()
         return tid
+
+    def _reopen_session_chat(self, sess):
+        peer = sess["peer"]
+        tid = f"green:{peer}"
+        fresh = self._tab_by_id(tid) is None
+        self._ensure_green_tab(peer)
+        self._switch_chat_tab(tid)
+        if fresh:
+            for m in sess.get("history") or []:
+                c = m.get("content")
+                if not isinstance(c, str) or not c.strip() or m.get("tool_calls"):
+                    continue
+                if m.get("role") == "user" and not m.get("tool_call_id"):
+                    self.add_message(c, "user")
+                elif m.get("role") == "assistant":
+                    self._append_html_to_tab(tid, self._chat_frag(
+                        c, "#22c55e", f"🤖 {peer}", rich=True))
+
+        def work():
+            try:
+                r = requests.post(f"{self._mcp_url}/agent/session-chat-open",
+                                  json={"peer": peer, "uuid": sess.get("uuid", "")},
+                                  timeout=30)
+                return r.json() if r.status_code == 200 else {"error": f"HTTP {r.status_code}"}
+            except Exception as e:
+                return {"error": str(e)}
+
+        def done(res):
+            res = res if isinstance(res, dict) else {}
+            if res.get("error"):
+                self._append_html_to_tab(tid, self._chat_frag(
+                    t("sess.peer_chat_fail", peer=peer, err=res["error"]), "#ef4444", "⚠"))
+            elif not res.get("online"):
+                self._append_html_to_tab(tid, self._chat_frag(
+                    t("sess.peer_offline", peer=peer), "#f59e0b", "⚠"))
+        self._bg(work, done)
 
     def _ensure_red_tab(self, peer):
         tid = f"red:{peer}"

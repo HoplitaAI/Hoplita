@@ -1917,6 +1917,8 @@
   "sess.dialog_title": "Saved sessions",
   "sess.empty": "No saved sessions yet.",
   "sess.history_tip": "Your conversations — they save themselves; this is to go back to one",
+  "sess.peer_offline": "{peer} is not connected right now. What you write here waits for it on the server; if it does not come online within 15 minutes, the message is said unanswered and you can send it again. Nothing of this conversation is lost.",
+  "sess.peer_chat_fail": "This conversation with {peer} could not be picked up again ({err}). What you write starts a new one.",
   "sess.load_fail": "❌ Couldn't load that session.",
   "sess.name_prompt": "Name for this session:",
   "sess.name_title": "Save session",

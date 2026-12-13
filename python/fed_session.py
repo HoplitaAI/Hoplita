@@ -208,7 +208,7 @@ class SessionOriginator:
     def is_alive(self):
         return not self._done.is_set() and not self._stop.is_set()
 
-    def send_turn(self, message, max_iterations=None):
+    def send_turn(self, message, max_iterations=None, history=None):
         store, server_url, token, my_priv, my_pub = _session_ctx()
         peer_pub = _peer_pubkey(server_url, token, self.peer)
         turn_payload = {"message": message, "max_iterations": max_iterations,
@@ -216,6 +216,8 @@ class SessionOriginator:
                         "live": fed.ws_live_ok()}
         if self.tab:
             turn_payload["tab"] = self.tab
+        if history:
+            turn_payload["history"] = history
         if self.extra:
             turn_payload.update(self.extra)
         _send(server_url, token, my_priv, self.peer, peer_pub, T_TURN,
@@ -241,7 +243,7 @@ class SessionOriginator:
             pass
 
     def start(self, message, max_iterations=None, persistent=False,
-              should_stop=None):
+              should_stop=None, history=None):
         store, server_url, token, my_priv, my_pub = _session_ctx()
         peer_pub = _peer_pubkey(server_url, token, self.peer)
         self._peer_pub = peer_pub
@@ -255,7 +257,7 @@ class SessionOriginator:
                                  daemon=True,
                                  name=f"session-stop-{self.session_id}").start()
             return self._listen(message, max_iterations, persistent,
-                                server_url, token, my_priv, peer_pub)
+                                server_url, token, my_priv, peer_pub, history)
         finally:
             with _LIVE_LOCK:
                 if _LIVE.get(self.session_id) is self:
@@ -298,8 +300,8 @@ class SessionOriginator:
                 return out
 
     def _listen(self, message, max_iterations, persistent,
-                server_url, token, my_priv, peer_pub):
-        self.send_turn(message, max_iterations)
+                server_url, token, my_priv, peer_pub, history=None):
+        self.send_turn(message, max_iterations, history)
 
         deadline = time.time() + self.overall_timeout
         terminal = {"event": "error", "error": "session with no response (timeout)"}
@@ -965,6 +967,7 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
                             unattended=True, turn_id=session_id):
             result = _run_turn(
                 user_message=message, max_iterations=max_iter,
+                history=payload.get("history"),
                 system=_session_system_for(message, sender),
                 allowed_tools=_session_tools_for(sender),
                 on_event=on_event, cancel=cancel_flag.is_set,

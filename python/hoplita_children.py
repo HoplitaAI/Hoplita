@@ -427,13 +427,14 @@ def system_block(pack):
     return "\n".join(lines)
 
 
-def run(pack, message, terminal=True, event_sink=None):
+def run(pack, message, terminal=True, event_sink=None, history=None):
     if _runner is None:
         return (f"[local child '{pack['name']}' cannot run: the MCP did not "
                 "register a runner]")
     try:
         with scoped(pack):
-            out = _runner(pack, message, terminal, event_sink)
+            out = (_runner(pack, message, terminal, event_sink, history=history)
+                   if history else _runner(pack, message, terminal, event_sink))
     except Exception as e:
         return f"[local child '{pack['name']}' failed: {e}]"
     return (out or "").strip() or f"[local child '{pack['name']}': empty]"

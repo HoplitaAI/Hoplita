@@ -1917,6 +1917,8 @@
   "sess.dialog_title": "Sesiones guardadas",
   "sess.empty": "Aún no hay sesiones guardadas.",
   "sess.history_tip": "Tus conversaciones — se guardan solas; esto es para volver a una",
+  "sess.peer_offline": "{peer} no está conectado ahora. Lo que escribas aquí le espera en el servidor; si no se conecta en 15 minutos, el mensaje se da por no contestado y puedes volver a enviarlo. No se pierde nada de esta conversación.",
+  "sess.peer_chat_fail": "No se pudo retomar esta conversación con {peer} ({err}). Lo que escribas empieza una nueva.",
   "sess.load_fail": "❌ No se pudo cargar esa sesión.",
   "sess.name_prompt": "Nombre para esta sesión:",
   "sess.name_title": "Guardar sesión",
