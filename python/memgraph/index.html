@@ -9,6 +9,7 @@
 <header id="bar">
   <div class="title" data-t="mg.title"></div>
   <input id="find" type="search" autocomplete="off">
+  <span id="found"></span>
   <div class="spacer"></div>
   <span id="status"></span>
   <button id="b-tidy" class="btn ghost" data-t="mg.tidy"></button>
@@ -17,10 +18,18 @@
   <button id="b-organize" class="btn primary" data-t="mg.organize"></button>
 </header>
 <main id="stage">
-  <svg id="edges"></svg>
-  <div id="world"></div>
+  <canvas id="cv"></canvas>
+  <div id="tip" hidden></div>
+  <div id="legend"></div>
+  <div id="zoom">
+    <button id="z-out" class="zb">−</button>
+    <button id="z-in" class="zb">+</button>
+    <button id="z-fit" class="zb wide" data-t="mg.fit"></button>
+  </div>
   <div id="hint" data-t="mg.hint"></div>
+  <div id="picking" hidden data-t="mg.link_pick"></div>
 </main>
+<aside id="panel" hidden></aside>
 <aside id="proposal" hidden>
   <div class="p-head">
     <b data-t="mg.proposal_title"></b>

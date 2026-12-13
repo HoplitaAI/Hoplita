@@ -20228,7 +20228,9 @@ _MG_KEYS = ("mg.title", "mg.find", "mg.new_package", "mg.new_name", "mg.undo",
             "mg.organize", "mg.organizing", "mg.proposal_title", "mg.proposal_sum",
             "mg.nothing_to_do", "mg.links", "mg.cancel", "mg.apply", "mg.unlink",
             "mg.link_words", "mg.counts", "mg.hint", "mg.tidy", "mg.loose",
-            "mg.fold", "mg.unfold", "mg.link_drag")
+            "mg.fold", "mg.unfold", "mg.fit", "mg.link_pick", "mg.package",
+            "mg.none", "mg.no_links", "mg.link_to", "mg.name", "mg.inside",
+            "mg.show_all", "mg.unpack", "mg.holds", "mg.empty_pkg", "mg.counts_in")
 
 
 @app.get("/memory/graph/app")
@@ -20252,7 +20254,7 @@ def memory_graph_i18n():
     out = {}
     for k in _MG_KEYS:
         try:
-            out[k] = _tr(k, **{a: "{" + a + "}" for a in ("facts", "packages", "links")})
+            out[k] = _tr(k, **{a: "{" + a + "}" for a in ("facts", "packages", "links", "n")})
         except Exception:
             out[k] = k
     return out
