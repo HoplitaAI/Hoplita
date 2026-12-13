@@ -3030,6 +3030,32 @@ def _merge_tool_delta(calls, frag):
         cur["function"]["arguments"] += args if isinstance(args, str) else json.dumps(args)
 
 
+def _split_parts(value):
+    text, thought = [], []
+    for part in value if isinstance(value, list) else [value]:
+        if isinstance(part, str):
+            text.append(part)
+        elif isinstance(part, dict):
+            kind = part.get("type")
+            if kind in ("thinking", "reasoning"):
+                inner = part.get(kind)
+                thought.append(inner if isinstance(inner, str)
+                               else _split_parts(inner)[0] if inner else "")
+            elif isinstance(part.get("text"), str):
+                text.append(part["text"])
+    return "".join(text), "".join(thought)
+
+
+def _message_in_parts(msg):
+    if not isinstance(msg, dict) or not isinstance(msg.get("content"), list):
+        return msg
+    text, thought = _split_parts(msg["content"])
+    out = dict(msg, content=text)
+    if thought and not (out.get("reasoning_content") or out.get("reasoning")):
+        out["reasoning_content"] = thought
+    return out
+
+
 def _read_stream(r, t_sent):
     content, reasoning, rkey = [], [], "reasoning_content"
     calls, finish, usage, timings, model, cid = [], "", None, None, "", ""
@@ -3059,10 +3085,16 @@ def _read_stream(r, t_sent):
         for c in ch.get("choices") or []:
             d = c.get("delta") or c.get("message") or {}
             got = False
-            if d.get("content"):
-                content.append(d["content"] if isinstance(d["content"], str)
-                               else json.dumps(d["content"]))
+            if isinstance(d.get("content"), str) and d["content"]:
+                content.append(d["content"])
                 got = True
+            elif d.get("content"):
+                _text, _thought = _split_parts(d["content"])
+                if _text:
+                    content.append(_text)
+                if _thought:
+                    reasoning.append(_thought)
+                got = bool(_text or _thought)
             for k in ("reasoning_content", "reasoning"):
                 if isinstance(d.get(k), str) and d[k]:
                     reasoning.append(d[k])
@@ -3280,6 +3312,8 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         raise Exception(f"LLM HTTP {r.status_code}: {body[:200]}")
     data = r.json()
     choice = data.get("choices", [{}])[0]
+    if isinstance((choice.get("message") or {}).get("content"), list):
+        choice = dict(choice, message=_message_in_parts(choice["message"]))
     usage = data.get("usage", {}) or {}
     if not usage.get("prompt_tokens"):
         usage = dict(usage)
