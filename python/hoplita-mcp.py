@@ -2394,6 +2394,7 @@ _JSON_CALLERS = {"pick_skill_for": "SKILL-PICK", "_pick": "ESCALATE",
 _NO_THINK_EXTRA = {"response_format": {"type": "json_object"},
                    "chat_template_kwargs": {"enable_thinking": False}}
 _EXTRA_REJECTED = {}
+_EXTRA_NAMED = {}
 _JSON_MODE_BROKEN = {}
 
 
@@ -3204,28 +3205,44 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         payload["tools"] = tools
     _merge_extra_body(payload, base_url, model)
     _extra_used = False
+    _sent_extra = []
     if extra and not _EXTRA_REJECTED.get(_norm_base(base_url)):
+        extra = {k: v for k, v in dict(extra).items()
+                 if k not in _EXTRA_NAMED.get(_norm_base(base_url), ())}
+        _sent_extra = list(extra)
         for _k, _v in dict(extra).items():
             if isinstance(_v, dict) and isinstance(payload.get(_k), dict):
                 payload[_k] = {**payload[_k], **_v}
             else:
                 payload[_k] = _v
-        _extra_used = True
+        _extra_used = bool(_sent_extra)
     _fits = _check_fits(base_url, api_key, model, messages, tools,
                         payload["max_tokens"])
     if _fits:
         payload["max_tokens"] = _fits
     r = _chat_post(base_url, payload, headers, timeout)
     if _extra_used and r.status_code in (400, 422) and not _context_overflow_of(r.text or ""):
-        _EXTRA_REJECTED[_norm_base(base_url)] = (r.text or "")[:200]
-        print(f"[LLM] {base_url} rejected the per-call extra fields "
-              f"({list(extra)}): {(r.text or '')[:120]!r} — repeating without "
+        _named = [k for k in _sent_extra if k in (r.text or "")]
+        _drop = _named if _named and len(_named) < len(_sent_extra) else list(_sent_extra)
+        if _drop == _named and len(_named) < len(_sent_extra):
+            _EXTRA_NAMED.setdefault(_norm_base(base_url), set()).update(_named)
+        else:
+            _EXTRA_REJECTED[_norm_base(base_url)] = (r.text or "")[:200]
+        print(f"[LLM] {base_url} rejected per-call extra fields "
+              f"({_drop}): {(r.text or '')[:120]!r} — repeating without "
               f"them and not sending them to this endpoint again.",
               file=sys.stderr)
-        for _k in dict(extra):
+        for _k in _drop:
             payload.pop(_k, None)
         _merge_extra_body(payload, base_url, model)
         r = _chat_post(base_url, payload, headers, timeout)
+        _left = [k for k in _sent_extra if k not in _drop]
+        if _left and r.status_code in (400, 422) and not _context_overflow_of(r.text or ""):
+            _EXTRA_REJECTED[_norm_base(base_url)] = (r.text or "")[:200]
+            for _k in _left:
+                payload.pop(_k, None)
+            _merge_extra_body(payload, base_url, model)
+            r = _chat_post(base_url, payload, headers, timeout)
     if _refuses_images(r.status_code, r.text or "") and _carries_images(messages):
         _IMAGES_REFUSED[f"{base_url}|{model}"] = time.time()
         print(f"[VISION] {model} refused a request with images "
@@ -19209,9 +19226,27 @@ def child_design(req: ChildDesignReq):
         return {"error": f"The child was not created: the model that writes its "
                          f"pack ({_bm or 'none set'} at {_bu or 'no server'}) "
                          f"gave nothing to make it from. {why}"}
-    if not isinstance(pack, dict) or not str(pack.get("role") or "").strip():
-        return {"error": "The model did not write a pack for that description; "
-                         "try again, or describe it differently."}
+    def _has_role(p):
+        return isinstance(p, dict) and bool(str(p.get("role") or "").strip())
+
+    def _sent(p):
+        return (f"an object with the keys {', '.join(map(str, list(p)[:12])) or '(none)'}"
+                if isinstance(p, dict) else f"a {type(p).__name__}, not an object")
+    if not _has_role(pack):
+        first = pack
+        pack = _llm_call_json(
+            prompt + f"\n\nYour previous answer was {_sent(first)}:\n"
+            + json.dumps(first, ensure_ascii=False, default=str)[:1500]
+            + "\nThat is not the pack: `role` is missing or empty. Answer again "
+              "with ONE JSON object whose keys are exactly name, avatar, role, "
+              "capabilities, notes_folders, projects, model.",
+            system=_CHILD_DESIGN_SYSTEM, timeout=240, breaker=False,
+            _who="CHILD-DESIGN")
+        if not _has_role(pack):
+            _bu, _, _bm = _resolve_endpoint("MEMORY")
+            return {"error": f"The child was not created: the model that writes "
+                             f"its pack ({_bm}) answered twice without a role "
+                             f"for it. It sent {_sent(pack if pack is not None else first)}."}
 
     def _keep(v, allowed):
         v = v if isinstance(v, list) else []
