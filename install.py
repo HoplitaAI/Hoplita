@@ -806,7 +806,7 @@ def _report_new_settings(prefix):
     yours, theirs = _cp.ConfigParser(inline_comment_prefixes=(";", "#")), \
         _cp.ConfigParser(inline_comment_prefixes=(";", "#"))
     try:
-        yours.read(cfg_path, encoding="utf-8")
+        yours.read(cfg_path, encoding="utf-8-sig")
         theirs.read(ex_path, encoding="utf-8")
     except Exception:
         return

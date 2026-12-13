@@ -13541,7 +13541,7 @@ def tool_edit_my_config(section=None, key=None, value=None, delete=False,
 
     def _read():
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding=hoplita_llmcfg.ini_encoding(path)) as fh:
                 return fh.read()
         except FileNotFoundError:
             return ""

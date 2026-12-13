@@ -247,19 +247,28 @@ def ini_problem(text):
     return None
 
 
+def ini_encoding(path):
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(2)
+    except OSError:
+        head = b""
+    return "utf-16" if head in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+
+
 def read_config(path, restore=False):
     import os, shutil, time as _time
     cp = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     if not os.path.exists(path):
         return cp, None
     try:
-        cp.read(path, encoding="utf-8")
+        cp.read(path, encoding=ini_encoding(path))
         return cp, None
     except configparser.Error as e:
         why = str(e).split("\n")[0]
     if restore:
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding=ini_encoding(path)) as fh:
                 _text = fh.read()
             _fixed, _notes = repair_ini(_text)
             if _notes and ini_problem(_fixed) is None:
@@ -267,14 +276,14 @@ def read_config(path, restore=False):
                 with open(path, "w", encoding="utf-8") as fh:
                     fh.write(_fixed)
                 cp = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-                cp.read(path, encoding="utf-8")
+                cp.read(path, encoding=ini_encoding(path))
                 return cp, "repaired (" + "; ".join(_notes)[:200] + ") — " + why
         except Exception:
             pass
     bak = path + ".bak"
     if restore and os.path.exists(bak):
         try:
-            with open(bak, encoding="utf-8") as fh:
+            with open(bak, encoding=ini_encoding(bak)) as fh:
                 bak_text = fh.read()
         except Exception:
             bak_text = None
@@ -283,15 +292,23 @@ def read_config(path, restore=False):
                 shutil.copy(path, path + ".broken-" + _time.strftime("%Y%m%d-%H%M%S"))
                 shutil.copy(bak, path)
                 cp = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-                cp.read(path, encoding="utf-8")
+                cp.read(path, encoding=ini_encoding(path))
                 return cp, "restored .bak — " + why
             except Exception:
                 pass
     lenient = configparser.ConfigParser(inline_comment_prefixes=(";", "#"), strict=False)
     try:
-        lenient.read(path, encoding="utf-8")
+        lenient.read(path, encoding=ini_encoding(path))
     except configparser.Error:
-        lenient = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
+        lenient = configparser.ConfigParser(inline_comment_prefixes=(";", "#"), strict=False)
+        try:
+            with open(path, encoding=ini_encoding(path)) as fh:
+                lines = fh.read().split("\n")
+            first = next((n for n, ln in enumerate(lines) if _is_header(ln)), None)
+            if first is not None:
+                lenient.read_string("\n".join(lines[first:]))
+        except (configparser.Error, OSError, UnicodeError):
+            lenient = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     return lenient, "read leniently — " + why
 
 

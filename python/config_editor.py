@@ -276,7 +276,7 @@ def _REDIRECT():
 
 
 from hoplita_llmcfg import (set_value, del_key, del_section,
-                            _scan, _is_header, repair_ini)
+                            _scan, _is_header, repair_ini, ini_encoding)
 
 
 def ini_problem(text):
@@ -699,7 +699,7 @@ class ConfigEditorDialog(QDialog):
         self._kv_sections = {}
         self._initial = {}
 
-        with open(config_path, "r", encoding="utf-8") as f:
+        with open(config_path, "r", encoding=ini_encoding(config_path)) as f:
             self._raw = f.read()
         self._repaired, self._repair_notes = False, []
         _fixed, _notes = repair_ini(self._raw)
@@ -2060,7 +2060,7 @@ class ConfigEditorDialog(QDialog):
         else:
             base = self._raw
             try:
-                with open(self._path, "r", encoding="utf-8") as f:
+                with open(self._path, "r", encoding=ini_encoding(self._path)) as f:
                     base = repair_ini(f.read())[0]
             except Exception:
                 pass

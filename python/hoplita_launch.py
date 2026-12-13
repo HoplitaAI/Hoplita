@@ -25,7 +25,7 @@ def mcp_url():
     try:
         import hoplita_paths
         cfg = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-        cfg.read(hoplita_paths.config_path(), encoding="utf-8")
+        cfg.read(hoplita_paths.config_path(), encoding="utf-8-sig")
         return cfg.get("MCP", "url", fallback="http://127.0.0.1:9077").rstrip("/")
     except Exception:
         return "http://127.0.0.1:9077"

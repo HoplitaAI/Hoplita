@@ -62,7 +62,7 @@ def main():
     import hoplita_paths
     from hoplita_i18n import load_language, t
     cfg = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-    cfg.read(hoplita_paths.config_path(), encoding="utf-8")
+    cfg.read(hoplita_paths.config_path(), encoding="utf-8-sig")
     url = cfg.get("MCP", "url", fallback="http://127.0.0.1:9077").rstrip("/")
     load_language(cfg.get("APP", "language", fallback="en"))
     print(t("vault.cli_intro", url=url))
