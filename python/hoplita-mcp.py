@@ -19144,6 +19144,7 @@ _CHILD_DESIGN_SYSTEM = (
     "delivers and what it refuses. Concrete, a few paragraphs, no filler;\n"
     "  capabilities: the fewest of the given capabilities its work needs;\n"
     "  notes_folders: only folders from the given list that its work touches, "
+    "judged by the notes each one holds (some titles are shown), "
     "or [] (an empty list means it sees every folder);\n"
     "  projects: only projects from the given list it should take care of, or [];\n"
     "  model: a pool alias from the given list only if the description asks "
@@ -19156,6 +19157,23 @@ _CHILD_DESIGN_SYSTEM = (
 def child_gpu():
     import hoplita_child_image
     return hoplita_child_image.gpu_state()
+
+
+def _folder_lines(folders):
+    if not folders:
+        return " (none)"
+    out = []
+    for cat in folders:
+        try:
+            titles = [str(n.get("title") or "").strip()[:60]
+                      for n in (notes_mgr.data.get("categories", {}).get(cat) or [])
+                      if not n.get("deleted")]
+        except Exception:
+            titles = []
+        titles = [x for x in titles if x]
+        more = f", and {len(titles) - 6} more" if len(titles) > 6 else ""
+        out.append(f"\n  - {cat}: " + ("; ".join(titles[:6]) + more if titles else "(empty)"))
+    return "".join(out)
 
 
 @app.post("/child/design")
@@ -19179,7 +19197,7 @@ def child_design(req: ChildDesignReq):
     prompt = (f"Description: {desc}\n"
               + (f"Name the user chose: {req.name.strip()}\n" if req.name.strip() else "")
               + f"Capabilities: {', '.join(caps)}\n"
-              f"Note folders: {', '.join(folders) or '(none)'}\n"
+              f"Note folders:{_folder_lines(folders)}\n"
               f"Projects: {', '.join(projects) or '(none)'}\n"
               f"Pool models: {', '.join(models) or '(none)'}")
     _LLM_CALL_FAILS["last_error"] = ""

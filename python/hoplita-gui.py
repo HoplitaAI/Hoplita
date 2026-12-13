@@ -20303,7 +20303,7 @@ enabled = true
                         if et == "config_changed":
                             self.thread_msg(t("selfcfg.changed", what=", ".join(
                                 f"[{c.get('section', '')}] {c.get('key', '')}"
-                                for c in (ev.get("changes") or []))), "system")
+                                for c in (ev.get("changes") or []))), "system", keep=True)
                     elif et in ("hands_begin", "hands_action", "hands_end",
                                 "hands_consent"):
                         self.signals.hands_event.emit(tab, ev)
