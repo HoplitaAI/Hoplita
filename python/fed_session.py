@@ -160,6 +160,9 @@ class SessionOriginator:
 
     _THROTTLE_SAY_AFTER = 4
 
+    _OFFLINE_SAY_AFTER = 2
+    OFFLINE_GIVE_UP_S = 180
+
     RESCUE_POLL_S = 5.0
 
     def _wait_next(self):
@@ -175,6 +178,21 @@ class SessionOriginator:
         if getattr(exc, "status", None) != 429:
             return None
         return max(1.0, float(getattr(exc, "retry_after", None) or 2.0))
+
+    def _offline_wait(self, exc):
+        if (getattr(exc, "data", None) or {}).get("error") != "offline":
+            return False
+        now = time.time()
+        if self._offline_since is None:
+            self._offline_since = now
+        if now - self._offline_since >= self.OFFLINE_GIVE_UP_S:
+            return False
+        self._offline += 1
+        if self._offline == self._OFFLINE_SAY_AFTER:
+            self.on_event({"event": "status",
+                           "text": "federation server not reached; still trying"})
+        self._stop.wait(self.poll_interval)
+        return True
 
     def __init__(self, peer_handle, on_event, poll_interval=None,
                  overall_timeout=1800, device="", tab="", extra=None):
@@ -193,6 +211,8 @@ class SessionOriginator:
         self.overall_timeout = overall_timeout
         self.session_id = uuid.uuid4().hex[:12]
         self._throttled = 0
+        self._offline = 0
+        self._offline_since = None
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._done = threading.Event()
@@ -328,6 +348,8 @@ class SessionOriginator:
                     self._stop.wait(wait)
                     continue
                 self._throttled = 0
+                if self._offline_wait(e):
+                    continue
                 self.on_event({"event": "error",
                                "error": f"failed to receive events: {e}"})
                 terminal = {"event": "error", "error": str(e)}
@@ -335,6 +357,10 @@ class SessionOriginator:
                     break
                 self._stop.wait(self.poll_interval)
                 continue
+            if self._offline >= self._OFFLINE_SAY_AFTER:
+                self.on_event({"event": "status",
+                               "text": "federation server reached again"})
+            self._offline, self._offline_since = 0, None
             envelopes = resp.get("envelopes", [])
             mine = self._take_parked()
             for e in envelopes:

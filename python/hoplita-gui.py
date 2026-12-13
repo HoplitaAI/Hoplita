@@ -8302,6 +8302,8 @@ enabled = true
             return
         names = getattr(self._tls, "table_names", None) or {}
         who = names.get(ev.get("member"), ev.get("member") or "?")
+        if et == "speak_start":
+            self._tu_spoke(who)
         if et in ("speak_start", "speak_done", "speak_failed"):
             self._machine_emit("seat_start" if et == "speak_start" else "seat_done",
                                agent=who, phase=str(ev.get("phase") or ""),
@@ -10681,6 +10683,8 @@ enabled = true
         self.code_tree.setHeaderHidden(True)
         self.code_tree.itemActivated.connect(self._code_open_file)
         self.code_tree.itemClicked.connect(self._code_open_file)
+        self.code_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.code_tree.customContextMenuRequested.connect(self._code_tree_menu)
         pt.addWidget(self.code_tree, 1)
         self.code_left_stack.addWidget(_pt)
 
@@ -12497,6 +12501,16 @@ enabled = true
                        os.path.join(self._code_project, f))
             parent.addChild(it)
         root_item.setExpanded(True)
+
+    def _code_tree_menu(self, pos):
+        item = self.code_tree.itemAt(pos)
+        path = item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+        if not path:
+            return
+        menu = QMenu(self)
+        act_pin = menu.addAction("📎 " + t("code.tree_pin"))
+        if menu.exec(self.code_tree.viewport().mapToGlobal(pos)) is act_pin:
+            self._run_in_tab(self._active_tab_id, self.pin_project_file, path)
 
     def _code_open_file(self, item, _col=0):
         path = item.data(0, Qt.ItemDataRole.UserRole)
@@ -14960,6 +14974,14 @@ enabled = true
         if rec["lines"]:
             self.signals.message_tab.emit(str(rid), "tool_usage", rec.get("tab") or "")
 
+    def _tu_spoke(self, who):
+        rec = self._tu_store().get(getattr(self._tls, "tu_rid", 0))
+        if rec is not None and who and who not in rec.setdefault("who", []):
+            rec["who"].append(who)
+
+    def _tu_label(self, rec, tab_id):
+        return ", ".join(rec.get("who") or []) or _assistant_label_of(self, tab_id)
+
     def _tu_tools(self, n):
         rec = self._tu_store().get(getattr(self._tls, "tu_rid", 0))
         if rec is not None:
@@ -15041,7 +15063,7 @@ enabled = true
                 return
         import html as _h
         rec["painted"] = True
-        rec["label"] = _assistant_label_of(self, tab_id)
+        rec["label"] = self._tu_label(rec, tab_id)
         ts = datetime.now().strftime("%H:%M:%S")
         self._append_html_to_tab(tab_id, (
             f'<br><p style="margin:0;color:#e6edf7;">'
@@ -15050,7 +15072,7 @@ enabled = true
             f'&nbsp;&nbsp;{self._tu_link_html(rid)}</p>'))
 
     def _tu_relabel(self, rec, hit, tab_id, view):
-        new = _assistant_label_of(self, tab_id)
+        new = self._tu_label(rec, tab_id)
         old = rec.get("label") or ""
         if not old or new == old:
             return
@@ -20866,6 +20888,16 @@ enabled = true
             raw = open(p, "rb").read()
         except Exception as e:
             self.thread_msg(t("msg.error", e=str(e)), "error"); return
+        self._pin_file_bytes(p, raw)
+
+    def pin_project_file(self, path):
+        try:
+            raw, _ = self._proj_read(path)
+        except Exception as e:
+            self.thread_msg(t("msg.error", e=str(e)), "error"); return
+        self._pin_file_bytes(path, raw)
+
+    def _pin_file_bytes(self, p, raw):
         if b"\0" in raw[:8000]:
             self.thread_msg(t("inc.binary", path=os.path.basename(p)), "error"); return
         text = raw.decode("utf-8", errors="replace")

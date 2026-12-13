@@ -359,6 +359,46 @@ def _chat_prompt(member, table, thread, message, replies, context, may_pass,
     return "\n\n".join(parts)
 
 
+_SIGNED = re.compile(r"\*\*([^*\n]{1,60}):\*\* ")
+
+
+def _signed_by(block, known):
+    m = _SIGNED.match(block)
+    name = m.group(1) if m else ""
+    return name if name and (name in known or name.startswith("🧒 ")) else ""
+
+
+def credit(messages, known, own=""):
+    known = set(known) | ({own} if own else set())
+    out = []
+    for m in messages or []:
+        c = m.get("content") if isinstance(m, dict) else None
+        if not (isinstance(c, str) and m.get("role") == "assistant"):
+            out.append(m)
+            continue
+        blocks = c.split("\n\n")
+        if not _signed_by(blocks[0], known):
+            out.append(m)
+            continue
+        runs = []
+        for b in blocks:
+            who = _signed_by(b, known)
+            mine = (who == own) if who else (runs[-1][0] if runs else True)
+            if runs and runs[-1][0] == mine:
+                runs[-1][1].append(b)
+            else:
+                runs.append([mine, [b]])
+        if all(mine for mine, _ in runs):
+            out.append(m)
+            continue
+        for mine, bs in runs:
+            text = "\n\n".join(bs)
+            out.append(dict(m, content=text) if mine else
+                       {"role": "user",
+                        "content": _t("prompts.council_chat_theirs") + "\n" + text})
+    return out
+
+
 def render_chat(res):
     if not isinstance(res, dict):
         return str(res or "")

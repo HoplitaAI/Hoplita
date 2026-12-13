@@ -121,11 +121,30 @@ def _server_proto_ok(r):
             data={"error": SERVER_TOO_OLD, "server_proto": theirs, "proto": PROTO})
 
 
+_HTTP_LOCAL = threading.local()
+_HTTP_IDLE_S = 30
+
+
+def _http():
+    s = getattr(_HTTP_LOCAL, "session", None)
+    now = time.monotonic()
+    if s is not None and now - getattr(_HTTP_LOCAL, "used", 0.0) > _HTTP_IDLE_S:
+        s.close()
+        s = None
+    if s is None:
+        import http.cookiejar
+        s = requests.Session()
+        s.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+        _HTTP_LOCAL.session = s
+    _HTTP_LOCAL.used = now
+    return s
+
+
 def _post(server_url, path, payload, token=None, timeout=15):
     headers = dict(_proto_headers(token), **{"Content-Type": "application/json"})
     body = io.BytesIO(json.dumps(payload).encode("utf-8"))
     try:
-        r = requests.post(f"{_api(server_url)}/{path}", data=body,
+        r = _http().post(f"{_api(server_url)}/{path}", data=body,
                           headers=headers, timeout=timeout)
     except requests.exceptions.RequestException as e:
         raise FedServerError(f"Could not connect to server: {e}",
@@ -139,7 +158,7 @@ def _post(server_url, path, payload, token=None, timeout=15):
 def _get(server_url, path, token=None, timeout=15):
     headers = _proto_headers(token)
     try:
-        r = requests.get(f"{_api(server_url)}/{path}", headers=headers,
+        r = _http().get(f"{_api(server_url)}/{path}", headers=headers,
                          timeout=timeout)
     except requests.exceptions.RequestException as e:
         raise FedServerError(f"Could not connect to server: {e}",

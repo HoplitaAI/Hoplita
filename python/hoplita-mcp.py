@@ -16225,6 +16225,21 @@ def _orch_base_endpoint(ctx):
     return _resolve_endpoint("API")
 
 
+def _others_credited(messages, endpoint):
+    try:
+        import hoplita_council
+        ep = endpoint or {}
+        if ep.get("base_url") and ep.get("model"):
+            _bu, _bm = ep["base_url"], ep["model"]
+        else:
+            _bu, _, _bm = _resolve_endpoint("API")
+        return hoplita_council.credit(messages, set(_model_pool()),
+                                      str(_pool_label_of(_bu, _bm) or ""))
+    except Exception as e:
+        print(f"[COUNCIL] replies of other models left as they are: {e}", file=sys.stderr)
+        return messages
+
+
 def _pool_alias(name):
     n = str(name or "").strip()
     if n.lower() in ("", "base", "default"):
@@ -17218,6 +17233,8 @@ def _agent_turn_events(req):
     turn_id = req.turn_id or uuid.uuid4().hex[:12]
     if req.messages:
         req.messages = _msgs_without_ts(req.messages)
+        if not req.council:
+            req.messages = _others_credited(req.messages, req.endpoint)
     if req.compact:
         req.log = False
         req.qa = "off"
