@@ -3126,6 +3126,10 @@ def _read_stream(r, t_sent):
     return data, {"sent": t_sent, "first": t_first, "last": t_last, "pieces": pieces}
 
 
+_STREAM_MAY_REFUSE = (400, 404, 405, 415, 422, 500, 501)
+_STREAM_ANSWERED = set()
+
+
 def _chat_post(base_url, payload, headers, timeout):
     url = f"{base_url}/chat/completions"
     key = _norm_base(base_url)
@@ -3133,25 +3137,48 @@ def _chat_post(base_url, payload, headers, timeout):
         r = _http().post(url, json=payload, headers=headers, timeout=timeout)
         return _ChatReply(r.status_code, r.text or "")
     sp = dict(payload, stream=True, stream_options={"include_usage": True})
+    proof = f"{key}|{payload.get('model')}"
     t0 = time.time()
+
+    def _whole(why):
+        r2 = _http().post(url, json=payload, headers=headers, timeout=timeout)
+        w = _ChatReply(r2.status_code, r2.text or "")
+        try:
+            m2 = ((w.json().get("choices") or [{}])[0].get("message") or {}) \
+                if r2.status_code == 200 else {}
+        except ValueError:
+            m2 = {}
+        w.holds = bool(m2.get("content") or m2.get("tool_calls")
+                       or m2.get("reasoning_content") or m2.get("reasoning"))
+        if w.holds:
+            _STREAM_REFUSED[key] = str(why)[:200]
+            print(f"[LLM] {base_url} answered a streamed call with {str(why)[:120]!r} "
+                  f"and the same call whole with an answer: asked without stream "
+                  f"from now on.", file=sys.stderr)
+        return w
+
     r = _http().post(url, json=sp, headers=headers, timeout=timeout, stream=True)
     try:
         if r.status_code != 200:
             text = r.text or ""
-            if (r.status_code in (400, 404, 422) and "stream" in text.lower()
+            if (r.status_code in _STREAM_MAY_REFUSE and proof not in _STREAM_ANSWERED
                     and not _context_overflow_of(text)):
-                _STREAM_REFUSED[key] = text[:200]
-                print(f"[LLM] {base_url} refused a streamed call ({text[:120]!r}): "
-                      f"asked again without stream, and from now on.", file=sys.stderr)
-                r2 = _http().post(url, json=payload, headers=headers, timeout=timeout)
-                return _ChatReply(r2.status_code, r2.text or "")
+                return _whole(text or f"HTTP {r.status_code}")
             return _ChatReply(r.status_code, text)
         if "text/event-stream" not in (r.headers.get("Content-Type") or "").lower():
+            _STREAM_ANSWERED.add(proof)
             return _ChatReply(r.status_code, r.text or "")
         try:
             data, clock = _read_stream(r, t0)
         except _StreamError as e:
             return _ChatReply(500, str(e))
+        m = data["choices"][0]["message"]
+        if not (m.get("content") or m.get("tool_calls") or m.get("reasoning_content")
+                or m.get("reasoning")):
+            w = _whole("an empty stream")
+            if w.holds:
+                return w
+        _STREAM_ANSWERED.add(proof)
         return _ChatReply(200, "", data, clock)
     finally:
         r.close()
