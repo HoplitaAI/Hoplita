@@ -3216,7 +3216,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
     if _fits:
         payload["max_tokens"] = _fits
     r = _chat_post(base_url, payload, headers, timeout)
-    if _extra_used and r.status_code == 400 and not _context_overflow_of(r.text or ""):
+    if _extra_used and r.status_code in (400, 422) and not _context_overflow_of(r.text or ""):
         _EXTRA_REJECTED[_norm_base(base_url)] = (r.text or "")[:200]
         print(f"[LLM] {base_url} rejected the per-call extra fields "
               f"({list(extra)}): {(r.text or '')[:120]!r} — repeating without "
