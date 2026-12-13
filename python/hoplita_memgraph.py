@@ -149,17 +149,145 @@ def outline(facts):
 
 def siblings(facts, hit_ids, limit=6):
     hit = set(hit_ids)
-    pkgs = {clean_group(f.get("group", "")) for f in facts if f.get("id") in hit}
-    pkgs.discard("")
-    linked = set()
-    for f in facts:
-        if f.get("id") in hit:
-            linked |= {(ln or {}).get("to") for ln in (f.get("links") or [])}
-        elif any((ln or {}).get("to") in hit for ln in (f.get("links") or [])):
-            linked.add(f.get("id"))
-    out = [f for f in facts if f.get("id") not in hit
-           and (clean_group(f.get("group", "")) in pkgs or f.get("id") in linked)]
+    by_id = {f.get("id"): f for f in facts}
+    out, seen = [], set(hit)
+
+    def take(f):
+        if f is not None and f.get("id") not in seen:
+            seen.add(f.get("id"))
+            out.append(f)
+
+    for h in hit_ids:
+        me = by_id.get(h)
+        if me is None:
+            continue
+        for ln in me.get("links") or []:
+            take(by_id.get((ln or {}).get("to")))
+        for f in facts:
+            if any((ln or {}).get("to") == h for ln in (f.get("links") or [])):
+                take(f)
+        g = clean_group(me.get("group", ""))
+        if g:
+            for f in facts:
+                if clean_group(f.get("group", "")) == g:
+                    take(f)
+        if len(out) >= limit:
+            break
     return out[:limit]
+
+
+def package_names(facts):
+    seen = {}
+    for f in facts:
+        for lv in group_levels(clean_group(f.get("group", ""))):
+            seen.setdefault(lv, {"id": lv, "text": lv.rsplit(GROUP_SEP, 1)[-1]})
+    return list(seen.values())
+
+
+def inside(facts, path):
+    return [f for f in facts
+            if clean_group(f.get("group", "")) == path
+            or clean_group(f.get("group", "")).startswith(path + GROUP_SEP)]
+
+
+def inherit(facts, old_id, new_id):
+    by_id = {f.get("id"): f for f in facts}
+    old, new = by_id.get(old_id), by_id.get(new_id)
+    if old is None or new is None or old is new:
+        return []
+    before = {}
+
+    def keep(f):
+        before.setdefault(f.get("id"), dict(f, links=[dict(x) for x in (f.get("links") or [])]))
+
+    if clean_group(old.get("group", "")) and not clean_group(new.get("group", "")):
+        keep(new)
+        new["group"] = clean_group(old.get("group", ""))
+    mine = {(ln or {}).get("to") for ln in (new.get("links") or [])}
+    for ln in old.get("links") or []:
+        to = (ln or {}).get("to")
+        if to and to != new_id and to not in mine:
+            keep(new)
+            new["links"] = list(new.get("links") or []) + [dict(ln)]
+            mine.add(to)
+    for f in facts:
+        if f is old or f is new:
+            continue
+        ls = f.get("links") or []
+        if not any((ln or {}).get("to") == old_id for ln in ls):
+            continue
+        keep(f)
+        has, out = any((ln or {}).get("to") == new_id for ln in ls), []
+        for ln in ls:
+            if (ln or {}).get("to") != old_id:
+                out.append(ln)
+            elif not has:
+                out.append(dict(ln, to=new_id))
+                has = True
+        f["links"] = out
+    return list(before.values())
+
+
+REVIEW_PROMPT = """Facts in a person's memory just changed. Other facts were filed with them:
+in the same package, or joined to them by a link. Decide what the changes do
+to each of those.
+
+You get the CHANGES (what each fact SAID and what it says NOW, or that it is
+no longer on record), what is NEW ON RECORD since, and the facts FILED WITH
+the changed ones, one per line: [id] (package) sentence.
+
+One verdict for each fact under FILED WITH, and only for those:
+  stands   as true as before: the changes do not touch it.
+  retire   it was only true, or only made sense, because of what a changed
+           fact SAID.
+  rewrite  it is still true, but its sentence states what a changed fact SAID
+           as if it still held. Give the sentence as it is true now, with no
+           word about the change or about how things were.
+
+A fact about another matter that only shares the package stands. Judge only
+what follows from the changes themselves; what does not clearly follow,
+stands. Write the reason first and then the verdict that reason gives.
+
+Answer ONLY with JSON, one entry for every fact under FILED WITH:
+{"verdicts": [{"id": "...", "why": "...", "action": "stands|retire|rewrite", "text": "..."}]}"""
+
+
+def review_request(changes, new, facts):
+    said = "\n".join(f"- SAID: {(c.get('was') or '').strip()}\n"
+                     f"  NOW: {(c.get('now') or '').strip() or '(no longer on record)'}"
+                     for c in changes)
+    fresh = "\n".join(f"- {t.strip()[:300]}" for t in new) or "(nothing)"
+    lines = [f"[{f.get('id')}] ({clean_group(f.get('group', '')) or '-'}) "
+             f"{(f.get('text') or '').strip()[:300]}" for f in facts]
+    return [{"role": "system", "content": REVIEW_PROMPT},
+            {"role": "user", "content": f"CHANGES:\n{said}\n\nNEW ON RECORD:\n{fresh}\n\n"
+                                        "FILED WITH:\n" + "\n".join(lines)}]
+
+
+def parse_review(data, known_ids):
+    if isinstance(data, str):
+        m = re.search(r"\{.*\}", data, re.S)
+        try:
+            data = json.loads(m.group(0)) if m else None
+        except ValueError:
+            data = None
+    if not isinstance(data, dict) or not isinstance(data.get("verdicts"), list):
+        return None
+    out, seen = [], set()
+    for v in data["verdicts"]:
+        if not isinstance(v, dict):
+            continue
+        i = str(v.get("id") or "").strip("[] ")
+        action = str(v.get("action") or "").strip().lower()
+        if i not in known_ids or i in seen or action not in ("retire", "rewrite"):
+            continue
+        text = str(v.get("text") or "").strip()
+        if action == "rewrite" and len(text) < 5:
+            continue
+        seen.add(i)
+        out.append({"id": i, "action": action, "text": text[:2000],
+                    "why": str(v.get("why") or "")[:200]})
+    return out
 
 
 

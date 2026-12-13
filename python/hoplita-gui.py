@@ -6205,9 +6205,10 @@ enabled = true
                 _a = e["kind"][6:]
                 _key = {"merge": "prop.auto_fact_merge", "retire": "prop.auto_fact_retire",
                         "prune": "prop.auto_fact_prune",
-                        "fade": "prop.auto_fact_fade"}.get(_a, "prop.auto_fact_rewrite")
+                        "fade": "prop.auto_fact_fade",
+                        "arrange": "prop.auto_fact_arrange"}.get(_a, "prop.auto_fact_rewrite")
                 _txt = t(_key, when=_when, fact=_s.get("fact", ""),
-                         new=_s.get("new_text", ""))
+                         new=_s.get("new_text", ""), n=_s.get("count", 0))
             else:
                 _txt = t("prop.auto_retired", when=_when,
                          n=_s.get("count", 0))
@@ -6266,7 +6267,8 @@ enabled = true
             tmr.start()
         self._review_tick()
 
-    _REVIEW_STILL_S = {"classify": 330, "facts": 90, "lessons": 330, "duplicates": 330, "apply": 60}
+    _REVIEW_STILL_S = {"classify": 330, "facts": 90, "lessons": 330, "duplicates": 330, "apply": 60,
+                       "related": 150, "arrange": 630}
 
     def _review_tick(self):
         if getattr(self, "_review_poll_live", False):
@@ -20003,6 +20005,7 @@ enabled = true
         payload.setdefault("blocked_tools",
                            sorted(getattr(_c, "blocked_tools", ()) or ()))
         payload.setdefault("local_only", bool(getattr(_c, "local_only", False)))
+        payload.setdefault("code_project", getattr(_c, "code_project", "") or "")
         payload.setdefault("engine", getattr(_c, "engine", "") or "")
         payload.setdefault("engine_session", getattr(_c, "engine_session", "") or "")
         payload.setdefault("engine_model", getattr(_c, "engine_model", "") or "")

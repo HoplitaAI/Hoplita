@@ -1850,6 +1850,7 @@ def _add_fact(text, tags=None, kind="durable", report=None, gate=True, life=None
                 _fact_touch(tgt)
                 _save_facts_to_disk()
             print(f"[FACTS] gate: updated [{tgt['id']}]: {decision['text'][:60]}")
+            _fact_changed(tgt["id"], hist[-1]["text"], decision["text"])
             return tgt
 
     fact = {
@@ -1871,6 +1872,8 @@ def _add_fact(text, tags=None, kind="durable", report=None, gate=True, life=None
     if decision and decision.get("action") == "supersede":
         before = _archive_fact(decision["target"], "superseded", by=fact["id"])
         report.update(decision, before=before)
+        _fact_inherit(decision["target"], fact["id"])
+        _fact_changed(fact["id"], (before or {}).get("text", ""), text)
         print(f"[FACTS] gate: [{fact['id']}] supersedes [{decision['target']}]: {text[:60]}")
     else:
         report.setdefault("action", "new")
@@ -1925,8 +1928,30 @@ def _remove_fact(fact_id):
         if idx < 0:
             return False
         del _facts_data[idx]
+        for f in _facts_data:
+            if any((ln or {}).get("to") == fact_id for ln in (f.get("links") or [])):
+                f["links"] = [ln for ln in f["links"] if (ln or {}).get("to") != fact_id]
+                _fact_touch(f)
         _save_facts_to_disk()
     return True
+
+
+def _remove_fact_told(fact_id):
+    f = next((x for x in _live_facts() if x.get("id") == fact_id), None)
+    was, near = (f or {}).get("text", ""), _fact_near(fact_id)
+    if not _remove_fact(fact_id):
+        return False
+    _fact_changed(fact_id, was, "", near=near)
+    return True
+
+
+def _update_fact_told(fact_id, text=None, tags=None, hits=None):
+    f = next((x for x in _live_facts() if x.get("id") == fact_id), None)
+    was = (f or {}).get("text", "")
+    out = _update_fact(fact_id, text=text, tags=tags, hits=hits)
+    if out is not None:
+        _fact_changed(fact_id, was, out.get("text", ""))
+    return out
 
 
 def _update_fact(fact_id, text=None, tags=None, hits=None):
@@ -2066,21 +2091,30 @@ def facts_relevant(query, shown_ids, since=""):
     fresh = [f for f in rest if since and (f.get("ts") or "") > since]
     picked = {f["id"]: f for f in fresh}
     if query:
-        for h in rank_by_words(str(query)[:600], [f for f in rest if f["id"] not in picked],
+        q = str(query)[:600]
+        found = []
+        for h in rank_by_words(q, [f for f in rest if f["id"] not in picked],
                                lambda f: f.get("text", ""), k=12):
             if h.get("score", 0) > 0:
                 picked.setdefault(h["id"], next(f for f in rest if f["id"] == h["id"]))
-        hits = [i for i in picked if i not in {f["id"] for f in fresh}]
-        for f in _mg.siblings(rest, hits):
+                found.append(h["id"])
+        for f in _mg.siblings(rest, found):
             picked.setdefault(f["id"], f)
-    out, used = [], 0
+        for pk in rank_by_words(q, _mg.package_names(rest), lambda p: p.get("text", ""), k=3):
+            if pk.get("score", 0) > 0:
+                for f in _mg.inside(rest, pk["id"])[:8]:
+                    picked.setdefault(f["id"], f)
+    kept, used = [], 0
     for f in picked.values():
         line = f"  • [{f.get('id')}] {(f.get('text') or '').strip()}"
-        if used + len(line) > FACTS_RELEVANT_BYTES and out:
+        if used + len(line) > FACTS_RELEVANT_BYTES and kept:
             break
-        out.append(line)
+        kept.append(f)
         used += len(line) + 1
-    return out
+    tree = _mg.outline(kept)
+    if tree:
+        return ["  " + ln for ln in tree]
+    return [f"  • [{f.get('id')}] {(f.get('text') or '').strip()}" for f in kept]
 
 
 def select_facts_for_injection(query, budget=None):
@@ -5254,6 +5288,17 @@ def memory_undo(entry_id):
     for img in (u.get("facts_before") or []):
         if _restore_fact_image(img):
             back += 1
+    _gb = u.get("graph_before") or {}
+    if _gb:
+        with _facts_lock:
+            for f in _facts_data:
+                b = _gb.get(f.get("id"))
+                if b is not None:
+                    f["group"] = b.get("group", "")
+                    f["links"] = b.get("links", [])
+                    _fact_touch(f)
+                    back += 1
+            _save_facts_to_disk()
     if u.get("proposal"):
         for r_ in _proposals_rows():
             if r_.get("id") == u["proposal"]:
@@ -5532,12 +5577,163 @@ def _memory_review(facts):
     except Exception as e:
         out["applied"] = {"error": str(e)[:200]}
     try:
+        out["related"] = curate_ripples()
+    except Exception as e:
+        out["related"] = {"error": str(e)[:200]}
+    _review_step("arrange")
+    try:
+        out["arranged"] = curate_arrange()
+    except Exception as e:
+        out["arranged"] = {"error": str(e)[:200]}
+    try:
         sql = _get_sql()
         if sql is not None:
             sql.meta_set("curate:last", out["at"])
     except Exception:
         pass
     return out
+
+
+_RIPPLE_KEY = "memgraph:ripples"
+_RIPPLE_MAX = 60
+_RIPPLE_NEAR = 14
+_RIPPLE_TRIES = 3
+_RIPPLE_TURN_S = 300
+_ripple_lock = threading.Lock()
+_ripple_quiet = threading.local()
+
+
+def _ripple_rows():
+    return list(_mg_meta(_RIPPLE_KEY, []) or [])
+
+
+def _fact_near(fact_id):
+    try:
+        return [f.get("id") for f in _mg.siblings(_live_facts(), [fact_id], limit=_RIPPLE_NEAR)]
+    except Exception:
+        return []
+
+
+def _fact_inherit(old_id, new_id):
+    with _facts_lock:
+        before = _mg.inherit(_facts_data, old_id, new_id)
+        if before:
+            ids = {b.get("id") for b in before}
+            for f in _facts_data:
+                if f.get("id") in ids:
+                    _fact_touch(f)
+            _save_facts_to_disk()
+    return before
+
+
+def _fact_changed(fact_id, was, now, near=None):
+    if getattr(_ripple_quiet, "on", False):
+        return
+    was, now = (was or "").strip(), (now or "").strip()
+    if not was or was == now:
+        return
+    try:
+        if near is None:
+            near = _fact_near(fact_id)
+        near = [i for i in near if i != fact_id]
+        if not near:
+            return
+        with _ripple_lock:
+            rows = _ripple_rows()
+            rows.append({"id": fact_id, "was": was[:600], "now": now[:600],
+                         "near": near, "ts": datetime.now().isoformat()})
+            _mg_meta_set(_RIPPLE_KEY, rows[-_RIPPLE_MAX:])
+    except Exception as e:
+        print(f"[MEMORY] change not queued: {e}", file=sys.stderr)
+
+
+def curate_ripples():
+    rows = _ripple_rows()
+    if not rows:
+        return {"changes": 0, "applied": []}
+    _review_step("related")
+    _review_step(total=1, limit=_side_timeout(180))
+    left, pids, done = [], [], []
+    _ripple_quiet.on = True
+    try:
+        changed = {r_.get("id") for r_ in rows}
+        live = _live_facts()
+        by = {f.get("id"): f for f in live}
+        near, _seen = [], set()
+        for r_ in rows:
+            for i in (r_.get("near") or []):
+                if i in by and i not in changed and i not in _seen:
+                    _seen.add(i)
+                    near.append(by[i])
+        try:
+            since = (min(datetime.fromisoformat(str(r_.get("ts"))[:26]) for r_ in rows)
+                     - timedelta(seconds=_RIPPLE_TURN_S)).isoformat()
+        except Exception:
+            since = "9"
+        new = [f for f in live if f.get("id") not in changed and f.get("id") not in _seen
+               and str(f.get("ts") or "") >= since]
+        near = near[:_RIPPLE_NEAR * 2]
+        if not near:
+            return {"changes": len(rows), "applied": []}
+        _review_step(current=rows[0].get("was", ""))
+        msgs = _mg.review_request(rows, [f.get("text", "") for f in new[:12]], near)
+        r = _llm_call_json(msgs[1]["content"], system=msgs[0]["content"],
+                           breaker=False, quiet=True, timeout=_side_timeout(180))
+        verdicts = _mg.parse_review(r, {f.get("id") for f in near})
+        if verdicts is None:
+            for r_ in rows:
+                r_["tries"] = int(r_.get("tries") or 0) + 1
+                if r_["tries"] < _RIPPLE_TRIES:
+                    left.append(r_)
+            return {"changes": len(rows), "applied": [], "waiting": len(left)}
+        change = "; ".join(f"{r_.get('was', '')} -> {r_.get('now') or '(no longer on record)'}"
+                           for r_ in rows)[:600]
+        for v in verdicts:
+            f = by[v["id"]]
+            why = v["why"] or change
+            if v["action"] == "retire":
+                p = tool_propose_memory_change(
+                    f["id"], "retire", why,
+                    [{"ts": rows[-1].get("ts", ""), "role": "memoria", "text": change}])
+                if p.get("proposed"):
+                    pids.append(p["id"])
+            elif v["action"] == "rewrite" and v["text"] != (f.get("text") or "").strip():
+                img = dict(f)
+                _update_fact(f["id"], text=v["text"])
+                e = _autolog("facts_rewrite",
+                             {"action": "rewrite", "fact": img.get("text", "")[:160],
+                              "new_text": v["text"][:160], "why": why[:200]},
+                             {"facts_before": [img]})
+                done.append({"action": "rewrite", "fact": f["id"], "entry": (e or {}).get("id")})
+        done += _apply_curator_proposals(pids)
+    finally:
+        _ripple_quiet.on = False
+        with _ripple_lock:
+            _taken = {(r_.get("id"), r_.get("ts")) for r_ in rows}
+            fresh = [r_ for r_ in _ripple_rows() if (r_.get("id"), r_.get("ts")) not in _taken]
+            _mg_meta_set(_RIPPLE_KEY, (left + fresh)[-_RIPPLE_MAX:])
+    return {"changes": len(rows), "applied": done, "waiting": len(left)}
+
+
+def curate_arrange():
+    facts = [dict(f) for f in _live_facts()]
+    loose = [f for f in facts
+             if not _mg.clean_group(f.get("group", "")) and not f.get("arranged_at")]
+    packaged = len(facts) - sum(1 for f in facts if not _mg.clean_group(f.get("group", "")))
+    if len(loose) < (1 if packaged else 3):
+        return {"looked_at": 0, "filed": 0}
+    prop = _mg_propose(loose, facts)
+    if prop is None:
+        return {"looked_at": len(loose), "filed": 0,
+                "error": "the model gave no arrangement that could be read"}
+    before = _mg_apply(prop, looked_at={f.get("id") for f in loose})
+    entry = None
+    if before:
+        entry = _autolog("facts_arrange",
+                         {"action": "arrange", "fact": "", "count": len(before),
+                          "new_text": ", ".join(sorted(set(prop["groups"].values())))[:300]},
+                         {"graph_before": before})
+    return {"looked_at": len(loose), "filed": len(before), "entry": (entry or {}).get("id")}
 
 
 _CURATE_WAKE = threading.Event()
@@ -11264,14 +11460,14 @@ def register_tools():
                                        {"facts": search_facts(a["query"], a.get("n_results", 5))},
                                        "facts", "facts")},
         "delete_fact":            {"desc": "DELETE a saved user fact, by its id. Use it when the user asks to forget/delete/remove a fact. If you don't know the id, first call search_facts to find it and get its 'id', then delete with that id.",
-                                   "fn": lambda a: ({"deleted": True} if _remove_fact(a["id"])
+                                   "fn": lambda a: ({"deleted": True} if _remove_fact_told(a["id"])
                                                     else {"deleted": False,
                                                           "why": "no fact with that id — already "
                                                                  "deleted or wrong id. Do NOT retry: "
                                                                  "re-check with search_facts if you "
                                                                  "must, or move on."})},
         "edit_fact":              {"desc": "EDIT/correct a saved fact, by its id. Use it when the user wants to correct a badly saved fact. If you don't know the id, first search_facts to find it. You can change 'text' and/or 'tags'.",
-                                   "fn": lambda a: {"updated": _update_fact(a["id"], a.get("text"), a.get("tags")) is not None}},
+                                   "fn": lambda a: {"updated": _update_fact_told(a["id"], a.get("text"), a.get("tags")) is not None}},
         "search_notes":           {"desc": "Search the user's technical notes and documentation (config, commands, code) ONLY. Each hit is the PASSAGE where the words are, with a paragraph either side and its lines for read_note — not the note's top. Does NOT contain facts, tasks or appointments — to cover every store at once use recall.",
                                    "fn": lambda a: _with_scope(
                                        tool_search_notes(a["search_term"], a.get("category")),
@@ -16235,7 +16431,7 @@ def _subagent_remote(target, prompt, terminal=False, ctx=None):
 
 def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                     messages=None, given="", event_sink=None, tool_names=None,
-                    seat=False, project=None, remap=None):
+                    seat=False, project=None, remap=None, code_mode=False):
     import fed_agent
     base_url, api_key, model = _orch_model_endpoint(model_name, ctx)
     qa_url, qa_key, qa_model = _orch_role_endpoint("qa", ctx)
@@ -16327,13 +16523,17 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
     if not _has_conv:
         _names.discard("search_conversation")
     _brief = bool(_has_conv and not messages)
+    _code = (getattr(ctx, "code_project", "") or "").strip() if code_mode else ""
     try:
         _sub_is_blocked, _sub_allowed = _sub_agent_wall(ctx, _names)
         res = fed_agent.run_agentic_turn(
             user_message=None if messages else prompt, messages=messages,
             system=(None if messages else
                     ((_tr("prompts.subagent_brief") + "\n\n") if _brief else "")
-                    + _tr("prompts.background")),
+                    + _tr("prompts.background")
+                    + (("\n\n" + _code_project_note(_code)) if _code else "")),
+            plan_gate=(_plan_gate_for(_project_category(_code), _code)
+                       if _code else None),
             given=given, max_iterations=max_iter,
             on_event=on_event, cancel=ctx.cancel,
             turn_id=f"{ctx.turn_id}~{sid}", llm_chat=chat,
@@ -16770,6 +16970,11 @@ def _council_seating(members, first, ctx, by_model=False):
     return seats, first, where, asker
 
 
+def _hc_phase_chat():
+    import hoplita_council
+    return hoplita_council.PHASE_CHAT
+
+
 def _council_speaker(ctx):
     def speak(member, phase, prompt, rnd):
         import fed_agent as _fa
@@ -16784,7 +16989,8 @@ def _council_speaker(ctx):
         sid = f"{member}·{phase}{rnd}·{uuid.uuid4().hex[:4]}"
         with _plan_subtask(ctx):
             text = _subagent_local(prompt, "full", member, ctx, sid,
-                                   terminal=False, seat=True)
+                                   terminal=False, seat=True,
+                                   code_mode=(phase == _hc_phase_chat()))
         return {"text": text, "ok": not _fa.produced_nothing(text)}
 
     return speak
@@ -18556,9 +18762,12 @@ def memory_proposal_decide(pid: str, req: ProposalDecision):
 def _apply_fact_change(row, fact_):
     images = []
     if row["action"] in ("retire", "prune", "fade", "ask"):
+        near = _fact_near(fact_["id"])
         b = _archive_fact(fact_["id"], row["action"])
         if b:
             images.append(b)
+            if row["action"] == "retire":
+                _fact_changed(fact_["id"], b.get("text", ""), "", near=near)
     elif row["action"] == "merge":
         images.append(dict(fact_))
         _update_fact(fact_["id"], text=row["new_text"])
@@ -18574,10 +18783,13 @@ def _apply_fact_change(row, fact_):
                 b = _archive_fact(a, "merged", by=fact_["id"])
                 if b:
                     images.append(b)
+                    _seen = {i.get("id") for i in images}
+                    images += [i for i in _fact_inherit(a, fact_["id"]) if i.get("id") not in _seen]
         _save_facts_to_disk()
     else:
         images.append(dict(fact_))
         _update_fact(fact_["id"], text=row["new_text"])
+        _fact_changed(fact_["id"], images[-1].get("text", ""), row["new_text"])
         with _facts_lock:
             _h = next((f for f in _facts_data if f["id"] == fact_["id"]), None)
             if _h is not None:
@@ -20278,9 +20490,14 @@ async def memory_graph_op(request: Request):
 
 def _memory_graph_op(op):
     with _facts_lock:
+        _f = next((f for f in _facts_data if f.get("id") == op.get("id")), None) \
+            if op.get("op") == "text" else None
+        _was = (_f or {}).get("text", "")
         changed, err = _mg.apply_op([f for f in _facts_data if _fact_live(f)], op)
         if changed:
             _save_facts_to_disk()
+    if changed and _f is not None:
+        _fact_changed(_f["id"], _was, _f.get("text", ""))
     if err:
         return {"error": err, **_mg_payload()}
     return {"ok": True, "changed": changed, **_mg_payload()}
@@ -20295,29 +20512,7 @@ def memory_graph_view(req: MemGraphView):
 @app.post("/memory/graph/organize")
 def memory_graph_organize(req: MemGraphOrganize):
     if req.apply:
-        prop = req.apply
-        with _facts_lock:
-            live = {f.get("id"): f for f in _facts_data if _fact_live(f)}
-            before = {}
-            for fid, path in (prop.get("groups") or {}).items():
-                f = live.get(fid)
-                if f is None:
-                    continue
-                before.setdefault(fid, {"group": f.get("group", ""),
-                                        "links": list(f.get("links") or [])})
-                f["group"] = _mg.clean_group(path)
-            for ln in prop.get("links") or []:
-                if not isinstance(ln, list) or len(ln) < 2:
-                    continue
-                a, b, w = (list(ln) + [""])[:3]
-                f = live.get(a)
-                if f is None or b not in live:
-                    continue
-                before.setdefault(a, {"group": f.get("group", ""),
-                                      "links": list(f.get("links") or [])})
-                _mg.apply_op(list(live.values()), {"op": "link", "from": a, "to": b,
-                                                   "label": w})
-            _save_facts_to_disk()
+        before = _mg_apply(req.apply)
         _mg_meta_set(_MG_UNDO_KEY, before)
         return {"ok": True, "applied": len(before), **_mg_payload()}
     facts = [dict(f) for f in _live_facts()]
@@ -20325,6 +20520,20 @@ def memory_graph_organize(req: MemGraphOrganize):
     if not loose:
         return {"ok": True, "proposal": {"groups": {}, "links": []},
                 "message": "Every fact is already in a package."}
+    prop = _mg_propose(loose, facts)
+    if prop is None:
+        return {"error": "The memory model gave no arrangement it could be "
+                         "read from. Nothing was changed."}
+    by_id = {f.get("id"): f.get("text", "") for f in facts}
+    preview = {}
+    for fid, path in prop["groups"].items():
+        preview.setdefault(path, []).append(by_id.get(fid, ""))
+    return {"ok": True, "proposal": prop, "preview": preview,
+            "links_preview": [[by_id.get(a, ""), by_id.get(b, ""), w]
+                              for a, b, w in prop["links"]]}
+
+
+def _mg_propose(loose, facts):
     existing = {g["id"] for g in _mg.graph(facts)["groups"]}
     known = {f.get("id") for f in facts}
     prop = {"groups": {}, "links": []}
@@ -20337,17 +20546,43 @@ def memory_graph_organize(req: MemGraphOrganize):
         got = _mg.parse_organize(json.dumps(r) if isinstance(r, (dict, list)) else str(r or ""),
                                  known)
         if got is None:
-            return {"error": "The memory model gave no arrangement it could be "
-                             "read from. Nothing was changed."}
+            return None
         prop["groups"].update(got["groups"])
         prop["links"] += [list(x) for x in got["links"]]
-    by_id = {f.get("id"): f.get("text", "") for f in facts}
-    preview = {}
-    for fid, path in prop["groups"].items():
-        preview.setdefault(path, []).append(by_id.get(fid, ""))
-    return {"ok": True, "proposal": prop, "preview": preview,
-            "links_preview": [[by_id.get(a, ""), by_id.get(b, ""), w]
-                              for a, b, w in prop["links"]]}
+    return prop
+
+
+def _mg_apply(prop, looked_at=None):
+    with _facts_lock:
+        live = {f.get("id"): f for f in _facts_data if _fact_live(f)}
+        before = {}
+        for fid, path in (prop.get("groups") or {}).items():
+            f = live.get(fid)
+            if f is None:
+                continue
+            before.setdefault(fid, {"group": f.get("group", ""),
+                                    "links": list(f.get("links") or [])})
+            f["group"] = _mg.clean_group(path)
+        for ln in prop.get("links") or []:
+            if not isinstance(ln, list) or len(ln) < 2:
+                continue
+            a, b, w = (list(ln) + [""])[:3]
+            f = live.get(a)
+            if f is None or b not in live:
+                continue
+            before.setdefault(a, {"group": f.get("group", ""),
+                                  "links": list(f.get("links") or [])})
+            _mg.apply_op(list(live.values()), {"op": "link", "from": a, "to": b,
+                                               "label": w})
+        _now = datetime.now().isoformat()
+        for fid in (looked_at or ()):
+            if fid in live:
+                live[fid]["arranged_at"] = _now
+        for fid in set(before) | set(looked_at or ()):
+            if fid in live:
+                _fact_touch(live[fid])
+        _save_facts_to_disk()
+    return before
 
 
 @app.post("/memory/graph/undo")
@@ -20484,7 +20719,7 @@ def facts_purge(req: FactsPurgeReq):
 
 @app.delete("/facts/{fact_id}")
 def facts_delete(fact_id: str):
-    ok = _remove_fact(fact_id)
+    ok = _remove_fact_told(fact_id)
     if ok:
         _autolog_forget_facts([fact_id])
     return {"deleted": ok}
@@ -20498,7 +20733,7 @@ class FactUpdateReq(BaseModel):
 
 @app.patch("/facts/{fact_id}")
 def facts_update(fact_id: str, req: FactUpdateReq):
-    fact = _update_fact(fact_id, text=req.text, tags=req.tags, hits=req.hits)
+    fact = _update_fact_told(fact_id, text=req.text, tags=req.tags, hits=req.hits)
     if fact is None:
         return {"updated": False, "error": "fact no encontrado"}
     return {"updated": True, "fact": fact}

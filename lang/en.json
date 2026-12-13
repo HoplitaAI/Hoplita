@@ -3167,5 +3167,8 @@
   "child.model_title": "The model {name} thinks with",
   "child.model_intro": "Your child keeps its memory and its tools; only the model it thinks with changes. It is sent end-to-end encrypted, your child takes it only from you, and switches at its next sync (in seconds if it is online, when it comes back if not).",
   "child.model_send": "Send",
-  "child.model_sent": "{name} was sent {model}. It switches at its next sync."
+  "child.model_sent": "{name} was sent {model}. It switches at its next sync.",
+  "prop.phase_related": "Looking again at what was filed with a changed fact",
+  "prop.phase_arrange": "Filing loose facts into packages",
+  "prop.auto_fact_arrange": "[{when}]  {n} loose fact(s) filed into packages:  {new}"
 }

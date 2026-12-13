@@ -2,7 +2,7 @@ import sys
 import threading
 import traceback
 
-from PyQt6.QtCore import Qt, QThread, QCoreApplication, pyqtSignal
+from PyQt6.QtCore import Qt, QEvent, QThread, QCoreApplication, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabBar,
                              QStackedWidget, QPushButton, QLabel, QInputDialog,
@@ -46,6 +46,7 @@ class TerminalTabs(QWidget):
         self.bar.setDocumentMode(True)
         self.bar.setDrawBase(False)
         self.bar.setElideMode(Qt.TextElideMode.ElideNone)
+        self.bar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.bar.currentChanged.connect(self._on_current)
         self.bar.tabCloseRequested.connect(lambda i: self.close_terminal(self._chat, i))
         self.bar.tabBarDoubleClicked.connect(self._rename_at)
@@ -91,6 +92,7 @@ class TerminalTabs(QWidget):
         self.stack.addWidget(self._empty)
         lay.addWidget(self.stack, 1)
         ctx = Qt.ShortcutContext.WidgetWithChildrenShortcut
+        self._own_keys = []
         for keys, fn in (("Ctrl+Shift+T", lambda: self.open_terminal(self._chat, focus=True)),
                          ("Ctrl+Shift+W", self._close_current),
                          ("Ctrl+PgDown", lambda: self._step(1)),
@@ -98,6 +100,24 @@ class TerminalTabs(QWidget):
             sc = QShortcut(QKeySequence(keys), self)
             sc.setContext(ctx)
             sc.activated.connect(fn)
+            self._own_keys.append(QKeySequence(keys))
+        self._app_mod = (Qt.KeyboardModifier.ControlModifier
+                         if sys.platform == "darwin" else None)
+        _app = QCoreApplication.instance()
+        if _app is not None:
+            _app.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.ShortcutOverride and isinstance(obj, QWidget) \
+                and self.stack.isAncestorOf(obj) and not self._empty.isAncestorOf(obj) \
+                and obj is not self._empty:
+            pressed = QKeySequence(ev.keyCombination())
+            if self._app_mod is not None and ev.modifiers() & self._app_mod:
+                return super().eventFilter(obj, ev)
+            if not any(pressed == k for k in self._own_keys):
+                ev.accept()
+                return True
+        return super().eventFilter(obj, ev)
 
     def on_gui(self, fn, timeout=30):
         app = QCoreApplication.instance()

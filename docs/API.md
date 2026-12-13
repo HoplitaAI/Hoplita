@@ -47,7 +47,7 @@ paint as it happens.
 | `ack_mode` | `""` | `"stream"` = you read this stream and will answer a `plan_ack`. Anything else means nobody can approve, and a plan resolves without blocking (local runs, remote is cancelled). |
 | `unattended` | `false` | Nobody in front of the screen (a cron). Never blocks on approval. |
 | `orchestrate` | — | Run the multi-agent orchestrator DIRECTLY as this turn, instead of letting the model decide. This is `/multi`. |
-| `council` | — | Run a COUNCIL directly as this turn: `{topic, members[], first, context}` deliberates; `{mode: "chat", message, thread[], members[], first, context}` puts one message to the council's table instead (see the `council` event below). Same idea as `orchestrate` and the same reason — in a conversation the seats are already chosen (the models added to the tab), so no LLM round trip is spent deciding any of it and the router gets no vote on who sits. `members` are pool aliases (`base` = the endpoint this turn is pinned to), `first` is who answers, `context` is a briefing that travels with the matter. Send `messages` with it, as on any turn, and the conversation is filed behind the seats' `search_conversation`; send none and no door is promised. |
+| `council` | — | Run a COUNCIL directly as this turn: `{topic, members[], first, context}` deliberates; `{mode: "chat", message, thread[], members[], first, context}` puts one message to the council's table instead (see the `council` event below). Same idea as `orchestrate` and the same reason — in a conversation the seats are already chosen (the models added to the tab), so no LLM round trip is spent deciding any of it and the router gets no vote on who sits. `members` are pool aliases (`base` = the endpoint this turn is pinned to), `first` is who answers, `context` is a briefing that travels with the matter. Send `messages` with it, as on any turn, and the conversation is filed behind the seats' `search_conversation`; send none and no door is promised. A seat answering a `chat` message is a sub-agent under this turn's `blocked_tools` and `local_only`, and with `code_project` set it works in code mode in that project (the same note and gates as the turn's own model). |
 | `turn_id` | generated | So you can cancel it. |
 | `log` | `true` | Whether to record this turn in the searchable message log. `false` = an EPHEMERAL conversation: nothing is written, nothing is saved, nothing leaves the machine. |
 | `session` | `""` | Which conversation this turn belongs to, so the searchable message log can group it. Every turn is logged verbatim here in the MCP — not in the face — because the GUI, the CLI, cron and turns arriving from another machine all come through this door. Empty still logs, just ungrouped. |
@@ -227,7 +227,24 @@ REVERSIBILITY, not by confidence:
   thing twice, the proposal carries every involved fact verbatim as its
   evidence, and applying it merges — the freshest row is rewritten with the
   merged text and absorbs the rest, undoable like any other change. This keeps
-  the always-injected facts index from swelling.
+  the always-injected facts index from swelling. The row that stays takes the
+  package and the links of the ones it absorbs.
+- **The graph is kept.** A fact that takes another's place (a newer truth at
+  the write gate, a merge) takes its package and its links, and every link
+  that pointed at the old one points at it. When what a fact says changes or
+  the fact is deleted (the gate, `edit_fact`, `delete_fact`, `PATCH`/`DELETE
+  /facts/{id}`, a sentence edited in the graph view, a fact this pass
+  retires), the change is kept with the facts filed with it (its package, its
+  links), and this pass judges them: ONE call puts every change kept since the
+  last pass (what each fact said, what it says now) and the facts filed with
+  them to the memory model, along with what was added meanwhile. What only held because of
+  an old sentence is archived; what states one as if it still held is
+  rewritten. A change this step makes is not followed further.
+- **Loose facts are filed.** The facts in no package that no pass has looked
+  at are put to the same call as the graph's Organize, and its packages and
+  links are written (one `facts_arrange` entry in the autolog, undone whole).
+  A fact is asked about once: left loose by the model, taken out by the
+  person, or put back by an undo, it stays loose.
 
 Nothing in this pass can delete anything — not as a policy a prompt is asked to
 honour, but by which functions it calls.
@@ -238,14 +255,15 @@ review_every_hours / review_facts` in config.ini (see CONFIG.md).
 `{"limit": 0}` (facts per pass, same meaning as in `/memory/curate`) →
 `{at, lessons:{looked_at, merged[], deactivated}, sorted, expired:{faded, asked[]},
 facts:{…as /memory/curate},
-duplicates:{looked_at, proposed[]}, applied}` — `applied` is what the pass
+duplicates:{looked_at, proposed[]}, applied,
+related:{changes, applied[], waiting}, arranged:{looked_at, filed, entry}}` — `applied` is what the pass
 applied of its own proposals. The «🔎 Curate memory» button runs THIS
 endpoint.
 
 ## `GET /memory/review/progress`
 
 Where a running pass is, for whoever watches it (the window's pilot light):
-`{running, phase: lessons|classify|facts|duplicates|apply, done, total, current,
+`{running, phase: lessons|classify|facts|duplicates|apply|related|arrange, done, total, current,
 elapsed, still, limit}`. `done`/`total` and `current` (the fact being judged)
 move in the facts half; `still` is seconds since the pass last advanced and
 `limit` how long one model call may take, so a stuck pass can be told from a
@@ -275,7 +293,9 @@ What the pass did **by itself**, newest first, each with what it takes to put
 it back: `GET /memory/autolog?limit=20` → `{entries[], pending_undo, last_run}`.
 
 `POST …/undo` reverses one entry whole — the merged rule is removed and the
-rules it superseded go active again → `{ok, reactivated, removed}`. An entry
+rules it superseded go active again, an archived or rewritten fact is as it
+was, and the facts an arrangement filed have the package and links they had
+→ `{ok, reactivated, removed}`. An entry
 already undone is refused rather than applied twice.
 
 ## `GET /memory/proposals` · `POST /memory/proposals/{pid}`
@@ -496,7 +516,7 @@ The facts as packages and lines, for the memory page's Graph view. A package is 
 - `POST /memory/graph/organize {}` a model proposes packages and lines for the facts that sit in no package yet, and nothing is written: → `{proposal, preview: {path: [texts]}, links_preview: [[text, text, label]]}` (or `message` when there is nothing to arrange). `POST /memory/graph/organize {apply: proposal}` writes it and keeps what it changed so that `POST /memory/graph/undo` can put every fact back as it was.
 - `GET /memory/graph/app` the page; `GET /memory/graph/static/{name}` its files; `GET /memory/graph/i18n` its words (keys `mg.*`).
 
-The prompt's catalogue of facts shows packages as headings with their facts indented under them and a line as `→ label [id]` after its fact; a recall that finds a fact brings the rest of its package and the facts linked to it.
+The prompt's catalogue of facts shows packages as headings with their facts indented under them and a line as `→ label [id]` after its fact; the block of facts for this message is laid out the same way, and holds what the message's words found, then for each find (strongest first) the facts linked to it either way and the rest of its package, then the facts of a package the message names.
 
 ## Distributed autoresearch: `/ar/…`
 The window's side of the research cards (see TOOLS.md, 🧪). Errors come back as `{error}` with status 200.
