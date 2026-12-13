@@ -199,7 +199,7 @@ def create(name, role="", model="", capabilities=None, notes_folders=None,
 def teach(name, role_append="", role="", model=None, capabilities=None,
           add_capabilities=None, notes_folders=None, add_notes_folders=None,
           projects=None, add_projects=None, skills_folder=None, avatar=None,
-          node=None):
+          node=None, tools=None):
     pack = find(name)
     if pack is None:
         have = [p["name"] for p in load_all()]
@@ -251,6 +251,9 @@ def teach(name, role_append="", role="", model=None, capabilities=None,
             if pr not in projs:
                 projs.append(pr)
         _set("projects", projs)
+
+    if tools is not None:
+        _set("tools", _clean_list(tools) or [])
 
     if model is not None:
         _set("model", str(model).strip())
@@ -480,6 +483,7 @@ def tool_child_teach(a):
                  projects=a.get("projects"),
                  add_projects=a.get("add_projects"),
                  node=a.get("node"),
+                 tools=a.get("tools"),
                  skills_folder=a.get("skills_folder"),
                  avatar=a.get("avatar"))
 
@@ -569,6 +573,10 @@ CHILD_SCHEMAS = {
                              "description": "REPLACES the capability list."},
             "add_capabilities": {"type": "array", "items": {"type": "string"},
                                  "description": "Adds to the capability list."},
+            "tools": {"type": "array", "items": {"type": "string"},
+                      "description": "REPLACES its explicit list of tool names, "
+                      "which wins over the capabilities. An empty list goes "
+                      "back to what the capabilities give."},
             "notes_folders": {"type": "array", "items": {"type": "string"},
                               "description": "REPLACES its folders. Use for «have "
                               "it search ONLY in X»."},
