@@ -64,19 +64,8 @@ def load_config():
 
 
 def _tolerant(cfg):
-    _raw = cfg.getboolean
-
-    def _getboolean(section, option, *, raw=False, vars=None, fallback=configparser._UNSET):
-        try:
-            return _raw(section, option, raw=raw, vars=vars, fallback=fallback)
-        except ValueError:
-            val = cfg.get(section, option, fallback="")
-            print(f"[CONFIG] [{section}] {option} = {val!r} is not a yes/no value; "
-                  f"using {fallback if fallback is not configparser._UNSET else False}",
-                  file=sys.stderr)
-            return False if fallback is configparser._UNSET else fallback
-    cfg.getboolean = _getboolean
-    return cfg
+    import hoplita_llmcfg
+    return hoplita_llmcfg.tolerant(cfg)
 
 
 _HTTP_LOCAL = threading.local()
@@ -13522,6 +13511,9 @@ def tool_edit_my_config(section=None, key=None, value=None, delete=False,
             else:
                 if old == v:
                     continue
+                why = hoplita_selfcfg.kind_problem(old, v)
+                if why:
+                    return {"error": f"[{real}] {k}: {why}; nothing was written"}
                 text = hoplita_llmcfg.set_value(text, real, k, v)
             done.append((real, k, old, v, d))
         bad = hoplita_llmcfg.ini_problem(text)
@@ -19190,8 +19182,15 @@ def child_design(req: ChildDesignReq):
               f"Note folders: {', '.join(folders) or '(none)'}\n"
               f"Projects: {', '.join(projects) or '(none)'}\n"
               f"Pool models: {', '.join(models) or '(none)'}")
+    _LLM_CALL_FAILS["last_error"] = ""
     pack = _llm_call_json(prompt, system=_CHILD_DESIGN_SYSTEM, timeout=240,
                           breaker=False, _who="CHILD-DESIGN")
+    if pack is None:
+        _bu, _, _bm = _resolve_endpoint("MEMORY")
+        why = _LLM_CALL_FAILS.get("last_error", "") or "the model did not answer"
+        return {"error": f"The child was not created: the model that writes its "
+                         f"pack ({_bm or 'none set'} at {_bu or 'no server'}) "
+                         f"gave nothing to make it from. {why}"}
     if not isinstance(pack, dict) or not str(pack.get("role") or "").strip():
         return {"error": "The model did not write a pack for that description; "
                          "try again, or describe it differently."}

@@ -4994,6 +4994,7 @@ class ChatAssistantWindow(QMainWindow):
             self._create_default_config(config_file)
         import hoplita_llmcfg
         config, problem = hoplita_llmcfg.read_config(config_file, restore=True)
+        config = hoplita_llmcfg.tolerant(config)
         if problem:
             print(f"[CONFIG] ⚠ {config_file}: {problem}", file=sys.stderr)
             try:

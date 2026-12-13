@@ -71,6 +71,46 @@ def bad_name(section, key):
     return None
 
 
+_YES_NO = {"1", "0", "true", "false", "yes", "no", "on", "off"}
+
+
+def _kind(value):
+    v = str(value or "").strip().lower()
+    if not v:
+        return None
+    try:
+        int(v)
+        return "int"
+    except ValueError:
+        pass
+    try:
+        float(v)
+        return "float"
+    except ValueError:
+        pass
+    return "bool" if v in _YES_NO else None
+
+
+def kind_problem(old, new):
+    was = _kind(old)
+    new_s = str(new or "").strip()
+    if was is None or not new_s:
+        return None
+    now = _kind(new_s)
+    number = ("int", "float")
+    if was in number and now in number:
+        return None
+    if was == "bool" and (now == "bool" or new_s in ("0", "1")):
+        return None
+    if was == "int" and str(old).strip() in ("0", "1") and now == "bool":
+        return None
+    if was == "bool":
+        return (f"it holds a yes/no value (now {str(old).strip()}) and "
+                f"{new_s!r} is not one: write true or false")
+    return (f"it holds a number (now {str(old).strip()}) and {new_s!r} is not "
+            f"one: write the number alone, digits only")
+
+
 def mcp_server_of(cfg, key):
     key = (key or "").lower()
     if not cfg.has_section("MCP_SERVERS"):

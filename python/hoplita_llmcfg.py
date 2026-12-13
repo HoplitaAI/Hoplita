@@ -1,4 +1,5 @@
 import configparser
+import sys
 import json
 
 _STRUCTURAL = ("messages", "model", "tools", "tool_choice", "stream")
@@ -204,6 +205,37 @@ def model_sees(cfg, base_url, model):
         return False
     return (cfg.get("CHAT", "vision", fallback="false") or "").strip().lower() in _TRUE
 
+
+
+def tolerant(cfg):
+    _raw = cfg.getboolean
+
+    def _getboolean(section, option, *, raw=False, vars=None, fallback=configparser._UNSET):
+        try:
+            return _raw(section, option, raw=raw, vars=vars, fallback=fallback)
+        except ValueError:
+            val = cfg.get(section, option, fallback="")
+            print(f"[CONFIG] [{section}] {option} = {val!r} is not a yes/no value; "
+                  f"using {fallback if fallback is not configparser._UNSET else False}",
+                  file=sys.stderr)
+            return False if fallback is configparser._UNSET else fallback
+    cfg.getboolean = _getboolean
+
+    def _number(raw_get, what):
+        def _get(section, option, *, raw=False, vars=None, fallback=configparser._UNSET):
+            try:
+                return raw_get(section, option, raw=raw, vars=vars, fallback=fallback)
+            except ValueError:
+                if fallback is configparser._UNSET:
+                    raise
+                val = cfg.get(section, option, fallback="")
+                print(f"[CONFIG] [{section}] {option} = {val!r} is not {what}; "
+                      f"using {fallback}", file=sys.stderr)
+                return fallback
+        return _get
+    cfg.getint = _number(cfg.getint, "a whole number")
+    cfg.getfloat = _number(cfg.getfloat, "a number")
+    return cfg
 
 
 def ini_problem(text):
