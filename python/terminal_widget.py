@@ -484,7 +484,7 @@ def _win_foreground(shell_pid):
 
 KEY_AFTER_TEXT_S = 0.3
 OUT_KEEP_CHARS = 400_000
-ECHO_WAIT_S = 2.0
+ECHO_NEAR = 6
 
 KEYS = {
     "enter": "\r", "tab": "\t", "esc": "\x1b", "escape": "\x1b",
@@ -562,7 +562,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         self._capture_lock = threading.Lock()
 
         self._out = {"log": "", "base": 0, "seq": 0, "at": time.time(),
-                     "mark": 0, "typed": "", "typed_at": 0.0}
+                     "mark": 0, "typed": ""}
         self._out_cond = threading.Condition()
 
         def on_output(data):
@@ -733,7 +733,6 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             o = self._out
             o["mark"] = o["base"] + len(o["log"])
             o["typed"] = str(text or "")
-            o["typed_at"] = time.time()
 
     def output_state(self):
         with self._out_cond:
@@ -748,21 +747,39 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         with self._out_cond:
             o = self._out
             raw = o["log"][max(0, o["mark"] - o["base"]):]
-            typed, cut = o["typed"], o["mark"] < o["base"]
-            fresh = time.time() - o["typed_at"] < ECHO_WAIT_S
+            typed = "" if o["mark"] < o["base"] else o["typed"]
         raw = CURSOR_FWD_RE.sub(lambda m: " " * min(200, int(m.group(1) or 1)), raw)
-        clean = ANSI_RE.sub('', OSC_RE.sub('', raw))
-        lines = [] if cut else [ln for ln in typed.split("\n") if text in ln]
-        if not lines:
-            return text in clean
-        echoed = False
-        for ln in lines:
-            pat = r"\s*".join(re.escape(c) for c in "".join(ln.split()))
-            clean, n = re.subn(pat, "\n", clean)
-            echoed = echoed or n > 0
-        if not echoed and fresh:
-            return False
-        return text in clean
+        return self._answered(ANSI_RE.sub('', OSC_RE.sub('', raw)), typed, text)
+
+    def screen_shows(self, text):
+        with self._out_cond:
+            typed = self._out["typed"]
+        return self._answered(self.read_screen(), typed, text)
+
+    @staticmethod
+    def _answered(shown, typed, text):
+        def near(s, i, j):
+            return ("".join(s[max(0, i - 200):i].split())[-ECHO_NEAR:],
+                    "".join(s[j:j + 200].split())[:ECHO_NEAR])
+        mine, alone, k = [], 0, typed.find(text) if text else -1
+        while k >= 0:
+            pre, post = near(typed, k, k + len(text))
+            if pre or post:
+                mine.append((pre, post))
+            else:
+                alone += 1
+            k = typed.find(text, k + len(text))
+        k = shown.find(text) if text else -1
+        while k >= 0:
+            pre, post = near(shown, k, k + len(text))
+            if any((p and pre.endswith(p)) or (q and post.startswith(q)) for p, q in mine):
+                pass
+            elif alone:
+                alone -= 1
+            else:
+                return True
+            k = shown.find(text, k + len(text))
+        return False
 
     def drawn(self):
         sent = self.bridge.sent

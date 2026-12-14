@@ -6013,7 +6013,7 @@ enabled = true
             seq, at = w.output_state()
             if text:
                 met = w.has_printed(text) or (
-                    w.alt_screen() and text in w.read_screen())
+                    w.alt_screen() and w.screen_shows(text))
             elif still:
                 met = time.time() - at >= still
             left = most - (time.time() - t0)
