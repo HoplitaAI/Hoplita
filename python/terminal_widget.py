@@ -323,6 +323,7 @@ TERMINAL_HTML = r"""<!DOCTYPE html>
 <script>
 try {
   const term = new Terminal({
+    cols: 100, rows: 30,
     cursorBlink: true, cursorStyle: 'block',
     fontFamily: 'Menlo,Consolas,"DejaVu Sans Mono",monospace',
     fontSize: 13, lineHeight: 1.1, scrollback: 5000,
@@ -366,6 +367,7 @@ try {
     }
     return out.join("\n");
   };
+  window.hoplitaSize = function() { return term.cols + "x" + term.rows; };
   function realFit() {
     const d = fitAddon.proposeDimensions();
     if (!d || d.cols < 20 || d.rows < 4) return false;
@@ -383,7 +385,8 @@ try {
     });
     term.onData(function(data) { bridge.input(data); });
     function reportSize() {
-      try { if (realFit()) bridge.resize(term.cols, term.rows); } catch(e) {}
+      try { realFit(); } catch(e) {}
+      try { bridge.resize(term.cols, term.rows); } catch(e) {}
     }
     reportSize();
     new ResizeObserver(reportSize).observe(document.getElementById('terminal'));
@@ -496,7 +499,10 @@ KEYS = {
 
 
 def key_bytes(name):
-    k = str(name or "").strip().lower().replace("+", "-").replace("_", "-")
+    raw = str(name if name is not None else "")
+    if len(raw) == 1 and raw.isprintable():
+        return raw
+    k = raw.strip().lower().replace("+", "-").replace("_", "-")
     if k in KEYS:
         return KEYS[k]
     if k.startswith(("ctrl-", "c-")):
@@ -815,21 +821,20 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         return self.read_screen(js="window.hoplitaAlt ? window.hoplitaAlt() : ''") == "alt"
 
     def type_text(self, text="", keys=(), enter=False):
+        pressed = [(str(k), key_bytes(k)) for k in keys or ()]
+        unknown = [k for k, b in pressed if b is None]
+        if unknown:
+            return unknown
         self.mark_typed(text)
         if text:
             self.pty.write(text)
             if keys or enter:
                 time.sleep(KEY_AFTER_TEXT_S)
-        unknown = []
-        for k in keys or ():
-            b = key_bytes(k)
-            if b is None:
-                unknown.append(str(k))
-            else:
-                self.pty.write(b)
+        for _, b in pressed:
+            self.pty.write(b)
         if enter:
             self.pty.write("\r")
-        return unknown
+        return []
 
     def _execute_windows(self, command, start, marker, timeout):
         tmp = None

@@ -6116,7 +6116,8 @@ enabled = true
                 if unknown:
                     return {"error": f"Unknown keys: {', '.join(unknown)}. Known: "
                                      "enter, tab, esc, backspace, space, up, down, left, "
-                                     "right, home, end, pageup, pagedown, delete, ctrl-<letter>."}
+                                     "right, home, end, pageup, pagedown, delete, ctrl-<letter>, "
+                                     "or a single character. Nothing was typed."}
             until_text = str(a.get("until_text") or "")
             try:
                 until_still = max(0.0, float(a.get("until_still") or 0))
