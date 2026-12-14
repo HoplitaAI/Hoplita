@@ -29,6 +29,7 @@ IS_LINUX_OR_MAC = sys.platform.startswith("linux") or sys.platform == "darwin"
 
 ANSI_RE = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
 OSC_RE = re.compile(r'\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)')
+CURSOR_FWD_RE = re.compile(r'\x1B\[(\d*)C')
 
 
 
@@ -749,6 +750,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             raw = o["log"][max(0, o["mark"] - o["base"]):]
             typed, cut = o["typed"], o["mark"] < o["base"]
             fresh = time.time() - o["typed_at"] < ECHO_WAIT_S
+        raw = CURSOR_FWD_RE.sub(lambda m: " " * min(200, int(m.group(1) or 1)), raw)
         clean = ANSI_RE.sub('', OSC_RE.sub('', raw))
         lines = [] if cut else [ln for ln in typed.split("\n") if text in ln]
         if not lines:
