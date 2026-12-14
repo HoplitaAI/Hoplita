@@ -6003,7 +6003,7 @@ enabled = true
         top = 21600.0 if getattr(self._tls, "bg_job", "") else 240.0
         return min(max(most, 1.0), top)
 
-    def _term_until(self, e, text, still, most):
+    def _term_until(self, e, text, still, most, speak=None):
         w = e["w"]
         t0 = time.time()
         app = QApplication.instance()
@@ -6014,12 +6014,15 @@ enabled = true
             if text:
                 met = w.has_printed(text) or (
                     w.alt_screen() and w.screen_shows(text))
+            elif speak is not None:
+                met = (w.spoke_since_typed() if speak == "typed"
+                       else w.spoke_after(speak))
             elif still:
                 met = time.time() - at >= still
             left = most - (time.time() - t0)
             if met or left <= 0:
                 break
-            if still and not text:
+            if still and not text and speak is None:
                 left = min(left, max(0.05, still - (time.time() - at)))
             if on_gui:
                 self._term_wait(min(left, 0.25))
@@ -6119,12 +6122,24 @@ enabled = true
                 until_still = max(0.0, float(a.get("until_still") or 0))
             except (TypeError, ValueError):
                 until_still = 0.0
-            if until_text or until_still:
+            _since = a.get("_since")
+            _more = {}
+            speak = None
+            if a.get("until_output"):
+                speak = ("typed" if tool_name == "terminal_type" else
+                         _since if isinstance(_since, int) and _since >= 0
+                         else e["w"].output_offset())
+            if until_text or until_still or speak is not None:
                 met, waited, screen = self._term_until(e, until_text, until_still,
-                                                       self._term_most(a.get("wait")))
+                                                       self._term_most(a.get("wait")),
+                                                       speak=speak)
+                if _since is not None:
+                    _more["printed"] = e["w"].output_offset()
                 return {"tab": e["n"], "name": self.terminal.label(e),
                         **self._term_state(e), "met": met, "waited_s": waited,
-                        "screen": screen}
+                        "screen": screen, **_more}
+            if _since is not None:
+                _more["printed"] = e["w"].output_offset()
             try:
                 wait = float(a.get("wait", 2 if tool_name == "terminal_type" else 0) or 0)
             except (TypeError, ValueError):
@@ -6132,7 +6147,7 @@ enabled = true
             if wait > 0:
                 self._term_wait(min(wait, 120))
             return {"tab": e["n"], "name": self.terminal.label(e), **self._term_state(e),
-                    "screen": self._term_screen(e["w"])}
+                    "screen": self._term_screen(e["w"]), **_more}
         if tool_name == "run_command":
             i, e, err = self._term_pick(chat, a.get("tab"), create=True)
             if err:

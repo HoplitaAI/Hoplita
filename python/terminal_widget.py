@@ -743,6 +743,31 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             return self._out_cond.wait_for(lambda: self._out["seq"] != seq,
                                            max(0.0, timeout))
 
+    def output_offset(self):
+        with self._out_cond:
+            return self._out["base"] + len(self._out["log"])
+
+    def _clean_from(self, offset):
+        with self._out_cond:
+            o = self._out
+            raw = o["log"][max(0, offset - o["base"]):]
+        raw = ANSI_RE.sub('', OSC_RE.sub('', raw))
+        return re.sub(r'[\x00-\x1f\x7f]', ' ', raw)
+
+    def spoke_after(self, offset):
+        return bool(self._clean_from(offset).strip())
+
+    def spoke_since_typed(self):
+        with self._out_cond:
+            mark, typed = self._out["mark"], self._out["typed"]
+        rest = self._clean_from(mark)
+        for ln in typed.split("\n"):
+            want = "".join(ln.split())
+            if want:
+                rest = re.sub(r"\s*".join(re.escape(c) for c in want), " ", rest)
+        rest = "".join(rest.split())
+        return bool(rest) and not "".join(typed.split()).startswith(rest)
+
     def has_printed(self, text):
         with self._out_cond:
             o = self._out

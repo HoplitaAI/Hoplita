@@ -307,6 +307,8 @@ def new_watch(conv, tab, turn, label, probe, every_s=DEFAULT_EVERY_S,
              "fires": 0, "rounds": 0, "busy": False,
              "last_hash": h, "last_preview": pv,
              "next_at": _now() + (0 if probe.get("kind") == "terminal" else every_s)}
+        if isinstance(_full, dict) and isinstance(_full.get("printed"), int):
+            j["printed"] = _full["printed"]
         _JOBS[j["id"]] = j
     _save()
     return {"job": j, "baseline": pv}
@@ -367,11 +369,11 @@ def _hash(obj):
     return hashlib.sha1(s.encode("utf-8", "replace")).hexdigest()
 
 
-def _probe(probe, where=("", ""), still_s=0, wait_s=0):
+def _probe(probe, where=("", ""), still_s=0, wait_s=0, since=None):
     k = (probe or {}).get("kind")
     try:
         if k == "terminal":
-            return _probe_terminal(probe, where, still_s, wait_s)
+            return _probe_terminal(probe, where, still_s, wait_s, since)
         if k == "file":
             p = os.path.expanduser(probe.get("path") or "")
             if not os.path.exists(p):
@@ -411,16 +413,21 @@ def _probe(probe, where=("", ""), still_s=0, wait_s=0):
     return _hash(st), "unknown probe", st
 
 
-def _probe_terminal(probe, where, still_s, wait_s):
+def _probe_terminal(probe, where, still_s, wait_s, since=None):
     if _WINDOW is None:
         st = {"error": "no window here: terminals live in the HOPLITA window"}
         return _hash(st), st["error"], st
     text = str(probe.get("text") or "")
+    speaks = bool(probe.get("output")) and not text
     args = {"tab": str(probe.get("terminal") or "")}
+    if speaks:
+        args["_since"] = since if isinstance(since, int) else -1
     if wait_s:
         args["wait"] = wait_s
         if text:
             args["until_text"] = text
+        elif speaks:
+            args["until_output"] = True
         else:
             args["until_still"] = still_s
     r = _WINDOW(where[0], where[1], "terminal_screen", args)
@@ -434,9 +441,9 @@ def _probe_terminal(probe, where, still_s, wait_s):
         return _hash(st), f"error: {st['error']}"[:PREVIEW_CHARS], st
     screen = str(r.get("screen") or "")
     hit = bool(r.get("met"))
-    st = {"shows": hit} if text else {"still": hit}
+    st = {"shows": hit} if text else {"spoke": hit} if speaks else {"still": hit}
     tail = "\n".join(ln for ln in screen.split("\n") if ln.strip())[-PREVIEW_CHARS:]
-    return _hash(st), tail, {**st, "hit": hit}
+    return _hash(st), tail, {**st, "hit": hit, "printed": r.get("printed")}
 
 
 def _scheduler():
@@ -463,7 +470,8 @@ def _round(j):
         _term = (j.get("probe") or {}).get("kind") == "terminal"
         h, pv, _full = _probe(j.get("probe") or {}, where=(j.get("conv") or "",
                               j.get("tab") or ""), still_s=j.get("every_s"),
-                              wait_s=TERMINAL_WAIT_S if _term else 0)
+                              wait_s=TERMINAL_WAIT_S if _term else 0,
+                              since=j.get("printed"))
         with _LOCK:
             if j["state"] != "live":
                 return
@@ -473,7 +481,10 @@ def _round(j):
             j["last_hash"], j["last_preview"] = h, pv
             fire = changed or j.get("wake") == "always"
             if _term:
-                _hit = bool((_full if isinstance(_full, dict) else {}).get("hit"))
+                _full = _full if isinstance(_full, dict) else {}
+                _hit = bool(_full.get("hit"))
+                if isinstance(_full.get("printed"), int):
+                    j["printed"] = _full["printed"]
                 fire = fire and _hit
                 if not _hit and not (_full or {}).get("error"):
                     j["next_at"] = _now()
@@ -660,6 +671,7 @@ def _text_fired(j, before, now, changed):
     probe = j.get("probe") or {}
     if probe.get("kind") == "terminal":
         what = (f"it printed {probe['text']!r}" if probe.get("text")
+                else "it spoke: it printed something after being silent" if probe.get("output")
                 else f"it has come to rest (it printed nothing for {j.get('every_s')} s)")
         return (f"[BACKGROUND WATCH] '{j.get('label')}' (job {j['id']}) fired: {what}."
                 f"\nThe screen ends on: {now}"
