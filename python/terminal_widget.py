@@ -345,10 +345,15 @@ try {
   window.hoplitaScreen = function() {
     const b = term.buffer.active, out = [];
     for (let i = 0; i < term.rows; i++) {
-      const ln = b.getLine(b.viewportY + i);
+      const ln = b.getLine(b.baseY + i);
       out.push(ln ? ln.translateToString(true) : "");
     }
     return out.join("\n");
+  };
+  let drawn = 0;
+  window.hoplitaDrawn = function() { return String(drawn); };
+  window.hoplitaAlt = function() {
+    return term.buffer.active.type === 'alternate' ? 'alt' : '';
   };
   window.hoplitaBuffer = function(n) {
     const b = term.buffer.active, out = [];
@@ -373,7 +378,7 @@ try {
     const bridge = channel.objects.bridge;
     if (!bridge) return;
     bridge.output.connect(function(data) {
-      try { term.write(data); } catch(e) { console.warn("term.write: " + e); }
+      try { term.write(data, function() { drawn++; }); } catch(e) { drawn++; console.warn("term.write: " + e); }
     });
     term.onData(function(data) { bridge.input(data); });
     function reportSize() {
@@ -403,6 +408,7 @@ class TerminalBridge(QObject):
         super().__init__(parent)
         self.pty = pty
         self._js_ready = False
+        self.sent = 0
         self._buffer = []
         self._buffer_lock = threading.Lock()
 
@@ -420,12 +426,14 @@ class TerminalBridge(QObject):
         self._js_ready = True
         with self._buffer_lock:
             for chunk in self._buffer:
+                self.sent += 1
                 self.output.emit(chunk)
             self._buffer.clear()
 
     def push_output(self, data):
         text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
         if self._js_ready:
+            self.sent += 1
             self.output.emit(text)
         else:
             with self._buffer_lock:
@@ -474,6 +482,8 @@ def _win_foreground(shell_pid):
 
 
 KEY_AFTER_TEXT_S = 0.3
+OUT_KEEP_CHARS = 400_000
+ECHO_WAIT_S = 2.0
 
 KEYS = {
     "enter": "\r", "tab": "\t", "esc": "\x1b", "escape": "\x1b",
@@ -550,11 +560,25 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         self._capture = None
         self._capture_lock = threading.Lock()
 
+        self._out = {"log": "", "base": 0, "seq": 0, "at": time.time(),
+                     "mark": 0, "typed": "", "typed_at": 0.0}
+        self._out_cond = threading.Condition()
+
         def on_output(data):
             text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
             with self._capture_lock:
                 if self._capture is not None:
                     self._capture["buffer"] += text
+            with self._out_cond:
+                o = self._out
+                o["log"] += text
+                over = len(o["log"]) - OUT_KEEP_CHARS
+                if over > 0:
+                    o["log"] = o["log"][over:]
+                    o["base"] += over
+                o["seq"] += 1
+                o["at"] = time.time()
+                self._out_cond.notify_all()
             self.bridge.push_output(data)
 
         try:
@@ -610,6 +634,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             return self._execute_windows(command, start, marker, timeout)
         else:
             sent = self._as_one_line(command)
+            self.mark_typed()
             self.pty.write(f"printf '%s\\n' '{start}'; {sent}; "
                            f"printf '%s_%s_%s\\n' '{marker}' \"$?\" '{marker}'\n")
 
@@ -702,7 +727,51 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             box["ev"].wait(timeout)
         return box["text"].rstrip("\n ").rstrip()
 
+    def mark_typed(self, text=""):
+        with self._out_cond:
+            o = self._out
+            o["mark"] = o["base"] + len(o["log"])
+            o["typed"] = str(text or "")
+            o["typed_at"] = time.time()
+
+    def output_state(self):
+        with self._out_cond:
+            return self._out["seq"], self._out["at"]
+
+    def wait_output(self, seq, timeout):
+        with self._out_cond:
+            return self._out_cond.wait_for(lambda: self._out["seq"] != seq,
+                                           max(0.0, timeout))
+
+    def has_printed(self, text):
+        with self._out_cond:
+            o = self._out
+            raw = o["log"][max(0, o["mark"] - o["base"]):]
+            typed, cut = o["typed"], o["mark"] < o["base"]
+            fresh = time.time() - o["typed_at"] < ECHO_WAIT_S
+        clean = ANSI_RE.sub('', OSC_RE.sub('', raw))
+        lines = [] if cut else [ln for ln in typed.split("\n") if text in ln]
+        if not lines:
+            return text in clean
+        echoed = False
+        for ln in lines:
+            pat = r"\s*".join(re.escape(c) for c in "".join(ln.split()))
+            clean, n = re.subn(pat, "\n", clean)
+            echoed = echoed or n > 0
+        if not echoed and fresh:
+            return False
+        return text in clean
+
+    def drawn(self):
+        sent = self.bridge.sent
+        got = self.read_screen(js="window.hoplitaDrawn ? window.hoplitaDrawn() : 'none'")
+        return got == "none" or (got.isdigit() and int(got) >= sent)
+
+    def alt_screen(self):
+        return self.read_screen(js="window.hoplitaAlt ? window.hoplitaAlt() : ''") == "alt"
+
     def type_text(self, text="", keys=(), enter=False):
+        self.mark_typed(text)
         if text:
             self.pty.write(text)
             if keys or enter:

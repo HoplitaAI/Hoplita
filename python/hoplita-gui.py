@@ -5993,21 +5993,47 @@ enabled = true
         else:
             time.sleep(secs)
 
+    _TERM_BURST_S = 0.15
+
+    def _term_most(self, wait):
+        try:
+            most = float(wait or 60)
+        except (TypeError, ValueError):
+            most = 60.0
+        top = 21600.0 if getattr(self._tls, "bg_job", "") else 240.0
+        return min(max(most, 1.0), top)
+
     def _term_until(self, e, text, still, most):
+        w = e["w"]
         t0 = time.time()
-        screen = e["w"].read_screen()
-        since = t0
+        app = QApplication.instance()
+        on_gui = app is not None and QThread.currentThread() is app.thread()
+        met = False
         while True:
-            if text and text in screen:
-                return True, round(time.time() - t0, 1), screen
-            if still and not text and time.time() - since >= still:
-                return True, round(time.time() - t0, 1), screen
-            if time.time() - t0 >= most:
-                return False, round(time.time() - t0, 1), screen
-            self._term_wait(0.5)
-            now = e["w"].read_screen()
-            if now != screen:
-                screen, since = now, time.time()
+            seq, at = w.output_state()
+            if text:
+                met = w.has_printed(text) or (
+                    w.alt_screen() and text in w.read_screen())
+            elif still:
+                met = time.time() - at >= still
+            left = most - (time.time() - t0)
+            if met or left <= 0:
+                break
+            if still and not text:
+                left = min(left, max(0.05, still - (time.time() - at)))
+            if on_gui:
+                self._term_wait(min(left, 0.25))
+            elif w.wait_output(seq, left):
+                time.sleep(min(self._TERM_BURST_S, max(0.0, most - (time.time() - t0))))
+        waited = round(time.time() - t0, 1)
+        self._term_wait(self._TERM_BURST_S)
+        return met, waited, self._term_screen(w)
+
+    def _term_screen(self, w):
+        end = time.time() + 30
+        while not w.drawn() and time.time() < end:
+            self._term_wait(0.1)
+        return w.read_screen()
 
     def _run_window_call(self, c):
         cid = str(c.get("id") or "")
@@ -6094,12 +6120,8 @@ enabled = true
             except (TypeError, ValueError):
                 until_still = 0.0
             if until_text or until_still:
-                try:
-                    most = float(a.get("wait") or 60)
-                except (TypeError, ValueError):
-                    most = 60.0
                 met, waited, screen = self._term_until(e, until_text, until_still,
-                                                       min(max(most, 1.0), 240.0))
+                                                       self._term_most(a.get("wait")))
                 return {"tab": e["n"], "name": self.terminal.label(e),
                         **self._term_state(e), "met": met, "waited_s": waited,
                         "screen": screen}
@@ -6110,7 +6132,7 @@ enabled = true
             if wait > 0:
                 self._term_wait(min(wait, 120))
             return {"tab": e["n"], "name": self.terminal.label(e), **self._term_state(e),
-                    "screen": e["w"].read_screen()}
+                    "screen": self._term_screen(e["w"])}
         if tool_name == "run_command":
             i, e, err = self._term_pick(chat, a.get("tab"), create=True)
             if err:
