@@ -2107,6 +2107,12 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             return False
         return delegate_all or name in (delegate_names or ())
 
+    def _delegated_shape(name, args):
+        try:
+            return args_contract_complaint(name, args, (_get_tool_params() or {}).get(name))
+        except Exception:
+            return None
+
     def run_tool(name, args, call_id=None):
         dele = _is_delegated(name)
         if dele:
@@ -2121,6 +2127,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     _ref = {"error": f"the person's consent could not be asked: {e}"}
                 if _ref:
                     return json.dumps(_ref, ensure_ascii=False)
+            _shape = _delegated_shape(name, args)
+            if _shape:
+                return json.dumps(_shape, ensure_ascii=False)
             cid = call_id or f"verify_{verify_runs}"
             emit({"event": "client_tool_call", "call_id": cid,
                   "tool": name, "args": args})
@@ -2992,6 +3001,16 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 continue
 
             delegated = _is_delegated(name)
+            _shape = _delegated_shape(name, args) if delegated else None
+            if _shape:
+                result = json.dumps(_shape, ensure_ascii=False)
+                emit({"event": "tool_result", "tool": name, "delegated": True,
+                      "result_preview": result[:200], "duration_s": 0.0})
+                tool_trace.append({"tool": name, "args": args, "result": result})
+                messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
+                                 "content": result})
+                _sterile_one()
+                continue
             t0 = time.time()
             if name in _heavy_tools and preflight_rejects < 2:
                 _pf_ok, _pf_why, _pf_fix = _preflight_expensive(
