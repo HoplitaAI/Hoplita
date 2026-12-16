@@ -3218,5 +3218,12 @@
   "todo.new_line": "New line",
   "mg.before": "Before",
   "mg.how_replaced": "replaced by this",
-  "mg.how_edited": "corrected"
+  "mg.how_edited": "corrected",
+  "fed.new_key_menu": "Accept its new key (reinstalled)",
+  "fed.new_key_title": "New key: {handle}",
+  "fed.new_key_same": "{handle} still has the key you signed: there is nothing to accept.",
+  "fed.new_key_body": "{handle} now has a different key from the one you signed, so nothing is sent to it. Accept the new one only if you know it was reinstalled: a key that changed without that can be someone standing in between.",
+  "fed.new_key_old": "Signed key:",
+  "fed.new_key_new": "Key now:",
+  "fed.new_key_accept": "Accept the new key"
 }

@@ -1197,6 +1197,46 @@ def set_contact_verified(handle, verified):
     return {"ok": True, "handle": handle, "verified": bool(verified)}
 
 
+def contact_key_change(handle):
+    handle = _h(handle)
+    try:
+        st, server_url, token = _require_session()
+        kr = fed.server_get_key(server_url, token, handle)
+    except Exception as e:
+        return {"error": str(e)}
+    pinned = (st.data.get("pinned_keys") or {}).get(handle) or {}
+    now = kr.get("public_key") or ""
+    return {"handle": handle, "changed": bool(pinned.get("pub")) and pinned.get("pub") != now,
+            "old_fp": pinned.get("fingerprint") or "",
+            "new_fp": crypto.fingerprint(now) if now else ""}
+
+
+@_trust_writer
+def accept_contact_new_key(handle, new_fp):
+    handle = _h(handle)
+    try:
+        st, server_url, token = _require_session()
+        kr = fed.server_get_key(server_url, token, handle)
+    except Exception as e:
+        return {"error": str(e)}
+    pub = kr.get("public_key") or ""
+    if not pub or crypto.fingerprint(pub) != new_fp:
+        return {"error": f"The key for '{handle}' is not the one you were shown."}
+    pinned = (st.data.get("pinned_keys") or {}).get(handle) or {}
+    old = _open_contact_att(st, handle, pinned.get("att") or "") or {}
+    att = _sign_contact(st, handle, pub, kr.get("sign_pub") or "",
+                        trust=old.get("trust"), verified=False)
+    if not att:
+        return {"error": "no signing key"}
+    st.data.setdefault("pinned_keys", {}).pop(handle, None)
+    _pin_contact(st, handle, pub, att)
+    try:
+        fed.server_attest_contact(server_url, token, handle, att)
+    except fed.FedServerError:
+        pass
+    return {"ok": True, "handle": handle, "fingerprint": new_fp}
+
+
 def _sign_grant(st, folder_id, peer, peer_pub):
     priv, _pub = _signing_keys(st)
     if not priv:
@@ -1326,8 +1366,9 @@ def _trusted_pub(server_url, token, handle):
                       f"SIGNED attestation (attested "
                       f"fp={pinned.get('fingerprint')}). Possible MITM or "
                       f"compromised relay — BLOCKED: will not encrypt toward "
-                      f"an unverified key. If they genuinely reset their "
-                      f"identity, remove the contact and add them again.")
+                      f"an unverified key. If they genuinely reinstalled, "
+                      f"the person accepts the new key from the contact's "
+                      f"menu in the window, after checking it.")
 
     if not pinned.get("pub"):
         try:
@@ -2839,6 +2880,12 @@ def tool_fed_revoke_child(handle):
         fed.server_revoke_child(server_url, token, handle)
     except fed.FedServerError as e:
         return {"error": f"Could not revoke '{handle}': {e}"}
+    try:
+        _st = _store()
+        if (_st.data.get("pinned_keys") or {}).pop(_h(handle), None) is not None:
+            _st.save_data()
+    except Exception:
+        pass
     came_home = []
     for pack in hoplita_children.load_all():
         if (pack.get("node") or "").strip() == handle:

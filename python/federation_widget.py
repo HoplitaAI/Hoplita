@@ -1247,6 +1247,9 @@ class FederationWidget(QWidget):
                 act_model = QAction("🧩 " + t("child.model_menu"), self)
                 act_model.triggered.connect(lambda: self._child_model(c))
                 menu.addAction(act_model)
+            act_key = QAction("🔑 " + t("fed.new_key_menu"), self)
+            act_key.triggered.connect(lambda: self._new_key(c))
+            menu.addAction(act_key)
             menu.addSeparator()
 
         act_perms = QAction("⚙ " + t("fed.edit_perms"), self)
@@ -1589,6 +1592,53 @@ class FederationWidget(QWidget):
         w = _McpWorker(lambda _tool, _args: work(), "", {})
         w.done.connect(lambda res: (QMessageBox.warning(self, t("fed.verify_title", handle=handle),
                                                         res.get("error"))
+                                    if isinstance(res, dict) and res.get("error")
+                                    else self.refresh()))
+        w.done.connect(lambda *_: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _mcp_json(self, method, path, **kw):
+        try:
+            import requests as _rq
+            r = getattr(_rq, method)(f"{self._mcp_url}{path}", timeout=30, **kw)
+            return r.json() if r.status_code == 200 else {"error": f"[{r.status_code}]"}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def _new_key(self, c):
+        handle = c.get("handle", "")
+        w = _McpWorker(lambda _t, _a: self._mcp_json(
+            "get", "/fed/contact-key-change", params={"handle": handle}), "", {})
+        w.done.connect(lambda res, h=handle: self._on_key_change(h, res))
+        w.done.connect(lambda *_: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _on_key_change(self, handle, data):
+        data = data if isinstance(data, dict) else {}
+        title = t("fed.new_key_title", handle=handle)
+        if data.get("error"):
+            QMessageBox.warning(self, title, data["error"])
+            return
+        if not data.get("changed"):
+            QMessageBox.information(self, title, t("fed.new_key_same", handle=handle))
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText(t("fed.new_key_body", handle=handle) + "\n\n"
+                    + t("fed.new_key_old") + "  " + str(data.get("old_fp", "")) + "\n"
+                    + t("fed.new_key_new") + "  " + str(data.get("new_fp", "")))
+        act = box.addButton(t("fed.new_key_accept"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        if box.clickedButton() is not act:
+            return
+        fp = data.get("new_fp", "")
+        w = _McpWorker(lambda _t, _a: self._mcp_json(
+            "post", "/fed/contact-accept-key", json={"handle": handle, "new_fp": fp}), "", {})
+        w.done.connect(lambda res: (QMessageBox.warning(self, title, res.get("error"))
                                     if isinstance(res, dict) and res.get("error")
                                     else self.refresh()))
         w.done.connect(lambda *_: self._workers.remove(w) if w in self._workers else None)

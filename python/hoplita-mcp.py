@@ -14386,6 +14386,23 @@ def fed_contact_verified(req: ContactVerifiedReq):
     return fed_tools.set_contact_verified(req.handle, req.verified)
 
 
+@app.get("/fed/contact-key-change")
+def fed_contact_key_change(handle: str):
+    import fed_tools
+    return fed_tools.contact_key_change(handle)
+
+
+class ContactNewKeyReq(BaseModel):
+    handle: str
+    new_fp: str
+
+
+@app.post("/fed/contact-accept-key")
+def fed_contact_accept_key(req: ContactNewKeyReq):
+    import fed_tools
+    return fed_tools.accept_contact_new_key(req.handle, req.new_fp)
+
+
 @app.get("/agent/session-events")
 def agent_session_events():
     import fed_tools
