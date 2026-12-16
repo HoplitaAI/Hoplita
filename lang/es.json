@@ -3189,5 +3189,21 @@
   "code.view_board": "El tablero del proyecto: sus líneas de trabajo y sus tareas",
   "code.board_no_project": "Abre un proyecto para ver su tablero.",
   "code.project_sensed": "Esta conversación trabaja en el proyecto de {path}: desde ahora lleva su memoria y su tablero.",
-  "code.repo_not_project": "Este turno ha trabajado en {path}, un repositorio que aún no es proyecto. Ábrelo en Código para darle nombre, memoria y tablero."
+  "code.repo_not_project": "Este turno ha trabajado en {path}, un repositorio que aún no es proyecto. Ábrelo en Código para darle nombre, memoria y tablero.",
+  "proj.lines_count": "{n} línea(s)",
+  "proj.back_tip": "Volver a las líneas del proyecto",
+  "proj.open_line_tip": "Abrirla como espacio propio",
+  "proj.line_blocked": "{n} bloqueadas",
+  "proj.rail_head": "Líneas",
+  "proj.col_todo": "Por hacer",
+  "proj.col_inprogress": "En curso",
+  "proj.col_finished": "Hechas",
+  "proj.space_empty": "Nada aquí: arrastra una tarea.",
+  "proj.subtasks_n": "{n} subtarea(s)",
+  "proj.open_task_tip": "Abrir sus subtareas como espacio propio",
+  "proj.add_task": "Tarea",
+  "proj.add_subtask": "Subtarea",
+  "proj.add_line": "Línea",
+  "proj.new_task_ph": "Nueva tarea… (Enter)",
+  "proj.new_line_ph": "Nueva línea… (Enter)"
 }

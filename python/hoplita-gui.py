@@ -16272,7 +16272,11 @@ enabled = true
             "ev_task_created", "ev_task_updated", "ev_task_deleted",
             "ev_line_created", "ev_line_updated", "ev_line_deleted",
             "col_loose", "col_future", "col_planned", "col_doing",
-            "col_review", "col_done", "line_tasks")}
+            "col_review", "col_done", "line_tasks", "lines_count",
+            "back_tip", "open_line_tip", "line_blocked", "rail_head",
+            "col_todo", "col_inprogress", "col_finished", "space_empty",
+            "subtasks_n", "open_task_tip", "add_task", "add_subtask",
+            "add_line", "new_task_ph", "new_line_ph")}
 
     def _refresh_project_board(self, force=False):
         if self._proj_board is None or self._proj_view == "list":
@@ -16316,9 +16320,26 @@ enabled = true
             for e in (batch or []):
                 try:
                     field = e.get("field")
-                    if field not in ("progress", "deps", "line", "line_state"):
+                    if field not in ("progress", "deps", "line", "line_state", "parent",
+                                     "new_task", "new_line"):
                         continue
                     proj = e.get("project") or "general"
+                    if field in ("new_task", "new_line"):
+                        _ids = self.__dict__.setdefault("_board_tmp_ids", {})
+                        v = e.get("value") or {}
+                        title = str(v.get("title") or "").strip()
+                        if not title:
+                            continue
+                        if field == "new_line":
+                            r = self.todo_manager.add_line(proj, title)
+                        else:
+                            r = self.todo_manager.add_task(
+                                "Media", title, "", "", 0, proj,
+                                line=_ids.get(v.get("line"), v.get("line")) or None,
+                                parent=_ids.get(v.get("parent"), v.get("parent")) or None)
+                        if v.get("tmp") and isinstance(r, dict) and r.get("uuid"):
+                            _ids[v["tmp"]] = r["uuid"]
+                        continue
                     if self._project_is_shared(proj) and e.get("uuid"):
                         key = "state" if field == "line_state" else field
                         r = self._mcp_call("fed_save_task_guarded", {
@@ -16341,6 +16362,9 @@ enabled = true
                     elif field == "line":
                         self.todo_manager.update_task(
                             e.get("id"), line=str(e.get("value") or ""))
+                    elif field == "parent":
+                        self.todo_manager.update_task(
+                            e.get("id"), parent=str(e.get("value") or ""))
                     else:
                         self.todo_manager.update_task(
                             e.get("id"), deps=list(e.get("value") or []))

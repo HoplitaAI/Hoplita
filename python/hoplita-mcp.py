@@ -631,8 +631,11 @@ class TODOManager(EncryptedStorageManager):
             pass
 
     def add_task(self, priority, title, description, rag_urls, progress=0,
-                 project=None, deps=None, line=None):
+                 project=None, deps=None, line=None, parent=None):
         proj = project if project in self.data.get("projects", []) else self.DEFAULT_PROJECT
+        _par = self.get_task_by_uuid(parent) if parent else None
+        if _par is not None:
+            line = _par.get("line", "") or ""
         now = datetime.now().isoformat()
         task = {
             "id": now, "priority": priority, "title": title,
@@ -641,6 +644,7 @@ class TODOManager(EncryptedStorageManager):
             "uuid": uuid.uuid4().hex, "rev": 1, "editor": "",
             "deps": self._clean_deps(deps),
             "line": str(line or ""),
+            "parent": _par.get("uuid") if _par is not None else "",
             "created_at": now,
             "updated_at": now,
         }
@@ -665,7 +669,7 @@ class TODOManager(EncryptedStorageManager):
 
     def update_task(self, task_id, priority=None, title=None, description=None,
                     rag_urls=None, progress=None, project=None, deps=None,
-                    line=None):
+                    line=None, parent=None):
         for task in self.data["tasks"]:
             if task["id"] == task_id:
                 before = dict(task)
@@ -676,8 +680,16 @@ class TODOManager(EncryptedStorageManager):
                     task["progress"] = max(0, min(100, progress))
                 if deps is not None:
                     task["deps"] = self._clean_deps(deps, own_uuid=task.get("uuid"))
+                if parent is not None:
+                    _par = self.get_task_by_uuid(parent) if parent else None
+                    if _par is None or not self._would_cycle(task.get("uuid"), _par.get("uuid")):
+                        task["parent"] = _par.get("uuid") if _par else ""
+                        if _par is not None:
+                            line = _par.get("line", "") or ""
                 if line is not None:
                     task["line"] = str(line or "")
+                    for _sub in self._subtree(task.get("uuid")):
+                        _sub["line"] = task["line"]
                 if project is not None and project in self.data.get("projects", []):
                     task["project"] = project
                 task["rev"] = int(task.get("rev", 1)) + 1
@@ -697,6 +709,9 @@ class TODOManager(EncryptedStorageManager):
                 if line is not None and task.get("line") != (before.get("line") or ""):
                     _ln = self.get_line(task.get("line"))
                     parts.append("→ " + (_ln.get("title", "") if _ln else "—"))
+                if parent is not None and task.get("parent") != (before.get("parent") or ""):
+                    _pt = self.get_task_by_uuid(task.get("parent"))
+                    parts.append("⤷ " + (_pt.get("title", "") if _pt else "—"))
                 if parts:
                     self._project_event(task.get("project"), "task_updated",
                                         task, detail=" · ".join(parts))
@@ -704,6 +719,28 @@ class TODOManager(EncryptedStorageManager):
                     self._line_follows_work(task.get("line"))
                 return task
         return None
+
+    def get_task_by_uuid(self, u):
+        if not u:
+            return None
+        return next((t for t in self.data.get("tasks", [])
+                     if t.get("uuid") == u and not t.get("deleted")), None)
+
+    def _subtree(self, u):
+        out, todo, seen = [], [u], {u}
+        while todo:
+            cur = todo.pop()
+            for t in self.data.get("tasks", []):
+                if t.get("parent") == cur and t.get("uuid") not in seen \
+                        and not t.get("deleted"):
+                    seen.add(t.get("uuid"))
+                    out.append(t)
+                    todo.append(t.get("uuid"))
+        return out
+
+    def _would_cycle(self, u, new_parent):
+        return new_parent == u or any(t.get("uuid") == new_parent
+                                      for t in self._subtree(u))
 
     def _line_follows_work(self, line_uuid):
         ln = self.get_line(line_uuid)
@@ -822,6 +859,7 @@ class TODOManager(EncryptedStorageManager):
                                     "priority": tk.get("priority", "media"),
                                     "deps": list(tk.get("deps") or []),
                                     "line": tk.get("line", "") or "",
+                                    "parent": tk.get("parent", "") or "",
                                     "rag_urls": tk.get("rag_urls", [])}})
         for ln in self.data.get("todo_lines", []):
             if ln.get("project") != project:
@@ -901,6 +939,7 @@ class TODOManager(EncryptedStorageManager):
                                               own_uuid=tk.get("uuid"))
                 tk["rag_urls"] = p.get("rag_urls", tk.get("rag_urls", []))
                 tk["line"] = p.get("line", tk.get("line", "")) or ""
+                tk["parent"] = p.get("parent", tk.get("parent", "")) or ""
                 tk["project"] = project
                 tk["rev"] = int(item["rev"]); tk["editor"] = item.get("editor", "")
                 tk["deleted"] = bool(item.get("deleted", False))
@@ -908,7 +947,7 @@ class TODOManager(EncryptedStorageManager):
                 tk["updated_at"] = now
                 self.save_data()
                 _watched = ("title", "description", "progress", "priority",
-                            "deps", "line", "rag_urls", "deleted", "rev", "editor")
+                            "deps", "line", "parent", "rag_urls", "deleted", "rev", "editor")
                 changed = any(tk.get(k) != before.get(k) for k in _watched)
                 if not changed:
                     action = None
@@ -933,6 +972,7 @@ class TODOManager(EncryptedStorageManager):
                 "deps": self._clean_deps(p.get("deps"), own_uuid=item["uuid"]),
                 "rag_urls": p.get("rag_urls", []), "progress": p.get("progress", 0),
                 "line": p.get("line", "") or "",
+                "parent": p.get("parent", "") or "",
                 "project": project, "created_at": now, "updated_at": now,
                 "deleted": bool(item.get("deleted", False)),
                 "local_only": bool(item.get("local_only", False))}
@@ -1073,13 +1113,28 @@ class TODOManager(EncryptedStorageManager):
                         if x.get("uuid")}
             all_any = {x.get("uuid"): x for x in self.data.get("tasks", [])
                        if x.get("uuid")}
-            parts.append("\n=== TASKS ===")
+            parts.append("\n=== TASKS (a subtask under its task, indented) ===")
+            _here = {t.get("uuid") for t in tasks}
+            _kids = {}
             for t in tasks:
+                _kids.setdefault(t.get("parent") if t.get("parent") in _here else "", []).append(t)
+            _order, _stack = [], [(t, 0) for t in reversed(_kids.get("", []))]
+            _seen = set()
+            while _stack:
+                t, d_ = _stack.pop()
+                if t.get("uuid") in _seen:
+                    continue
+                _seen.add(t.get("uuid"))
+                _order.append((t, d_))
+                _stack.extend((c, d_ + 1) for c in reversed(_kids.get(t.get("uuid"), [])))
+            _order += [(t, 0) for t in tasks if t.get("uuid") not in _seen]
+            for t, _depth in _order:
                 emoji = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}.get(t["priority"], "⚪")
                 progress = t.get("progress", 0)
                 bar = "█" * (progress // 10) + "░" * (10 - progress // 10)
-                _ln = self.get_line(t.get("line"))
-                parts.append(f"{emoji} [{t['priority']}] {t['title']} - {progress}% {bar}"
+                _ln = self.get_line(t.get("line")) if not _depth else None
+                parts.append(("    " * _depth + "↳ " if _depth else "")
+                             + f"{emoji} [{t['priority']}] {t['title']} - {progress}% {bar}"
                              + (f"  (line: {_ln.get('title')} [{_ln.get('state')}])"
                                 if _ln else "") + "\n"
                              f"{t['description']}\nURLs RAG: {t['rag_urls']}")
@@ -6605,7 +6660,7 @@ def _resolve_task_deps(names, project, exclude_uuid=None):
 
 
 def _task_in_flight(tk):
-    if int(tk.get("progress") or 0) >= 100:
+    if int(tk.get("progress") or 0) >= 100 or tk.get("parent"):
         return False
     ln = todo_mgr.get_line(tk.get("line"))
     return ln is None or ln.get("state") in ("doing", "review")
@@ -6625,16 +6680,36 @@ def _line_of(project, line):
     return ln, None
 
 
+def _task_named(project, title):
+    want = (title or "").strip().lower()
+    mine = [t for t in todo_mgr.get_tasks(project) if (t.get("title") or "").strip()]
+    hit = [t for t in mine if t["title"].strip().lower() == want] \
+        or [t for t in mine if want and want in t["title"].lower()]
+    if len(hit) == 1:
+        return hit[0], None
+    return None, {"error": "task_not_found" if not hit else "task_ambiguous",
+                  "message": f"no single task of '{project}' is called '{title}'.",
+                  "tasks": [t["title"][:80] for t in (hit or mine)][:20]}
+
+
 def tool_add_task(title, desc, priority="Media", progress=0, project=None,
-                  depends_on=None, line=None):
+                  depends_on=None, line=None, parent=None):
     blocked = _outside_child_projects(project)
     if blocked:
         return blocked
+    par = None
+    if parent:
+        par, err = _task_named(project, parent)
+        if err:
+            return err
+        line = None
     ln, err = _line_of(project, line)
     if err:
         return err
+    if par is not None:
+        ln = todo_mgr.get_line(par.get("line"))
     _planned = ln is not None and ln.get("state") in ("future", "planned")
-    if project and int(progress or 0) < 100 and not _planned \
+    if project and int(progress or 0) < 100 and not _planned and par is None \
             and _is_project_folder(project):
         _open = [tk for tk in todo_mgr.get_tasks(project) if _task_in_flight(tk)]
         if len(_open) >= _OPEN_TASKS_CAP:
@@ -6645,9 +6720,12 @@ def tool_add_task(title, desc, priority="Media", progress=0, project=None,
                                f"(add_line, then add_task with line).",
                     "open": [(tk.get("title") or "")[:80] for tk in _open]}
     t = todo_mgr.add_task(priority, title, desc, "", progress, project,
-                          line=(ln or {}).get("uuid", ""))
+                          line=(ln or {}).get("uuid", ""),
+                          parent=(par or {}).get("uuid"))
     fed_tools.after_local_mutation("todo", "add_task", (), {}, t)
     out = {"added": True, "id": t["id"], "project": t["project"]}
+    if par is not None:
+        out["subtask_of"] = par.get("title")
     if ln is not None:
         out["line"] = ln.get("title")
     if depends_on:
@@ -11862,8 +11940,8 @@ def register_tools():
                                    "fn": lambda a: tool_get_todo_context()},
         "add_appointment":        {"desc": "Create an appointment. Optional 'project' param (default 'general'). Use list_todo_projects first to see the available ones.",
                                    "fn": lambda a: tool_add_appointment(a["date"], a["title"], a["description"], a.get("urgency", "Normal"), a.get("project"))},
-        "add_task":               {"desc": "Add a task to a project. The PROJECTS tab draws it as a box with its % and its arrows. Optional 'project' (default 'general'; list_todo_projects shows them), 'depends_on': titles of tasks it waits for, and 'line': the title of the project's line of work it belongs to (add_line first). A task with no line is loose.",
-                                   "fn": lambda a: tool_add_task(a["title"], a["description"], a.get("priority", "Media"), a.get("progress", 0), a.get("project"), a.get("depends_on"), a.get("line"))},
+        "add_task":               {"desc": "Add a task to a project. The PROJECTS tab draws it as a box with its % and its arrows. Optional 'project' (default 'general'; list_todo_projects shows them), 'depends_on': titles of tasks it waits for, and 'line': the title of the project's line of work it belongs to (add_line first). A task with no line is loose. 'parent': the title of a task of the project this one is a subtask of (it lives in that task's line); subtasks nest at any depth.",
+                                   "fn": lambda a: tool_add_task(a["title"], a["description"], a.get("priority", "Media"), a.get("progress", 0), a.get("project"), a.get("depends_on"), a.get("line"), a.get("parent"))},
         "update_task_progress":   {"desc": "Set a task's progress, 0-100.",
                                    "fn": lambda a: tool_update_task_progress(a["task_title"], a["new_progress"])},
         "add_line":               {"desc": "Add a line of work to a project: a theme with a one-sentence goal and its own tasks (add_task with line). The board is a kanban of lines by state: future, planned, doing, review, done. A plan is a planned line with a task per step. An existing title is returned, not doubled.",
@@ -12535,7 +12613,7 @@ def register_tool_params():
         "fill_credentials":       {"properties": {"site": {"type": "string"}}, "required": ["site"]},
         "get_todo_context":       {"properties": {}},
         "add_appointment":        {"properties": {"date": {"type": "string", "description": "'YYYY-MM-DD HH:MM', or 'YYYY-MM-DD' for a whole day. Nothing else is accepted."}, "title": {"type": "string"}, "description": {"type": "string"}, "urgency": {"type": "string"}, "project": {"type": "string", "description": "Optional TODO project. 'general' if not specified."}}, "required": ["date", "title", "description"]},
-        "add_task":               {"properties": {"title": {"type": "string"}, "description": {"type": "string"}, "priority": {"type": "string"}, "progress": {"type": "integer"}, "project": {"type": "string", "description": "Optional TODO project. 'general' if not specified."}, "depends_on": {"type": "array", "items": {"type": "string"}, "description": "Titles of tasks in the same project this task depends on."}, "line": {"type": "string", "description": "Title of the project's line of work this task belongs to."}}, "required": ["title", "description"]},
+        "add_task":               {"properties": {"title": {"type": "string"}, "description": {"type": "string"}, "priority": {"type": "string"}, "progress": {"type": "integer"}, "project": {"type": "string", "description": "Optional TODO project. 'general' if not specified."}, "depends_on": {"type": "array", "items": {"type": "string"}, "description": "Titles of tasks in the same project this task depends on."}, "line": {"type": "string", "description": "Title of the project's line of work this task belongs to."}, "parent": {"type": "string", "description": "Title of the task this one is a subtask of."}}, "required": ["title", "description"]},
         "add_line":               {"properties": {"title": {"type": "string"}, "goal": {"type": "string"}, "project": {"type": "string"}, "state": {"type": "string", "enum": ["future", "planned", "doing", "review", "done"]}}, "required": ["title"]},
         "update_line":            {"properties": {"line": {"type": "string", "description": "The line's current title."}, "state": {"type": "string", "enum": ["future", "planned", "doing", "review", "done"]}, "title": {"type": "string"}, "goal": {"type": "string"}, "project": {"type": "string"}}, "required": ["line"]},
         "delete_line":            {"properties": {"line": {"type": "string"}, "project": {"type": "string"}}, "required": ["line"]},

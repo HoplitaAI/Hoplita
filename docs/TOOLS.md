@@ -162,7 +162,7 @@ The model working on the user's own screen. Two layers under one contract: the *
 
 | Tool | Args | What it does |
 |---|---|---|
-| `add_task` | `title` `description` `priority?` `progress?` `project?` `depends_on?` `line?` | Adds a task to a project (default `general`), in one of its lines of work when `line` names one; the TODO tab's project view draws it as a box with its % and dependency arrows. |
+| `add_task` | `title` `description` `priority?` `progress?` `project?` `depends_on?` `line?` `parent?` | Adds a task to a project (default `general`), in one of its lines of work when `line` names one, or as a subtask of the task `parent` names (in that task's line; subtasks nest at any depth and do not count against the tasks being worked); the TODO tab's project view draws it as a box with its % and dependency arrows. |
 | `add_line` | `title` `goal?` `project?` `state?` | Adds a line of work to a project: a theme with a one-sentence goal and its own tasks. The board is a kanban of lines by state: `future`, `planned`, `doing`, `review`, `done`. A line with that title already there is returned. |
 | `update_line` | `line` `state?` `title?` `goal?` `project?` | Changes a line's state, title or goal. A line still planned moves to `doing` on its own when one of its tasks moves, and to `review` when all of them are at 100; `done` is set by someone. |
 | `delete_line` | `line` `project?` | Deletes a line; its tasks stay in the project, loose. |

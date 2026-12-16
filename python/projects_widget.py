@@ -15,19 +15,31 @@ _HTML = r"""<!DOCTYPE html>
     --alta:#ef4444; --media:#f5b800; --baja:#22c55e; --none:#64748b;
     --cyc:#ef4444; --miss:#ef4444;
   }
-  html,body{
+  html{ margin:0; padding:0; }
+  body{
     margin:0; padding:14px; box-sizing:border-box; color:var(--txt);
     font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;
     background:
       radial-gradient(1200px 500px at 15% -10%, #16233b 0%, rgba(11,18,32,0) 60%),
       radial-gradient(900px 500px at 110% 0%, #1a1533 0%, rgba(11,18,32,0) 55%),
       var(--bg);
-    min-height:100vh;
+    height:100vh;
   }
+  body{ display:flex; flex-direction:column; overflow:hidden; }
   *{ box-sizing:border-box; }
   ::-webkit-scrollbar{ height:10px; width:10px; }
   ::-webkit-scrollbar-thumb{ background:#28324a; border-radius:6px; }
-  .head{ display:flex; align-items:baseline; gap:10px; margin:0 0 12px; }
+  .head{ display:flex; align-items:baseline; gap:10px; margin:0 0 12px;
+    flex-shrink:0; min-width:0; }
+  .crumb{ border:1px solid var(--line); background:#131a29; color:#cbd5e1;
+    border-radius:8px; padding:3px 10px; font-size:12px; cursor:pointer;
+    flex-shrink:0; }
+  .crumb:hover{ border-color:#3b82f6; color:#f4f7fc; }
+  .stchip{ font-size:11px; font-weight:700; letter-spacing:.5px;
+    text-transform:uppercase; padding:2px 8px; border-radius:7px;
+    background:#1b2434; flex-shrink:0; }
+  .hgoal{ font-size:12px; color:var(--muted); min-width:0; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; }
   h2{ color:#f4f7fc; margin:0; font-size:16px; font-weight:700; }
   .sub{ font-size:12px; color:var(--muted); }
   .empty{ color:#64748b; font-size:13px; padding:26px; text-align:center; }
@@ -94,11 +106,49 @@ _HTML = r"""<!DOCTYPE html>
   .depnames{ font-size:12px; color:var(--muted); white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
 
-  #board{ display:flex; gap:12px; align-items:flex-start; overflow-x:auto;
-    padding-bottom:6px; }
-  .col{ flex:0 0 270px; display:flex; flex-direction:column; gap:10px;
-    min-height:160px; padding:10px; border-radius:14px;
+  #board{ flex:1; min-height:0; display:flex; gap:12px; }
+  .cols{ flex:1; min-width:0; min-height:0; display:grid; gap:10px;
+    grid-template-columns:repeat(var(--n),minmax(0,1fr)); }
+  .col{ min-width:0; min-height:0; display:flex; flex-direction:column; gap:8px;
+    padding:10px; border-radius:14px; overflow-y:auto;
     background:rgba(19,26,41,.55); border:1px solid #1f293c; }
+  .colhead{ position:sticky; top:-10px; z-index:2; margin:-10px -10px 0;
+    padding:10px 10px 6px; background:#111827; border-radius:14px 14px 0 0; }
+  .colempty{ font-size:12px; color:#64748b; padding:6px 2px; }
+  .rail{ flex:0 0 210px; min-height:0; overflow-y:auto; display:flex;
+    flex-direction:column; gap:4px; padding-right:2px; }
+  .rhead{ font-size:11px; font-weight:700; letter-spacing:.6px;
+    text-transform:uppercase; color:var(--muted); margin:4px 4px 2px; }
+  .ritem{ display:flex; align-items:center; gap:8px; padding:7px 9px;
+    border-radius:9px; border:1px solid transparent; cursor:pointer;
+    font-size:12.5px; color:#cbd5e1; min-width:0; }
+  .ritem:hover{ background:#151e30; }
+  .ritem.on{ background:#1d2a44; border-color:#3b82f6; color:#f4f7fc; }
+  .ritem.over{ border-color:#3b82f6; background:#1b2740; }
+  [data-task].over > .tcard{ border-color:#3b82f6; }
+  .chip.sub{ background:#1d2a44; color:#bfdbfe; font-weight:700; }
+  .addbtn{ border:1px dashed #33415c; background:transparent; color:#93a1b5;
+    border-radius:9px; padding:6px 10px; font-size:12px; cursor:pointer;
+    text-align:left; flex-shrink:0; }
+  .addbtn:hover{ border-color:#3b82f6; color:#e6edf7; }
+  .addin{ width:100%; background:#0b1214; color:var(--txt); border:1px solid #3b82f6;
+    border-radius:9px; padding:7px 10px; font-size:12.5px; outline:none;
+    flex-shrink:0; }
+  .ritem .rt{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; }
+  .ritem .rn{ font-size:11px; color:var(--muted); flex-shrink:0; }
+  .dot{ width:8px; height:8px; border-radius:50%; flex-shrink:0; background:#64748b; }
+  .st-future{ color:#a5b4fc; } .st-planned{ color:#93c5fd; } .st-doing{ color:#fde68a; }
+  .st-review{ color:#f0abfc; } .st-done{ color:#86efac; } .st-loose{ color:#cbd5e1; }
+  .dot.st-future{ background:#a5b4fc; } .dot.st-planned{ background:#93c5fd; }
+  .dot.st-doing{ background:#fde68a; } .dot.st-review{ background:#f0abfc; }
+  .dot.st-done{ background:#86efac; } .dot.st-loose{ background:#64748b; }
+  .trowmini{ display:flex; align-items:center; gap:8px; padding:6px 9px;
+    border-radius:9px; background:#131a29; border:1px solid var(--line);
+    font-size:12px; cursor:grab; min-width:0; }
+  .trowmini .rt{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; }
+  .trowmini .rn{ color:var(--muted); flex-shrink:0; }
   .col.over{ border-color:#3b82f6; background:rgba(29,42,68,.55); }
   .colhead{ display:flex; align-items:baseline; gap:8px; font-size:12px;
     font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:#cbd5e1; }
@@ -106,11 +156,16 @@ _HTML = r"""<!DOCTYPE html>
   .col.s-future .colhead{ color:#a5b4fc; } .col.s-planned .colhead{ color:#93c5fd; }
   .col.s-doing .colhead{ color:#fde68a; } .col.s-review .colhead{ color:#f0abfc; }
   .col.s-done .colhead{ color:#86efac; }
-  .lcard{ display:flex; flex-direction:column; gap:8px; padding:11px 12px;
+  .lcard{ display:flex; flex-direction:column; gap:7px; padding:10px 12px;
     border-radius:13px; background:linear-gradient(150deg,var(--surf1),var(--surf2));
     border:1px solid var(--line); box-shadow:0 6px 16px rgba(0,0,0,.35);
-    cursor:grab; }
-  .lcard.over{ border-color:#3b82f6; }
+    cursor:pointer; flex-shrink:0; }
+  .lcard:hover{ border-color:#3b82f6; }
+  .lcard.over{ border-color:#3b82f6; background:#1b2740; }
+  .lgoal{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    overflow:hidden; }
+  .lmeta{ display:flex; gap:10px; font-size:11.5px; color:var(--muted); }
+  .col .tcard{ flex-shrink:0; }
   .ltitle{ font-size:13.5px; font-weight:700; color:#f4f7fc; word-break:break-word; }
   .lgoal{ font-size:12px; color:var(--muted); line-height:1.4; }
   .lprog{ display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
@@ -119,7 +174,7 @@ _HTML = r"""<!DOCTYPE html>
   .ltasks{ display:flex; flex-direction:column; gap:6px; }
   .col .tcard.mini{ width:auto; cursor:grab; }
 
-  #treewrap{ overflow:auto; border-radius:15px; border:1px solid #1f293c;
+  #treewrap{ flex:1; min-height:0; overflow:auto; border-radius:15px; border:1px solid #1f293c;
     padding:2px; background:
       radial-gradient(circle at 1px 1px, rgba(148,163,184,.10) 1px, transparent 0) 0 0/22px 22px,
       linear-gradient(180deg,#0e1626,#0b1214); }
@@ -180,7 +235,7 @@ _HTML = r"""<!DOCTYPE html>
   <div class="cycband" id="cycband"></div>
   <div id="board"></div>
   <div id="treewrap" style="display:none"><div id="treeinner"></div></div>
-  <div id="timeline" style="display:none"></div>
+  <div id="timeline" style="display:none; flex:1; min-height:0; overflow:auto"></div>
   <div id="veil" onclick="closePicker()"></div>
   <div id="picker"></div>
 
@@ -191,6 +246,10 @@ let L = {};
 let VIEW = 'board';
 let EDITS = [];
 let PICK = null;
+let SPACE = null;   // null = the project's lines; a line's uuid or LOOSE = one space
+let TP = [];        // inside a space, the task opened and its ancestors: its subtasks
+const TMP = {};     // ids given to what was just created here, until the store's arrive
+const LOOSE = '__loose';
 const STEP_T = {};
 
 function lb(k,d){ const v=L&&L[k]; return (v===undefined||v===null||v==='')?(d||''):v; }
@@ -210,10 +269,43 @@ function setLabels(json){ try{ L=JSON.parse(json)||{}; }catch(e){ L={}; }
 window.setLabels = setLabels;
 
 function setState(json){
+  const prevProject=S.project;
   try{ const s=JSON.parse(json); if(s && typeof s==='object') S=Object.assign(
     {project:'',tasks:[],missing:{},events:[],lines:[],
      line_states:['future','planned','doing','review','done']}, s); }catch(e){ return; }
+  const real=(id)=>{ const m=TMP[id]; if(!m) return id;
+    const hit=m.kind==='line' ? (S.lines||[]).find(l=>l.title===m.title)
+      : S.tasks.find(t=>t.title===m.title && (t.parent||'')===real(m.parent));
+    return hit?hit.uuid:id; };
+  if(SPACE) SPACE=real(SPACE);
+  TP=TP.map(real);
+  if(S.project!==prevProject || (SPACE && SPACE!==LOOSE && !lineU(SPACE))){ SPACE=null; TP=[]; }
+  const cut=TP.findIndex(u=>!byU(u)); if(cut>=0) TP=TP.slice(0,cut);
   render(); }
+function openSpace(u){ SPACE=u||null; TP=[]; render(); }
+function openTask(u){
+  const t=byU(u); if(!t) return;
+  const path=[]; let cur=t, guard=0;
+  while(cur && guard++<50){ path.unshift(cur.uuid); cur=byU(cur.parent); }
+  const k=knownLines(); SPACE=(t.line && k.has(t.line))?t.line:LOOSE; TP=path; render(); }
+function openDepth(i){ TP=TP.slice(0,i); render(); }
+window.openTask = openTask;
+function kids(u){ return S.tasks.filter(t=>t.parent===u); }
+function subtree(u){ const out=[]; const st=[u]; const seen=new Set([u]);
+  while(st.length){ const c=st.pop(); kids(c).forEach(t=>{ if(!seen.has(t.uuid)){
+    seen.add(t.uuid); out.push(t); st.push(t.uuid); } }); }
+  return out; }
+function topOf(t){ return !t.parent || !byU(t.parent); }
+window.openSpace = openSpace;
+function knownLines(){ return new Set((S.lines||[]).map(l=>l.uuid)); }
+function inSpace(t, sp){ const k=knownLines();
+  return sp===LOOSE ? (!t.line || !k.has(t.line)) : t.line===sp; }
+function scoped(){
+  if(TP.length) return subtree(TP[TP.length-1]);
+  return SPACE ? S.tasks.filter(t=>inSpace(t,SPACE)) : S.tasks; }
+function here(){
+  if(TP.length) return kids(TP[TP.length-1]);
+  return S.tasks.filter(t=>inSpace(t,SPACE) && topOf(t)); }
 window.setState = setState;
 
 function showView(v){ if(['board','tree','timeline'].indexOf(v)>=0){ VIEW=v; render(); } }
@@ -439,10 +531,7 @@ function render(){
   boardEl.style.display = VIEW==='board' ? 'flex' : 'none';
   treeEl.style.display  = VIEW==='tree'  ? 'block' : 'none';
   tlEl.style.display    = VIEW==='timeline' ? 'block' : 'none';
-  document.getElementById('ptitle').textContent =
-    (VIEW==='timeline'?'🕒 ':(VIEW==='tree'?'🕸 ':'🧩 '))+(S.project||'');
-  document.getElementById('psub').textContent =
-    fmt('subcount','{n} task(s)',{n:S.tasks.length});
+  renderHead();
   const comps=sccs();
   const cyc=new Set(); comps.forEach(c=>c.forEach(u=>cyc.add(u)));
   const band=document.getElementById('cycband');
@@ -459,19 +548,177 @@ function render(){
   else renderTimeline();
 }
 
-function lineCard(l, cyc){
-  const mine=S.tasks.filter(t=>t.line===l.uuid);
+function renderHead(){
+  const ico=(VIEW==='timeline'?'🕒 ':(VIEW==='tree'?'🕸 ':'🧩 '));
+  const h=document.querySelector('.head');
+  const n=scoped().length;
+  if(!SPACE){
+    h.innerHTML='<h2>'+esc(ico+(S.project||''))+'</h2><span class="sub">'
+      +esc(fmt('subcount','{n} task(s)',{n:n}))+' · '
+      +esc(fmt('lines_count','{n} line(s)',{n:(S.lines||[]).length}))+'</span>';
+    return;
+  }
+  const l=SPACE===LOOSE?null:lineU(SPACE);
+  const st=l?l.state:'loose';
+  const lname=l?(l.title||''):lb('col_loose','Loose tasks');
+  let crumbs='<button class="crumb" onclick="openSpace(null)" title="'
+    +esc(lb('back_tip',''))+'">‹ '+esc(S.project||'')+'</button>';
+  if(TP.length){
+    crumbs+='<button class="crumb" onclick="openDepth(0)">'+esc(lname)+'</button>';
+    TP.slice(0,-1).forEach((u,i)=>{ crumbs+='<button class="crumb" onclick="openDepth('+(i+1)+')">'
+      +esc((byU(u)||{}).title||'')+'</button>'; });
+    const cur=byU(TP[TP.length-1])||{};
+    h.innerHTML=crumbs+'<h2>'+esc(ico+(cur.title||''))+'</h2>'
+      +'<span class="stchip st-'+esc(st)+'">'+(parseInt(cur.progress)||0)+'%</span>'
+      +'<span class="sub">'+esc(fmt('subtasks_n','{n} subtask(s)',{n:kids(cur.uuid).length}))+'</span>'
+      +(cur.description?'<span class="hgoal" title="'+esc(cur.description)+'">— '+esc(cur.description)+'</span>':'');
+    return;
+  }
+  h.innerHTML=crumbs
+    +'<h2>'+esc(ico+lname)+'</h2>'
+    +'<span class="stchip st-'+esc(st)+'">'+esc(l?colName(st):lb('col_loose','Loose'))+'</span>'
+    +'<span class="sub">'+esc(fmt('subcount','{n} task(s)',{n:n}))+'</span>'
+    +(l&&l.goal?'<span class="hgoal" title="'+esc(l.goal)+'">— '+esc(l.goal)+'</span>':'');
+}
+function lineStats(u){
+  const mine=S.tasks.filter(t=>inSpace(t,u));
   const fin=mine.filter(t=>(parseInt(t.progress)||0)>=100).length;
   const pct=mine.length?Math.round(mine.reduce((a,t)=>a+(parseInt(t.progress)||0),0)/mine.length):0;
+  const blocked=mine.filter(t=>{ const g=depGate(t); return g && !g.go
+    && (parseInt(t.progress)||0)<100; }).length;
+  return {n:mine.length, fin:fin, pct:pct, blocked:blocked};
+}
+function lineCard(l, cyc){
+  const s_=lineStats(l.uuid);
   return '<div class="lcard" draggable="true" data-line="'+esc(l.uuid)+'"'
+    +' title="'+esc(lb('open_line_tip',''))+'"'
+    +' onclick="openSpace(\''+esc(l.uuid)+'\')"'
     +' ondragstart="dragStart(event,\'line\',\''+esc(l.uuid)+'\')"'
     +' ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
     +' ondrop="dropOnLine(event,\''+esc(l.uuid)+'\')">'
     +'<div class="ltitle">'+esc(l.title||'')+'</div>'
     +(l.goal?'<div class="lgoal">'+esc(l.goal)+'</div>':'')
-    +'<div class="lprog"><span class="lbar"><i style="width:'+pct+'%"></i></span>'
-    +esc(fmt('line_tasks','{k}/{n} tasks',{k:fin,n:mine.length}))+'</div>'
-    +'<div class="ltasks">'+mine.map(t=>taskDrag(t,cyc)).join('')+'</div></div>';
+    +'<div class="lprog"><span class="lbar"><i style="width:'+s_.pct+'%"></i></span>'
+    +esc(fmt('line_tasks','{k}/{n} tasks',{k:s_.fin,n:s_.n}))+'</div>'
+    +(s_.blocked?'<div class="lmeta"><span>⛔ '+esc(fmt('line_blocked','{n} blocked',{n:s_.blocked}))
+      +'</span></div>':'')
+    +'</div>';
+}
+function looseRow(t){
+  return '<div class="trowmini" draggable="true" title="'+esc(t.title||'')+'"'
+    +' ondragstart="dragStart(event,\'task\',\''+esc(t.uuid)+'\')">'
+    +'<span class="rt">'+esc(t.title||'')+'</span><span class="rn">'
+    +(parseInt(t.progress)||0)+'%</span></div>';
+}
+function progCol(t){ const p=parseInt(t.progress)||0;
+  return p>=100?'finished':(p>0?'inprogress':'todo'); }
+function dropOnProg(ev, col){
+  ev.preventDefault(); ev.stopPropagation();
+  document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));
+  const d=DRAG; DRAG=null; if(!d || d.kind!=='task') return;
+  const t=byU(d.u); if(!t || progCol(t)===col) return;
+  const p=parseInt(t.progress)||0;
+  t.progress = col==='todo'?0:(col==='finished'?100:(p>=100?95:5));
+  queueEdit(d.u,'progress',t.progress); render();
+}
+function dropOnSpace(ev, u){
+  ev.preventDefault(); ev.stopPropagation();
+  document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));
+  const d=DRAG; DRAG=null; if(!d || d.kind!=='task') return;
+  const t=byU(d.u); const to=(u===LOOSE)?'':u;
+  if(!t || ((t.line||'')===to && topOf(t))) return;
+  if(t.parent){ t.parent=''; queueEdit(d.u,'parent',''); }
+  t.line=to; queueEdit(d.u,'line',to); subtree(d.u).forEach(x=>{ x.line=to; }); render();
+}
+function renderRail(){
+  const items=[];
+  const lines=S.lines||[];
+  (S.line_states||[]).forEach(st=>{
+    lines.filter(l=>l.state===st).forEach(l=>{
+      const s_=lineStats(l.uuid);
+      items.push('<div class="ritem'+(SPACE===l.uuid?' on':'')+'" data-space="'+esc(l.uuid)+'"'
+        +' onclick="openSpace(\''+esc(l.uuid)+'\')"'
+        +' ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+        +' ondrop="dropOnSpace(event,\''+esc(l.uuid)+'\')" title="'+esc(colName(st))+'">'
+        +'<span class="dot st-'+esc(st)+'"></span><span class="rt">'+esc(l.title||'')
+        +'</span><span class="rn">'+s_.fin+'/'+s_.n+'</span></div>');
+    });
+  });
+  const ls=lineStats(LOOSE);
+  items.push('<div class="ritem'+(SPACE===LOOSE?' on':'')+'" data-space="'+LOOSE+'"'
+    +' onclick="openSpace(\''+LOOSE+'\')"'
+    +' ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+    +' ondrop="dropOnSpace(event,\''+LOOSE+'\')">'
+    +'<span class="dot st-loose"></span><span class="rt">'+esc(lb('col_loose','Loose tasks'))
+    +'</span><span class="rn">'+ls.fin+'/'+ls.n+'</span></div>');
+  return '<div class="rail"><div class="rhead">'+esc(lb('rail_head','Lines'))+'</div>'
+    +items.join('')+'</div>';
+}
+function addInline(btn, kind){
+  const inp=document.createElement('input');
+  inp.className='addin';
+  inp.placeholder=kind==='line'?lb('new_line_ph','New line…'):lb('new_task_ph','New task…');
+  btn.replaceWith(inp); inp.focus();
+  let done=false;
+  const finish=(save)=>{ if(done) return; done=true;
+    const title=inp.value.trim();
+    if(save && title){
+      const v={title:title};
+      if(kind==='task'){ v.line=(SPACE&&SPACE!==LOOSE)?SPACE:'';
+        v.parent=TP.length?TP[TP.length-1]:''; }
+      const tmp='new-'+Date.now();
+      v.tmp=tmp; TMP[tmp]={kind:kind, title:title, line:v.line||'', parent:v.parent||''};
+      EDITS.push({uuid:'', id:'', rev:1, project:S.project,
+                  field:kind==='line'?'new_line':'new_task', value:v});
+      if(kind==='line') (S.lines=S.lines||[]).push({uuid:tmp,title:title,goal:'',state:'planned'});
+      else S.tasks.push({uuid:tmp,id:tmp,title:title,progress:0,priority:'Media',deps:[],
+                         line:v.line,parent:v.parent,description:''});
+    }
+    render(); };
+  inp.addEventListener('keydown',e=>{ if(e.key==='Enter') finish(true);
+    else if(e.key==='Escape') finish(false); });
+  inp.addEventListener('blur',()=>finish(true));
+}
+window.addInline = addInline;
+function dropOnTask(ev, u){
+  ev.preventDefault(); ev.stopPropagation();
+  document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));
+  const d=DRAG; DRAG=null; if(!d || d.kind!=='task' || d.u===u) return;
+  const t=byU(d.u), to=byU(u); if(!t || !to || t.parent===u) return;
+  if(subtree(d.u).some(x=>x.uuid===u)) return;     // never under its own subtask
+  t.parent=u; queueEdit(d.u,'parent',u);
+  if((t.line||'')!==(to.line||'')){ t.line=to.line||''; queueEdit(d.u,'line',t.line); }
+  render();
+}
+function spaceCard(t, cyc){
+  const ks=kids(t.uuid);
+  const kf=ks.filter(x=>(parseInt(x.progress)||0)>=100).length;
+  return '<div draggable="true" data-task="'+esc(t.uuid)+'"'
+    +' ondragstart="dragStart(event,\'task\',\''+esc(t.uuid)+'\')"'
+    +' ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+    +' ondrop="dropOnTask(event,\''+esc(t.uuid)+'\')">'
+    +cardHtml(t,cyc.has(t.uuid),false)
+      .replace('<div class="chips">','<div class="chips"><span class="chip sub" title="'
+        +esc(lb('open_task_tip',''))+'" onclick="openTask(\''+esc(t.uuid)+'\')">▸ '
+        +(ks.length?(kf+'/'+ks.length):'')+'</span>')
+    +'</div>';
+}
+function renderSpace(cyc){
+  const el=document.getElementById('board');
+  const mine=here();
+  const cols=['todo','inprogress','finished'].map(c=>{
+    const here=mine.filter(t=>progCol(t)===c);
+    return '<div class="col s-'+c+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+      +' ondrop="dropOnProg(event,\''+c+'\')"><div class="colhead">'
+      +esc(({todo:lb('col_todo','To do'), inprogress:lb('col_inprogress','In progress'),
+             finished:lb('col_finished','Finished')})[c])+'<span class="n">'+here.length+'</span></div>'
+      +(c==='todo'?'<button class="addbtn" onclick="addInline(this,\'task\')">+ '
+        +esc(TP.length?lb('add_subtask','Subtask'):lb('add_task','Task'))+'</button>':'')
+      +(here.length?here.map(t=>spaceCard(t,cyc)).join('')
+        :(c==='todo'?'':'<div class="colempty">'+esc(lb('space_empty','Nothing here.'))+'</div>'))
+      +'</div>';
+  });
+  el.innerHTML=renderRail()+'<div class="cols" style="--n:3">'+cols.join('')+'</div>';
 }
 function taskDrag(t, cyc){
   return '<div draggable="true" ondragstart="dragStart(event,\'task\',\''+esc(t.uuid)+'\')">'
@@ -483,41 +730,44 @@ function colName(st){
            done:lb('col_done','Done')})[st] || st;
 }
 function renderBoard(cyc){
+  if(SPACE){ renderSpace(cyc); return; }
   const el=document.getElementById('board');
   const lines=S.lines||[];
-  if(!S.tasks.length && !lines.length){ el.innerHTML='<div class="empty">'
-    +esc(lb('board_empty','No tasks in this project.'))+'</div>'; return; }
-  const known=new Set(lines.map(l=>l.uuid));
-  const loose=S.tasks.filter(t=>!t.line || !known.has(t.line));
+  const loose=S.tasks.filter(t=>inSpace(t,LOOSE) && topOf(t));
   const cols=[];
   {
     cols.push('<div class="col s-loose" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
       +' ondrop="dropOnCol(event,\'loose\')"><div class="colhead">'
-      +esc(lb('col_loose','Loose tasks'))+'<span class="n">'+loose.length+'</span></div>'
-      +loose.map(t=>taskDrag(t,cyc)).join('')+'</div>');
+      +'<span style="cursor:pointer" onclick="openSpace(\''+LOOSE+'\')" title="'
+      +esc(lb('open_line_tip',''))+'">'+esc(lb('col_loose','Loose tasks'))+' ›</span>'
+      +'<span class="n">'+loose.length+'</span></div>'
+      +loose.map(looseRow).join('')+'</div>');
   }
   (S.line_states||[]).forEach(st=>{
     const here=lines.filter(l=>l.state===st);
     cols.push('<div class="col s-'+esc(st)+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
       +' ondrop="dropOnCol(event,\''+esc(st)+'\')"><div class="colhead">'
       +esc(colName(st))+'<span class="n">'+here.length+'</span></div>'
+      +(st==='planned'?'<button class="addbtn" onclick="addInline(this,\'line\')">+ '
+        +esc(lb('add_line','Line'))+'</button>':'')
       +here.map(l=>lineCard(l,cyc)).join('')+'</div>');
   });
-  el.innerHTML=cols.join('');
+  el.innerHTML='<div class="cols" style="--n:'+cols.length+'">'+cols.join('')+'</div>';
 }
 
 function renderTree(cyc,comps){
+  const TS=scoped();
   const inner=document.getElementById('treeinner');
-  if(!S.tasks.length){ inner.style.width='auto'; inner.style.height='auto';
+  if(!TS.length){ inner.style.width='auto'; inner.style.height='auto';
     inner.innerHTML='<div class="empty">'+esc(lb('board_empty','No tasks in this project.'))+'</div>'; return; }
-  const live={}; S.tasks.forEach(t=>live[t.uuid]=t);
+  const live={}; TS.forEach(t=>live[t.uuid]=t);
   const inComp={}; comps.forEach((c,i)=>c.forEach(u=>inComp[u]=i));
 
   const par={};
   function find(x){ while(par[x]!==x){ par[x]=par[par[x]]; x=par[x]; } return x; }
-  S.tasks.forEach(t=>{ if(t.uuid) par[t.uuid]=t.uuid; });
+  TS.forEach(t=>{ if(t.uuid) par[t.uuid]=t.uuid; });
   Object.keys(S.missing).forEach(d=>{ par[d]=d; });
-  S.tasks.forEach(t=>(t.deps||[]).forEach(d=>{
+  TS.forEach(t=>(t.deps||[]).forEach(d=>{
     if(par[d]!==undefined && par[t.uuid]!==undefined){
       const a=find(t.uuid), b=find(d); if(a!==b) par[a]=b;
     }}));
@@ -538,7 +788,7 @@ function renderTree(cyc,comps){
     const m=Math.max(...ds.map(d=>live[d]?lvl(d,seen):0));
     level[u]=m+1; return m+1;
   }
-  S.tasks.forEach(t=>lvl(t.uuid,new Set()));
+  TS.forEach(t=>lvl(t.uuid,new Set()));
 
   const nodeW=200, nodeMidY=40, colW=330, rowH=104, padX=14, padY=14, bandGap=30;
   const pos={}; let y=padY, maxX=padX+nodeW;
@@ -562,7 +812,7 @@ function renderTree(cyc,comps){
   const W=Math.max(maxX+padX, 560), H=Math.max(y+padY, 120);
 
   let conns='';
-  S.tasks.forEach(t=>{
+  TS.forEach(t=>{
     (t.deps||[]).forEach(d=>{
       if(!pos[d]||!pos[t.uuid]) return;
       const x1=pos[d].x+nodeW, y1=pos[d].y+nodeMidY;
@@ -577,7 +827,7 @@ function renderTree(cyc,comps){
     });
   });
   let nodes='';
-  S.tasks.forEach(t=>{ const p=pos[t.uuid]; if(!p) return;
+  TS.forEach(t=>{ const p=pos[t.uuid]; if(!p) return;
     nodes+='<div style="left:'+p.x+'px;top:'+p.y+'px;position:absolute;width:'
       +nodeW+'px">'+cardHtml(t,cyc.has(t.uuid),true)+'</div>'; });
   Object.keys(S.missing).forEach(d=>{ const p=pos[d]; if(!p) return;
@@ -599,7 +849,9 @@ function renderTree(cyc,comps){
 
 function renderTimeline(){
   const el=document.getElementById('timeline');
-  const evs=S.events||[];
+  let evs=S.events||[];
+  if(SPACE){ const mine=new Set(scoped().map(t=>t.uuid)); mine.add(SPACE);
+    evs=evs.filter(e=>mine.has(e.task)); }
   if(!evs.length){ el.innerHTML='<div class="empty">'
     +esc(lb('timeline_empty','Nothing has happened in this project yet.'))+'</div>'; return; }
   const ICO={task_created:'➕',task_updated:'✏️',task_deleted:'🗑',

@@ -3189,5 +3189,21 @@
   "code.view_board": "The project's board: its lines of work and their tasks",
   "code.board_no_project": "Open a project to see its board.",
   "code.project_sensed": "This conversation is working in the project at {path}: its memory and board come with it from now on.",
-  "code.repo_not_project": "This turn worked in {path}, a repository that is not a project yet. Open it in Code to give it a name, a memory and a board."
+  "code.repo_not_project": "This turn worked in {path}, a repository that is not a project yet. Open it in Code to give it a name, a memory and a board.",
+  "proj.lines_count": "{n} line(s)",
+  "proj.back_tip": "Back to the project's lines",
+  "proj.open_line_tip": "Open it as its own space",
+  "proj.line_blocked": "{n} blocked",
+  "proj.rail_head": "Lines",
+  "proj.col_todo": "To do",
+  "proj.col_inprogress": "In progress",
+  "proj.col_finished": "Finished",
+  "proj.space_empty": "Nothing here: drag a task in.",
+  "proj.subtasks_n": "{n} subtask(s)",
+  "proj.open_task_tip": "Open its subtasks as their own space",
+  "proj.add_task": "Task",
+  "proj.add_subtask": "Subtask",
+  "proj.add_line": "Line",
+  "proj.new_task_ph": "New task… (Enter)",
+  "proj.new_line_ph": "New line… (Enter)"
 }
