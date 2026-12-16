@@ -4506,25 +4506,64 @@ def _no_terminal():
                      "and exec_command run here without a terminal."}
 
 
+def _turn_fence():
+    f = getattr(_TURN_SESSION, "fence", None)
+    if f:
+        return f
+    tid = _turn_id_here()
+    while tid:
+        snap = _TURN_SNAPSHOTS.get(tid)
+        if snap is not None:
+            return snap.get("fence") or None
+        tid = tid.rsplit("~", 1)[0] if "~" in tid else ""
+    jid = getattr(hoplita_background.CURRENT, "job", "") or ""
+    if jid:
+        job = hoplita_background._JOBS.get(jid) or {}
+        return _TAB_FENCE.get(job.get("tab") or "") or _TAB_FENCE.get(job.get("conv") or "")
+    return None
+
+
 def tool_run_command(command, cwd=None, timeout=60):
-    cwd = _cmd_cwd(cwd)
+    import hoplita_fence
+    import signal as _sig
+    cwd = _cmd_cwd(cwd) or os.getcwd()
     for danger in ('rm -rf /', 'format c:', 'mkfs', 'dd if=/dev/zero'):
         if danger in command.lower():
             return {"error": "Blocked"}
+    fence = _turn_fence()
+    why = hoplita_fence.refusal(fence)
+    if why:
+        return {"error": why}
+    kw = {}
+    if fence:
+        kw["preexec_fn"] = hoplita_fence.preexec(fence)
+    elif os.name == "posix":
+        kw["start_new_session"] = True
     try:
-        r = subprocess.run(command, shell=True, capture_output=True, text=True,
-                           **__import__("hoplita_paths").no_console(),
-                           timeout=timeout, cwd=cwd or os.getcwd())
-        return {"exit_code": r.returncode,
-                "stdout": r.stdout[-5000:], "stderr": r.stderr[-2000:]}
-    except subprocess.TimeoutExpired:
-        return {"error": f"Timeout ({timeout}s)"}
+        p = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, cwd=cwd, **kw,
+                             **__import__("hoplita_paths").no_console())
+        try:
+            so, se = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, _sig.SIGKILL) if os.name == "posix" else p.kill()
+            except Exception:
+                p.kill()
+            p.communicate()
+            return {"error": f"Timeout ({timeout}s)"}
+        out = {"exit_code": p.returncode, "stdout": (so or "")[-5000:],
+               "stderr": (se or "")[-2000:]}
+        if fence:
+            out["fence"] = hoplita_fence.describe(fence)
+        return out
     except Exception as e:
         return {"error": str(e)}
 
 
 def tool_exec_command(command, cwd=None, timeout=600):
-    return hoplita_background.run_shell(command, _cmd_cwd(cwd), timeout)
+    return hoplita_background.run_shell(command, _cmd_cwd(cwd), timeout,
+                                        fence=_turn_fence())
 
 
 def _turn_conv_tab(turn_id=""):
@@ -7069,8 +7108,19 @@ _THIS_SESSION = ("this", "this one", "current", "esta", "esta conversacion",
 
 
 def _set_turn_session(uuid_, code_project="", conv="", rag_docs=0, images=None,
-                      job=""):
+                      job="", fence=None):
     _TURN_SESSION.uuid = (uuid_ or "").strip()
+    if fence:
+        fence = dict(fence, write=list(fence.get("write") or []))
+        _proj = (code_project or "").strip()
+        if _proj and os.path.isdir(_proj) and _proj not in fence["write"]:
+            fence["write"].append(_proj)
+    _TURN_SESSION.fence = fence or None
+    if (conv or "").strip():
+        if fence:
+            _TAB_FENCE[(conv or "").strip()] = fence
+        else:
+            _TAB_FENCE.pop((conv or "").strip(), None)
     _TURN_SESSION.job = (job or "").strip()
     _TURN_SESSION.project = (code_project or "").strip()
     _TURN_SESSION.rag_docs = int(rag_docs or 0)
@@ -7081,7 +7131,8 @@ def _set_turn_session(uuid_, code_project="", conv="", rag_docs=0, images=None,
 
 _TURN_SNAPSHOTS = {}
 _TURN_SNAPSHOT_FIELDS = ("uuid", "project", "rag_docs", "images", "conv", "tab",
-                         "job")
+                         "job", "fence")
+_TAB_FENCE = {}
 
 
 def _turn_snapshot_file(turn_id):
@@ -11903,7 +11954,7 @@ def register_tools():
                                        a.get("first", ""), a.get("context", ""))},
         "search_web":             {"desc": "For anything you need to know AND DO NOT ALREADY HAVE. If one of the user's saved SKILLS covers this, use that instead — a skill exists precisely because the generic web answer was not good enough, and a saved skill beats a search every time. Check the user's saved memory first — it is in front of you and it is authoritative about their world: who the people in their life are, what they decided, what they own. No web search can confirm those, and going to the web for them makes you answer 'I could not verify it' about something you were told. For everything else — who, what, when, how much, does it exist — this is the default. One request, and it usually comes back already written with citations. Returns 'kind':'answer' (an answer with sources) or 'kind':'sources' (raw sources you must synthesize yourself) — check the 'provider'/'kind' field. Try this BEFORE browse_web, which drives a real browser and costs minutes.",
                                    "fn": lambda a: tool_search_web(a["query"])},
-        "run_command":            {"desc": f"Run a command ({platform.system()}) in a terminal of this conversation that the person sees (`tab`: its number or name, from terminal_tabs; the first when omitted, opened if there is none). A terminal held by a program (an ssh session inside a program, an editor, an interactive agent) refuses it: talk to that program with terminal_type. Pass `timeout` in SECONDS for anything that is not instant — an install, a build, a migration, a test suite. When it is cut short you get exit_code -1 with only part of the output: that is the clock running out, NOT the command failing, so re-run it with a bigger timeout instead of concluding anything from the fragment.",
+        "run_command":            {"desc": f"Run a command ({platform.system()}) in a terminal of this conversation that the person sees (`tab`: its number or name, from terminal_tabs; the first when omitted, opened if there is none). A terminal held by a program (an ssh session inside a program, an editor, an interactive agent) refuses it: talk to that program with terminal_type. Pass `timeout` in SECONDS for anything that is not instant — an install, a build, a migration, a test suite. When it is cut short you get exit_code -1 with only part of the output: that is the clock running out, NOT the command failing, so re-run it with a bigger timeout instead of concluding anything from the fragment. In a tab whose commands are fenced the result says the fence (`fence`), and a write outside it is refused by the system: that is the person's decision, not something to work around.",
                                    "fn": lambda a: tool_run_command(a["command"], a.get("cwd"), a.get("timeout", 60))},
         "terminal_tabs":          {"desc": "List the terminals of this conversation (the person's Terminal page shows them as tabs): each one's number, name, what holds it (shell, ssh, or the program running) and its last line. A terminal's number is its own for as long as it lives and is never given to another in the conversation. Other conversations' terminals are not reachable.",
                                    "fn": lambda a: _no_terminal()},
@@ -11913,7 +11964,7 @@ def register_tools():
                                    "fn": lambda a: _no_terminal()},
         "terminal_screen":        {"desc": "Read what a terminal of this conversation shows right now, whatever program drew it, after `wait` seconds (default 0). Use it to follow a program you typed into with terminal_type.",
                                    "fn": lambda a: _no_terminal()},
-        "exec_command":           {"desc": "Run a shell command ON ITS OWN, outside the shared terminal: nobody watches it, its whole output goes to a file (the tail comes back with exit_code, duration_s and output_path), and several can run at once. Use it for checks, builds, test suites and anything the person does not need to see run; run_command is the terminal the person watches and works in with you. For something long, start it with background_run(tool='exec_command', ...) and go on.",
+        "exec_command":           {"desc": "Run a shell command ON ITS OWN, outside the shared terminal: nobody watches it, its whole output goes to a file (the tail comes back with exit_code, duration_s and output_path), and several can run at once. Use it for checks, builds, test suites and anything the person does not need to see run; run_command is the terminal the person watches and works in with you. For something long, start it with background_run(tool='exec_command', ...) and go on. In a tab whose commands are fenced the result says the fence (`fence`), and a write outside it is refused by the system: that is the person's decision, not something to work around.",
                                    "fn": lambda a: tool_exec_command(a["command"], a.get("cwd"), a.get("timeout", 600))},
         "background_run":         {"desc": "Run ANY tool in the background: it answers at once with a job id and the tool runs on its own; its result reaches you as a message when it lands — in this turn if you are still working, or as this conversation's next turn if you ended it. Use it for anything that takes long (a test suite, a build, a slow fetch, a long browse) so you keep working, or end your turn and get woken. Never wait for it by polling. background_stop(job_id) cancels it.",
                                    "fn": lambda a: tool_background_run(a["tool"], a.get("arguments") or {}, a.get("label", ""))},
@@ -14985,6 +15036,12 @@ def _save_firewall():
         print(f"[FIREWALL] Error saving: {e}")
 
 
+@app.get("/fence/state")
+def fence_state():
+    import hoplita_fence
+    return hoplita_fence.state()
+
+
 @app.get("/firewall")
 def get_firewall():
     return {"blocked": sorted(_blocked_tools),
@@ -17883,6 +17940,7 @@ class AgentTurnReq(BaseModel):
     pinned_skills: List[Dict[str, Any]] = []
     code_project: str = ""
     blocked_tools: List[str] = []
+    fence: Optional[Dict[str, Any]] = None
     engine: str = ""
     engine_session: str = ""
     engine_model: str = ""
@@ -18076,7 +18134,7 @@ def _agent_turn_events(req):
         _set_turn_session(req.session_uuid or "", req.code_project or "",
                           conv=req.session or "", rag_docs=req.rag_docs,
                           images=_attached_images_of(req.messages),
-                          job=req.job_id or "")
+                          job=req.job_id or "", fence=req.fence)
         _turn_snapshot_file(turn_id)
         _turn_messages_file(turn_id, req.messages)
         try:
@@ -22191,7 +22249,8 @@ if __name__ == "__main__":
         hoplita_background.configure(
             _hb(), run_fn=_background_run_tool,
             deliver_fn=_background_deliver, max_fn=_background_ceiling,
-            window_fn=_window_call)
+            window_fn=_window_call,
+            fence_fn=lambda conv, tab: _TAB_FENCE.get(tab or "") or _TAB_FENCE.get(conv or ""))
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()

@@ -42,13 +42,25 @@ _WAKE = threading.Event()
 CURRENT = threading.local()
 
 
-def configure(home, run_fn=None, deliver_fn=None, max_fn=None, window_fn=None):
-    global _HOME, _RUN, _DELIVER, _MAX, _WINDOW
+def configure(home, run_fn=None, deliver_fn=None, max_fn=None, window_fn=None,
+              fence_fn=None):
+    global _HOME, _RUN, _DELIVER, _MAX, _WINDOW, _FENCE
     _HOME = home or ""
     _RUN = run_fn
     _DELIVER = deliver_fn
     _MAX = max_fn
     _WINDOW = window_fn
+    _FENCE = fence_fn
+
+
+_FENCE = None
+
+
+def _fence_of(where):
+    try:
+        return _FENCE(*(where or ("", ""))) if _FENCE else None
+    except Exception:
+        return None
 
 
 def _path():
@@ -388,7 +400,8 @@ def _probe(probe, where=("", ""), still_s=0, wait_s=0, since=None):
             return _hash(st), pv, st
         if k == "command":
             r = run_shell(probe.get("command") or "", probe.get("cwd") or None,
-                          timeout=PROBE_TIMEOUT_S, capture_only=True)
+                          timeout=PROBE_TIMEOUT_S, capture_only=True,
+                          fence=_fence_of(where))
             st = {"exit_code": r.get("exit_code"), "output": r.get("output", "")}
             if r.get("error"):
                 st["error"] = r["error"]
@@ -699,7 +712,7 @@ def _text_lost(j):
             "Start it again if you still need it.")
 
 
-def run_shell(command, cwd=None, timeout=600, capture_only=False):
+def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
     command = (command or "").strip()
     if not command:
         return {"error": "empty command"}
@@ -719,7 +732,13 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False):
         kw.update(hoplita_paths.no_console())
     except Exception:
         pass
-    if os.name == "posix":
+    import hoplita_fence
+    why = hoplita_fence.refusal(fence)
+    if why:
+        return {"error": why}
+    if fence:
+        kw["preexec_fn"] = hoplita_fence.preexec(fence)
+    elif os.name == "posix":
         kw["start_new_session"] = True
     proc = None
     try:
@@ -758,6 +777,8 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False):
         rc = proc.returncode
         out = {"exit_code": rc, "output": text[-OUTPUT_TAIL:],
                "duration_s": round(_now() - t0, 1)}
+        if fence:
+            out["fence"] = hoplita_fence.describe(fence)
         if not capture_only:
             out["output_path"] = out_path
             if len(text) > OUTPUT_TAIL:

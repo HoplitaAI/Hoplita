@@ -3268,5 +3268,21 @@
   "fed.new_key_body": "{handle} now has a different key from the one you signed, so nothing is sent to it. Accept the new one only if you know it was reinstalled: a key that changed without that can be someone standing in between.",
   "fed.new_key_old": "Signed key:",
   "fed.new_key_new": "Key now:",
-  "fed.new_key_accept": "Accept the new key"
+  "fed.new_key_accept": "Accept the new key",
+  "fence.menu": "Fence this tab's commands…",
+  "fence.menu_on": "This tab's commands are fenced…",
+  "fence.title": "🔒 Fence of the tab «{tab}»",
+  "fence.hint": "The commands this conversation runs (run_command, exec_command, its terminals) are sealed by the operating system before they start: they and everything they start can read anything but write only in the folders below, and reach the network only if allowed. A command that goes wrong cannot reach past it. The tools that run inside HOPLITA itself are not processes and are governed by the firewall, not by this.",
+  "fence.unavailable": "This machine cannot fence commands: {why}. A fenced tab's commands are then refused, not run unfenced.",
+  "fence.on": "Fence this tab's commands",
+  "fence.folders": "Folders its commands may write in:",
+  "fence.always": "Always writable as well: the project open in the tab ({project}), the temporary folders, your caches (~/.cache, ~/.local, ~/.npm, ~/.cargo, ~/go…) and the terminal.",
+  "fence.no_project": "none open",
+  "fence.add": "Add folder…",
+  "fence.remove": "Remove",
+  "fence.net": "Allow the network",
+  "fence.restart_note": "A sealed process cannot be unsealed: when you save, this tab's terminals get a new shell under the new fence, and what ran in them ends. Each new command is sealed as it starts.",
+  "fence.set": "🔒 This tab's commands are fenced: {what}.",
+  "fence.cleared": "🔒 Fence removed: this tab's commands run unfenced.",
+  "fence.terminals_renewed": "Its {n} terminal(s) got a new shell under the fence."
 }

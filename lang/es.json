@@ -3268,5 +3268,21 @@
   "fed.new_key_body": "{handle} tiene ahora una clave distinta de la que firmaste, así que no se le envía nada. Acepta la nueva solo si sabes que se reinstaló: una clave que cambia sin eso puede ser alguien en medio.",
   "fed.new_key_old": "Clave firmada:",
   "fed.new_key_new": "Clave ahora:",
-  "fed.new_key_accept": "Aceptar la clave nueva"
+  "fed.new_key_accept": "Aceptar la clave nueva",
+  "fence.menu": "Encerrar los comandos de esta pestaña…",
+  "fence.menu_on": "Los comandos de esta pestaña están encerrados…",
+  "fence.title": "🔒 Encierro de la pestaña «{tab}»",
+  "fence.hint": "Los comandos que lanza esta conversación (run_command, exec_command, sus terminales) los sella el sistema operativo antes de arrancar: ellos y todo lo que lancen pueden leer cualquier cosa, pero solo escriben en las carpetas de abajo, y solo usan la red si se permite. Un comando que sale mal no puede pasar de ahí. Las herramientas que corren dentro del propio HOPLITA no son procesos; las gobierna el cortafuegos, no esto.",
+  "fence.unavailable": "Esta máquina no puede encerrar comandos: {why}. Los comandos de una pestaña encerrada se rechazan entonces, no se ejecutan sin encierro.",
+  "fence.on": "Encerrar los comandos de esta pestaña",
+  "fence.folders": "Carpetas donde pueden escribir sus comandos:",
+  "fence.always": "Se puede escribir siempre, además, en: el proyecto abierto en la pestaña ({project}), las carpetas temporales, tus cachés (~/.cache, ~/.local, ~/.npm, ~/.cargo, ~/go…) y la terminal.",
+  "fence.no_project": "ninguno abierto",
+  "fence.add": "Añadir carpeta…",
+  "fence.remove": "Quitar",
+  "fence.net": "Permitir la red",
+  "fence.restart_note": "Un proceso sellado no se puede desellar: al guardar, las terminales de esta pestaña reciben un shell nuevo con el encierro nuevo, y lo que corría en ellas termina. Cada comando nuevo se sella al arrancar.",
+  "fence.set": "🔒 Los comandos de esta pestaña están encerrados: {what}.",
+  "fence.cleared": "🔒 Encierro quitado: los comandos de esta pestaña corren sin encierro.",
+  "fence.terminals_renewed": "Sus {n} terminal(es) tienen un shell nuevo con el encierro."
 }

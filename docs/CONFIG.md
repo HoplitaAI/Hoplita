@@ -272,6 +272,10 @@ A conversation marked for review (the 🔍 on its card in History, or *Review an
 | `rehearse_model` | str | *(base)* | The model that runs the rehearsals: a pool alias. Empty = the base model, the one your turns run on |
 | `max_iterations` | int | `12` | Iterations of each rehearsal attempt |
 
+## The fence of a tab's commands
+
+Per tab, not in this file: right-click a chat tab → *Fence this tab's commands…*. A fenced tab's commands, and the shells of its terminals, are sealed by the kernel (Landlock) before they start: they read anything, write only in the folders given plus the tab's open project, the temporary folders and the user's caches, and with the network off open no TCP connection. A sealed process cannot be unsealed: changing the fence gives the tab's terminals a new shell. Linux 5.13+ (the network needs 6.7+); where it cannot fence, a fenced tab's commands are refused, never run unfenced. The tools that run inside the MCP are not processes and are not fenced: the firewall governs them. Saved with the session, sent with each turn as `fence`.
+
 ## `[AGENTIC]` — The tool loop
 
 | Key | Type | Default | What it does |

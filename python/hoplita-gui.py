@@ -1884,6 +1884,7 @@ class ChatCtx:
         self.engine_session = ""
         self.engine_model = ""
         self.blocked_tools = set()
+        self.fence = None
         self.code_bufs = {}
         self.code_bufs_order = []
         self.code_open_path = ""
@@ -3505,6 +3506,9 @@ class ChatAssistantWindow(QMainWindow):
         _nfw = len(getattr(ctx, "blocked_tools", ()) or ()) if ctx else 0
         act_fw = menu.addAction(
             "🛡 " + (t("fwtab.menu_n", n=_nfw) if _nfw else t("fwtab.menu")))
+        act_fence = menu.addAction(
+            "🔒 " + (t("fence.menu_on") if ctx is not None and getattr(ctx, "fence", None)
+                     else t("fence.menu")))
         menu.addSeparator()
         act_why = menu.addAction(t("why.menu"))
         menu.addSeparator()
@@ -3535,6 +3539,8 @@ class ChatAssistantWindow(QMainWindow):
                 self._set_log_mode(tab_id, acts_mode[chosen])
             elif chosen is act_fw:
                 self._edit_tab_firewall(tab_id)
+            elif chosen is act_fence:
+                self._edit_tab_fence(tab_id)
             elif chosen is act_copy:
                 _cs.send_copy(self, tab_id)
             elif chosen is act_invite:
@@ -3573,6 +3579,46 @@ class ChatAssistantWindow(QMainWindow):
         if not dlg.exec():
             return
         self._set_tab_firewall(tab_id, dlg.blocked())
+
+    def _edit_tab_fence(self, tab_id):
+        ctx = self._chat_ctxs.get(tab_id)
+        tab = self._tab_by_id(tab_id)
+        if ctx is None or tab is None:
+            return
+        try:
+            st = requests.get(f"{self._tab_url(ctx)}/fence/state", timeout=10).json()
+        except Exception:
+            import hoplita_fence
+            st = hoplita_fence.state()
+        from fence_dialog import FenceDialog
+        dlg = FenceDialog(self, tab.get("title", ""), getattr(ctx, "fence", None), st,
+                          project=getattr(ctx, "code_project", "") or "")
+        if not dlg.exec():
+            return
+        self._set_tab_fence(tab_id, dlg.fence())
+
+    def _set_tab_fence(self, tab_id, fence):
+        ctx = self._chat_ctxs.get(tab_id)
+        if ctx is None:
+            return
+        if (fence or None) == (getattr(ctx, "fence", None) or None):
+            return
+        ctx.fence = fence or None
+        n = 0
+        term = getattr(self, "terminal", None)
+        if term is not None:
+            try:
+                n = term.renew(tab_id) or 0
+            except Exception:
+                n = 0
+        import hoplita_fence
+        self.add_message(
+            (t("fence.set", what=hoplita_fence.describe(ctx.fence)) if ctx.fence
+             else t("fence.cleared"))
+            + ("\n" + t("fence.terminals_renewed", n=n) if n else ""), "system")
+        self._render_chat_tabs()
+        if getattr(ctx, "session_uuid", None):
+            self._persist_tab(tab_id, quiet=True)
 
     def _set_tab_firewall(self, tab_id, blocked):
         ctx = self._chat_ctxs.get(tab_id)
@@ -5474,8 +5520,11 @@ enabled = true
             if not _TQW:
                 TerminalWidget()
             u = UI
+            def _term_for(chat):
+                _cx = self._chat_ctxs.get(chat)
+                return TerminalWidget(fence=getattr(_cx, "fence", None) if _cx else None)
             self.terminal = TerminalTabs(
-                TerminalWidget,
+                _term_for,
                 labels={"of": t("term.of"), "new_tip": t("term.new_tip"),
                         "rename": t("term.rename"),
                         "rename_prompt": t("term.rename_prompt"),
@@ -8959,6 +9008,7 @@ enabled = true
             "local_only": bool(getattr(ctx, "local_only", False)),
             "qa_override": getattr(ctx, "qa_override", "") or "",
             "blocked_tools": sorted(getattr(ctx, "blocked_tools", ()) or ()),
+            "fence": getattr(ctx, "fence", None) or None,
             "engine": getattr(ctx, "engine", "") or "",
             "engine_session": getattr(ctx, "engine_session", "") or "",
             "engine_model": getattr(ctx, "engine_model", "") or "",
@@ -9529,6 +9579,7 @@ enabled = true
             ctx.local_only = bool(sess.get("local_only"))
             ctx.qa_override = sess.get("qa_override") or ""
             ctx.blocked_tools = set(sess.get("blocked_tools") or [])
+            ctx.fence = sess.get("fence") or None
             ctx.session_uuid = sess.get("uuid")
             ctx.job_id = sess.get("job_id") or ""
             ctx.job_name = sess.get("job_name") or ""
@@ -19525,13 +19576,15 @@ enabled = true
                     f"Duration: {dur}s\n"
                     f"Result:\n{str(result)[:2000]}"
                 )
-                self._mcp_call("add_note", {
-                    "category": "cmd_log",
-                    "title": log_title,
-                    "content": log_content
-                })
-            except:
-                pass
+                try:
+                    _res = json.loads(result) if isinstance(result, str) else result
+                    if isinstance(_res, dict) and _res.get("fence"):
+                        log_content += "\nFence: " + str(_res["fence"])
+                except Exception:
+                    pass
+                self.notes_manager.add_note("cmd_log", log_title, log_content)
+            except Exception as _e:
+                print(f"[CMD_LOG] not written: {_e}", file=sys.stderr)
         if tool_name == "alert":
             try:
                 data = json.loads(result) if isinstance(result, str) else result
@@ -20354,6 +20407,7 @@ enabled = true
         payload.setdefault("blocked_tools",
                            sorted(getattr(_c, "blocked_tools", ()) or ()))
         payload.setdefault("local_only", bool(getattr(_c, "local_only", False)))
+        payload.setdefault("fence", getattr(_c, "fence", None) or None)
         payload.setdefault("code_project", getattr(_c, "code_project", "") or "")
         payload.setdefault("engine", getattr(_c, "engine", "") or "")
         payload.setdefault("engine_session", getattr(_c, "engine_session", "") or "")

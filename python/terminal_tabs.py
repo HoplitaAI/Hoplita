@@ -163,7 +163,7 @@ class TerminalTabs(QWidget):
         def make():
             grp = self._groups.setdefault(chat, [])
             try:
-                w = self._make()
+                w = self._make(chat)
             except Exception as ex:
                 self.failed = f"{type(ex).__name__}: {ex}"
                 print(f"[TERMINAL] could not open a terminal: {self.failed}\n"
@@ -195,6 +195,30 @@ class TerminalTabs(QWidget):
             self.changed.emit()
             return True
         return self.on_gui(close)
+
+    def renew(self, chat):
+        def renew():
+            grp = self._groups.get(chat) or []
+            for e in grp:
+                try:
+                    w = self._make(chat)
+                except Exception as ex:
+                    print(f"[TERMINAL] could not renew a terminal: {ex}", file=sys.stderr)
+                    continue
+                old = e["w"]
+                self.stack.insertWidget(self.stack.indexOf(old), w)
+                e["w"] = w
+                try:
+                    old.shutdown()
+                except Exception:
+                    pass
+                self.stack.removeWidget(old)
+                old.deleteLater()
+            if chat == self._chat:
+                self._render()
+            self.changed.emit()
+            return len(grp)
+        return self.on_gui(renew)
 
     def drop_chat(self, chat):
         def drop():

@@ -78,14 +78,20 @@ def _shell_kind(shell_path):
 
 class PTYBackend:
 
-    def __init__(self, shell_cmd, cols=100, rows=30):
+    def __init__(self, shell_cmd, cols=100, rows=30, fence=None):
         self.shell_cmd = shell_cmd
+        self.fence = fence or None
         self.cols = cols
         self.rows = rows
         self.alive = False
         self._impl = None
 
     def start(self, on_output):
+        if self.fence:
+            import hoplita_fence
+            why = hoplita_fence.refusal(self.fence)
+            if why:
+                raise RuntimeError(why)
         if IS_LINUX_OR_MAC:
             self._start_unix(on_output)
         else:
@@ -113,6 +119,17 @@ class PTYBackend:
             for k in list(env.keys()):
                 if k.startswith("HOPLITA_VAULT_PASSWORD"):
                     del env[k]
+            if self.fence:
+                try:
+                    import hoplita_fence
+                    hoplita_fence.seal(self.fence)
+                    os.write(1, ("HOPLITA: this terminal is fenced, "
+                                 + hoplita_fence.describe(self.fence) + "\r\n").encode())
+                except Exception as e:
+                    os.write(1, f"HOPLITA: the fence could not be put on this terminal "
+                                f"({e}); it does not start unfenced.\r\n".encode())
+                    time.sleep(30)
+                    os._exit(126)
             try:
                 os.execvpe(shell[0], shell, env)
             except Exception:
@@ -518,7 +535,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
     _screen_req = pyqtSignal(object)
 
-    def __init__(self, parent=None, shell=None):
+    def __init__(self, parent=None, shell=None, fence=None):
         if not QWEBENGINE_AVAILABLE:
             raise RuntimeError(
                 f"PyQt6-WebEngine could not be imported.\n\n"
@@ -561,7 +578,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
         self.shell_cmd = shell or _default_shell()
         self.shell_kind = _shell_kind(self.shell_cmd)
-        self.pty = PTYBackend(self.shell_cmd, cols=100, rows=30)
+        self.pty = PTYBackend(self.shell_cmd, cols=100, rows=30, fence=fence)
         self.bridge = TerminalBridge(self.pty)
 
         self._capture = None
@@ -678,7 +695,11 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         clean = "\n".join(out).strip()
         if len(clean) > 5000:
             clean = clean[:5000] + "\n...[truncated to 5000 chars]"
-        return {"exit_code": exit_code, "output": clean}
+        out = {"exit_code": exit_code, "output": clean}
+        if self.pty.fence:
+            import hoplita_fence
+            out["fence"] = hoplita_fence.describe(self.pty.fence)
+        return out
 
     def foreground(self):
         impl = getattr(self.pty, "_impl", None)

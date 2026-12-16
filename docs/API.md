@@ -567,6 +567,10 @@ process.
 which build is answering — `{status, version, label, started, pid, source,
 platform, tools, tool_count, experience_count, notes_cats, cred_sites}`.
 
+## `GET /fence/state`
+
+What this machine can do with a tab's commands. `{"ok", "net", "abi", "why"}`: `ok` = it can fence them (Landlock), `net` = a fence can also close the network (Landlock ABI 4, Linux 6.7+), `why` = why not. A turn carries the tab's fence as `fence` in `/agent/turn`: `{"write": [folders], "net": bool}`, or null.
+
 ## `GET /firewall` · `POST /firewall`
 `{blocked: [...], all_tools: {name: description}}` and, to set it,
 `{blocked: [...]}`. The whole catalogue travels WITH its descriptions because
@@ -791,6 +795,7 @@ above lists the calls of this machine's own lent models in flight
 | Endpoint | Body → answer |
 |---|---|
 | `GET /tools` · `GET /health` | See above. |
+| `GET /fence/state` | See above. |
 | `GET /firewall` · `POST /firewall` | See above. |
 | `POST /reload-config` | `{}` → `{reloaded, api_model, api_url, warnings[]}`. Re-reads `config.ini` (see CONFIG.md); `warnings` says when a change needs a restart (`[MCP_SERVERS]`). |
 | `POST /shutdown` | Closes the vault and exits cleanly. From localhost only (403 otherwise). |
