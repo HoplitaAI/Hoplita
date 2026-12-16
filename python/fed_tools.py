@@ -1237,6 +1237,62 @@ def accept_contact_new_key(handle, new_fp):
     return {"ok": True, "handle": handle, "fingerprint": new_fp}
 
 
+_OLD_CHILD_KEYS_DONE = "old_child_keys_forgotten"
+
+
+def forget_old_child_keys_once():
+    try:
+        st, server_url, token = _require_session()
+    except Exception:
+        return None
+    if st.data.get(_OLD_CHILD_KEYS_DONE):
+        return None
+    try:
+        kids = {_h(k.get("handle")): k.get("public_key") or ""
+                for k in (fed.server_list_children(server_url, token).get("children") or [])}
+    except Exception:
+        return None
+    dropped, moved = [], []
+    with _TRUST_WRITE:
+        pins = st.data.setdefault("pinned_keys", {})
+        for handle, entry in list(pins.items()):
+            pub = (entry or {}).get("pub") or ""
+            if handle in kids:
+                if kids[handle] and kids[handle] != pub:
+                    old = _open_contact_att(st, handle, (entry or {}).get("att") or "") or {}
+                    try:
+                        sign_pub = fed.server_get_key(server_url, token, handle).get("sign_pub") or ""
+                    except Exception:
+                        sign_pub = ""
+                    att = _sign_contact(st, handle, kids[handle], sign_pub,
+                                        trust=old.get("trust"), verified=False)
+                    if att:
+                        pins.pop(handle, None)
+                        _pin_contact(st, handle, kids[handle], att)
+                        try:
+                            fed.server_attest_contact(server_url, token, handle, att)
+                        except Exception:
+                            pass
+                        moved.append(handle)
+                continue
+            try:
+                fed.server_get_key(server_url, token, handle)
+            except fed.FedServerError as e:
+                if getattr(e, "status", None) == 404:
+                    pins.pop(handle, None)
+                    dropped.append(handle)
+            except Exception:
+                pass
+        if pins or dropped:
+            st.data[_OLD_CHILD_KEYS_DONE] = True
+        st.save_data()
+    if dropped or moved:
+        print(f"[FED] old keys: {len(dropped)} gone from the server forgotten, "
+              f"{len(moved)} reinstalled children signed with their new key "
+              f"({', '.join(moved + dropped)})")
+    return {"dropped": dropped, "moved": moved}
+
+
 def _sign_grant(st, folder_id, peer, peer_pub):
     priv, _pub = _signing_keys(st)
     if not priv:
@@ -1330,29 +1386,6 @@ def _peer_sign_pub(st, server_url, token, handle):
         return ""
 
 
-def _child_reinstalled(st, server_url, token, handle, srv_pub, kr, old):
-    try:
-        kids = fed.server_list_children(server_url, token).get("children") or []
-    except Exception:
-        return False
-    if not any(_h(k.get("handle")) == handle and k.get("public_key") == srv_pub
-               for k in kids):
-        return False
-    att = _sign_contact(st, handle, srv_pub, kr.get("sign_pub") or "",
-                        trust=(old or {}).get("trust"), verified=False)
-    if not att:
-        return False
-    st.data.setdefault("pinned_keys", {}).pop(handle, None)
-    _pin_contact(st, handle, srv_pub, att)
-    try:
-        fed.server_attest_contact(server_url, token, handle, att)
-    except Exception:
-        pass
-    print(f"[FED] child '{handle}' came back with a new key "
-          f"({crypto.fingerprint(srv_pub)}): signed it in place of the old one")
-    return True
-
-
 def _trusted_pub(server_url, token, handle):
     handle = _h(handle)
     try:
@@ -1385,8 +1418,6 @@ def _trusted_pub(server_url, token, handle):
     if payload:
         if payload.get("peer_pub") == srv_pub:
             return srv_pub, None
-        if _child_reinstalled(st, server_url, token, handle, srv_pub, kr, payload):
-            return srv_pub, None
         return None, (f"⚠ The public key for '{handle}' does NOT match my "
                       f"SIGNED attestation (attested "
                       f"fp={pinned.get('fingerprint')}). Possible MITM or "
@@ -1415,8 +1446,6 @@ def _trusted_pub(server_url, token, handle):
             break
 
     if pinned.get("pub") and pinned["pub"] != srv_pub:
-        if _child_reinstalled(st, server_url, token, handle, srv_pub, kr, {}):
-            return srv_pub, None
         return None, (f"⚠ The public key for '{handle}' does NOT match the one "
                       f"pinned on first contact (pinned fp={pinned.get('fingerprint')}). "
                       f"Possible MITM or compromised relay — BLOCKED: will not "

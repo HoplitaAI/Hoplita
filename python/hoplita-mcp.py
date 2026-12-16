@@ -14354,7 +14354,9 @@ def _enroll_from_env():
         for n in range(12):
             r = fed_tools.tool_fed_enroll_child(server, tok, handle) or {}
             if r.get("ok"):
-                print(f"[SPAWN] ✓ {r.get('message')}")
+                print(f"[SPAWN] ✓ {r.get('message')} Key fingerprint: "
+                      f"{r.get('fingerprint')} (its owner compares it before "
+                      f"accepting a new key)")
                 _drop_spawn_file()
                 if r.get("kit_applied"):
                     reload_config_endpoint()
@@ -21883,6 +21885,18 @@ if __name__ == "__main__":
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()
+
+        def _old_child_keys():
+            import fed_tools as _ft
+            for _ in range(6):
+                try:
+                    if _ft.forget_old_child_keys_once() is not None or \
+                            _ft._store().data.get(_ft._OLD_CHILD_KEYS_DONE):
+                        return
+                except Exception as _e:
+                    print(f"[FED] old keys not checked: {_e}", file=sys.stderr)
+                time.sleep(20)
+        threading.Thread(target=_old_child_keys, daemon=True).start()
         def _ar_resume():
             try:
                 _ar_wire().resume_all()
