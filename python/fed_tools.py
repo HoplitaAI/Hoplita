@@ -1592,13 +1592,15 @@ def tool_fed_login():
                     "next_step": "fed_verify(pin) with the 6-digit PIN emailed "
                                  "at registration. Until that runs, login "
                                  "cannot work — retrying it will not help."}
-        if getattr(e, "status", None) == 404 or "not found" in low:
+        if getattr(e, "status", None) == 404:
             return {"error": f"Login failed: {e}",
-                    "next_step": "This server has no account for this handle "
-                                 "any more (deleted server-side?). Retrying "
-                                 "login will never work. To reset: fed_leave "
-                                 "with force_local=true (wipes the local "
-                                 "identity), then fed_register from zero."}
+                    "next_step": "The server answered that it does not know "
+                                 "this handle. That can be a wrong server URL "
+                                 "or a proxy as much as a deleted account. Tell "
+                                 "the person and stop: do NOT call fed_leave or "
+                                 "fed_register, since leaving deletes the "
+                                 "account and every child it has if it still "
+                                 "exists."}
         return {"error": f"Login failed: {e}"}
     token = resp.get("token")
     if not token:
@@ -2864,7 +2866,9 @@ def tool_fed_leave(force_local=False):
 
     server_ok = False
     server_msg = ""
-    if server_url and token:
+    if force_local:
+        server_msg = "The server was not asked: only this machine's identity goes."
+    elif server_url and token:
         try:
             resp = fed.server_deregister(server_url, token)
             server_ok = bool(resp.get("ok"))
@@ -5923,12 +5927,13 @@ FED_TOOLS = {
                 "Irreversible.",
         "fn": lambda a: tool_fed_revoke_child(a["handle"])},
     "fed_leave": {
-        "desc": "LEAVE the federation entirely: deregisters you from the server "
-                "(deletes your identity, contacts, envelopes and revokes your "
-                "children) and deletes your local identity. Use it to leave for "
-                "good or before migrating to ANOTHER server (then you can "
-                "register again). If the server is down, pass force_local=true to "
-                "delete at least your local identity. Irreversible.",
+        "desc": "LEAVE the federation entirely: deregisters you from the server, "
+                "which DELETES your account, your contacts, your messages and "
+                "EVERY CHILD you spawned, and deletes your local identity. Only "
+                "when the person asked to leave or to move to another server; "
+                "never as a fix for a failed login. force_local=true deletes "
+                "only this machine's identity and never touches the server. "
+                "Irreversible.",
         "fn": lambda a: tool_fed_leave(a.get("force_local", False))},
     "fed_share_appointment": {
         "desc": "Send an APPOINTMENT to a contact (someone you're already a "
@@ -6449,9 +6454,10 @@ FED_TOOL_PARAMS = {
         "properties": {"handle": {"type": "string", "description": "Child to revoke."}},
         "required": ["handle"]},
     "fed_leave": {
-        "properties": {"force_local": {"type": "boolean", "description": "If the "
-                       "server doesn't respond, delete the local identity anyway "
-                       "(to migrate from a dead server). Defaults to false."}},
+        "properties": {"force_local": {"type": "boolean", "description": "Delete "
+                       "only this machine's identity, without asking the server "
+                       "(a server that is down or already lost the account). "
+                       "Defaults to false."}},
         "required": []},
     "fed_share_appointment": {
         "properties": {

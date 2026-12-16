@@ -14313,16 +14313,44 @@ def _enroll_from_env():
     if not tok:
         return
     import fed_tools
-    if fed_tools._store().has_identity():
-        print("[SPAWN] already enrolled; the token is not needed again")
-        _drop_spawn_file()
-        return
     if not (server and handle):
         print("[SPAWN] ⚠ HOPLITA_SPAWN_TOKEN needs HOPLITA_SPAWN_SERVER and "
               "HOPLITA_SPAWN_HANDLE", file=sys.stderr)
         return
 
+    def _still_known():
+        import hoplita_federation as _fed
+        st = fed_tools._store()
+        try:
+            _fed.server_login(st.data["server_url"], st.data["handle"],
+                              st.data["private_key_b64"])
+            return True
+        except _fed.FedServerError as e:
+            return False if getattr(e, "status", None) == 404 else None
+        except Exception:
+            return None
+
     def _go():
+        for n in range(12):
+            if not fed_tools._store().has_identity():
+                break
+            known = _still_known()
+            if known is True:
+                print("[SPAWN] already enrolled; the token is not needed again")
+                _drop_spawn_file()
+                return
+            if known is False:
+                old = fed_tools._store().data.get("handle")
+                fed_tools.tool_fed_leave(force_local=True)
+                print(f"[SPAWN] the server no longer has '{old}': this machine "
+                      f"enrolls again with the new token")
+                break
+            time.sleep(10)
+        else:
+            print("[SPAWN] ⚠ could not ask the server whether this machine's "
+                  "identity still exists; the token is kept for the next start",
+                  file=sys.stderr)
+            return
         for n in range(12):
             r = fed_tools.tool_fed_enroll_child(server, tok, handle) or {}
             if r.get("ok"):
