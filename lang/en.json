@@ -3172,5 +3172,7 @@
   "child.model_sent": "{name} was sent {model}. It switches at its next sync.",
   "prop.phase_related": "Looking again at what was filed with a changed fact",
   "prop.phase_arrange": "Filing loose facts into packages",
-  "prop.auto_fact_arrange": "[{when}]  {n} loose fact(s) filed into packages:  {new}"
+  "prop.auto_fact_arrange": "[{when}]  {n} loose fact(s) filed into packages:  {new}",
+  "cv.whole_session": "whole session",
+  "cv.d_rounds": "model rounds"
 }

@@ -3172,5 +3172,7 @@
   "child.model_sent": "Se ha enviado {model} a {name}. Lo cambia en su siguiente sincronización.",
   "prop.phase_related": "Repasando lo archivado junto a un hecho que cambió",
   "prop.phase_arrange": "Archivando hechos sueltos en paquetes",
-  "prop.auto_fact_arrange": "[{when}]  {n} hecho(s) suelto(s) archivado(s) en paquetes:  {new}"
+  "prop.auto_fact_arrange": "[{when}]  {n} hecho(s) suelto(s) archivado(s) en paquetes:  {new}",
+  "cv.whole_session": "toda la sesión",
+  "cv.d_rounds": "rondas del modelo"
 }

@@ -93,6 +93,10 @@ h1{margin:6px 0 2px;font:600 22px/1.2 var(--sans);letter-spacing:-.015em;max-wid
 .det .k{color:var(--faint)}
 .det pre{white-space:pre-wrap;word-break:break-word;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;margin:0;color:var(--ink2);font:11.5px var(--mono)}
 .more{color:var(--faint);font-size:11.5px;padding:6px 2px}
+.scope{display:flex;align-items:center;gap:8px;border:1px solid var(--hot);border-radius:10px;padding:7px 10px;margin-bottom:10px;font:11.5px var(--mono);color:var(--ink)}
+.scope span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scope button{background:none;border:1px solid var(--line2);border-radius:7px;color:var(--ink2);font:11px var(--mono);padding:2px 8px;cursor:pointer}
+.scope button:hover{color:var(--ink);border-color:var(--line3)}
 #link{position:absolute;inset:0;pointer-events:none;z-index:4}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 </style>
@@ -149,7 +153,7 @@ h1{margin:6px 0 2px;font:600 22px/1.2 var(--sans);letter-spacing:-.015em;max-wid
 (function(){
 "use strict";
 let L = {}, M = null, D = null;          // labels, machine snapshot, derived model
-let mode = "live", cursor = 0, speed = 1, playLast = 0, tab = "hi", sel = null, hover = null;
+let mode = "live", cursor = 0, speed = 1, playLast = 0, tab = "hi", sel = null, scope = null, hover = null;
 let zoom = 1, pan = 0, drag = null, dirty = true, lastFrame = 0;
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -400,12 +404,19 @@ function highlights(){
   if (!D) return [];
   const T = curT(), out = [];
   for (const n of D.nodes) {
-    if (n.t > T) continue;
+    if (n.t > T || !inScope(n)) continue;
     if (n.kind === "fail") out.push({node: n, kind: "fail", t: n.t, title: (n.label || "?") + " " + (L.failed_one || "failed"), meta: n.args});
     else if (n.kind === "ok" && n.dur >= 8) out.push({node: n, kind: "slow", t: n.t, title: n.label + " · " + fmt(n.dur), meta: n.args});
     else if ((n.kind === "agent" || n.kind === "seat") && n.done && n.done.t <= T) out.push({node: n, kind: n.done.ok === false ? "fail" : "agent", t: n.done.t, title: (n.kind === "seat" ? (L.seat || "council") : (L.agent || "sub-agent")) + " · " + n.label, meta: n.model || n.phase || ""});
   }
   return out.sort((a, b) => b.t - a.t);
+}
+function inScope(n){ return !scope || n === scope || n.turn === scope; }
+function scopeOf(n){ return n ? (n.kind === "turn" ? n : n.turn || null) : null; }
+function scopeBar(){
+  if (!scope) return "";
+  const txt = (L.turn_n || "turn") + " " + (scope.i + 1) + (scope.label ? " · " + scope.label : "");
+  return `<div class="scope"><span title="${esc(scope.label || "")}">${esc(txt)}</span><button type="button" id="scope_x">${esc(L.whole_session || "whole session")}</button></div>`;
 }
 function header(){
   const T = curT(), vis = D.nodes.filter(n => n.t <= T);
@@ -446,36 +457,53 @@ function marks(){
 }
 let sideKey = "";
 function side(force){
-  const T = curT(), hi = highlights(), vis = D.nodes.filter(n => n.t <= T && n.kind !== "ok");
+  const T = curT(), hi = highlights(), vis = D.nodes.filter(n => n.t <= T && n.kind !== "ok" && inScope(n) && !(scope && n.kind === "fail"));
   $("n_hi").textContent = hi.length; $("n_log").textContent = vis.length;
-  const key = tab + ":" + hi.length + ":" + vis.length + ":" + (sel ? sel.t + sel.kind : "") + ":" + Math.round(T);
+  const key = tab + ":" + hi.length + ":" + vis.length + ":" + (sel ? sel.t + sel.kind : "") + ":" + (scope ? scope.i : "") + ":" + Math.round(T);
   if (!force && key === sideKey) return; sideKey = key;
   const pane = $("pane");
+  side2(pane, T, hi, vis);
+  const x = $("scope_x"); if (x) x.onclick = () => { scope = null; sel = null; side(true); dirty = true; };
+}
+function side2(pane, T, hi, vis){
   if (tab === "hi") {
     const tool = D.nodes.filter(n => n.kind === "call" && n.t <= T).length;
-    const last = D.nodes.filter(n => n.t <= T && n.kind !== "ok").slice(-6).reverse();
-    pane.innerHTML = `<div class="summary"><div class="n">${hi.length}<small>${esc(L.highlights_sub || "worth a look")}</small></div><div class="lines">${last.map(evHtml).join("")}</div></div>`
+    const last = D.nodes.filter(n => n.t <= T && n.kind !== "ok" && inScope(n) && !(scope && n.kind === "fail")).slice(-6).reverse();
+    pane.innerHTML = scopeBar() + `<div class="summary"><div class="n">${hi.length}<small>${esc(L.highlights_sub || "worth a look")}</small></div><div class="lines">${last.map(n => evHtml(n, !!scope)).join("")}</div></div>`
       + (hi.length ? hi.slice(0, 30).map((h, i) => `<div class="card ${h.kind}${(sel ? sel === h.node : i === 0) ? (sel ? " sel" : " sel focus") : ""}" data-i="${i}"><b>${esc(h.title)}</b><div class="meta"><i style="background:${h.kind === "fail" ? "#ff7a45" : h.kind === "slow" ? "#eecb88" : "#f0c89a"}"></i>${esc(h.meta || "")} · T+${clockOf(h.t - D.t0)}</div></div>`).join("")
         : `<div class="more">${esc(tool ? (L.no_highlights || "") : "")}</div>`);
     pane.querySelectorAll(".card").forEach(c => c.onclick = () => { sel = hi[+c.dataset.i].node; tab = "det"; tabs(); side(true); dirty = true; });
   } else if (tab === "log") {
-    pane.innerHTML = vis.slice().reverse().slice(0, 400).map(evHtml).join("") || `<div class="more">—</div>`;
+    pane.innerHTML = scopeBar() + (vis.slice().reverse().slice(0, scope ? 2000 : 400).map(n => evHtml(n, !!scope)).join("") || `<div class="more">—</div>`);
     pane.querySelectorAll(".ev").forEach((e, i) => e.onclick = () => { sel = vis.slice().reverse()[i]; tab = "det"; tabs(); side(true); dirty = true; });
   } else {
     const n = sel || focusNode();
-    if (!n) { pane.innerHTML = `<div class="more">${esc(L.pick || "")}</div>`; return; }
+    if (!n) { pane.innerHTML = scopeBar() + `<div class="more">${esc(L.pick || "")}</div>`; return; }
+    if (n.kind === "turn") { turnDetail(pane, n, T); return; }
     const rows = [[L.d_what || "what", kindName(n) + " · " + n.label], [L.d_when || "when", "T+" + clockOf(n.t - D.t0) + (n.turn ? " · " + (L.turn_n || "turn") + " " + (n.turn.i + 1) : "")]];
     if (n.dur != null) rows.push([L.d_took || "took", fmt(n.dur)]);
     if (n.kind === "call" && n.done) rows.push([L.d_end || "ended", n.done.kind === "fail" ? (L.failed_one || "failed") + " · " + fmt(n.done.dur) : "ok · " + fmt(n.done.dur)]);
     if (n.agent) rows.push([L.agent || "sub-agent", n.agent]);
     if (n.tok) rows.push([L.tokens || "tokens", `${k(n.tok.prompt)} in · ${k(n.tok.completion)} out` + (n.tok.cached != null ? ` · ${k(n.tok.cached)} ${L.cached_w || "cached"}` : "")]);
-    pane.innerHTML = `<div class="card sel focus"><b>${esc(n.label)}</b><div class="meta">${esc(kindName(n))}</div></div><div class="det">${rows.map(r => `<div><span class="k">${esc(r[0])}</span>  ${esc(r[1])}</div>`).join("")}${n.args ? `<pre>${esc(n.args)}</pre>` : ""}${n.kind === "turn" && n.label ? `<pre>${esc(n.label)}</pre>` : ""}</div>`;
+    pane.innerHTML = scopeBar() + `<div class="card sel focus"><b>${esc(n.label)}</b><div class="meta">${esc(kindName(n))}</div></div><div class="det">${rows.map(r => `<div><span class="k">${esc(r[0])}</span>  ${esc(r[1])}</div>`).join("")}${n.args ? `<pre>${esc(n.args)}</pre>` : ""}${n.kind === "turn" && n.label ? `<pre>${esc(n.label)}</pre>` : ""}</div>`;
   }
 }
+function turnDetail(pane, tr, T){
+  const own = D.nodes.filter(n => n.turn === tr && n.t <= T);
+  const calls = own.filter(n => n.kind === "call"), fails = own.filter(n => n.kind === "fail").length;
+  const rows = [[L.d_when || "when", "T+" + clockOf(tr.start - D.t0)], [L.d_took || "took", fmt(Math.max(0, Math.min(tr.end, T) - tr.start))],
+    [L.d_rounds || "model rounds", String(own.filter(n => n.kind === "model").length)],
+    [L.k_call || "tool call", String(calls.length) + (fails ? " · " + fails + " " + (L.failed || "failed") : "")]];
+  if (tr.tok) rows.push([L.tokens || "tokens", k(tr.tok) + " " + (L.k_out || "out")]);
+  const list = own.filter(n => n.kind !== "ok" && n.kind !== "turn" && n.kind !== "fail");
+  pane.innerHTML = scopeBar() + `<div class="det">${rows.map(r => `<div><span class="k">${esc(r[0])}</span>  ${esc(r[1])}</div>`).join("")}${tr.label ? `<pre>${esc(tr.label)}</pre>` : ""}</div><div class="summary" style="margin-top:12px"><div class="lines">${list.map(n => evHtml(n, true)).join("") || `<div class="more">—</div>`}</div></div>`;
+  pane.querySelectorAll(".summary .ev").forEach((e, i) => e.onclick = () => { sel = list[i]; side(true); dirty = true; });
+}
 function kindName(n){ return {turn: L.k_turn || "turn", model: L.k_model || "model call", agent: L.agent || "sub-agent", seat: L.seat || "council", call: L.k_call || "tool call", ok: L.k_ok || "finished", fail: L.failed_one || "failed"}[n.kind] || n.kind; }
-function evHtml(n){
-  const c = n.kind === "turn" ? "#fff" : n.kind === "model" ? COL.model : n.kind === "agent" ? COL.agent : n.kind === "seat" ? COL.seat : n.kind === "fail" ? COL.fail : n.col;
-  const what = n.kind === "call" ? (L.ev_call || "started") : n.kind === "fail" ? (L.failed_one || "failed") : n.kind === "turn" ? (L.k_turn || "turn") : n.kind === "model" ? (L.ev_model || "called") : n.kind === "agent" ? (L.agent || "sub-agent") : n.kind === "seat" ? (L.seat || "council") : "";
+function evHtml(n, outcome){
+  const ended = outcome && n.kind === "call" && n.done && n.done.t <= curT() ? n.done : null;
+  const c = ended && ended.kind === "fail" ? COL.fail : n.kind === "turn" ? "#fff" : n.kind === "model" ? COL.model : n.kind === "agent" ? COL.agent : n.kind === "seat" ? COL.seat : n.kind === "fail" ? COL.fail : n.col;
+  const what = ended ? (ended.kind === "fail" ? (L.failed_one || "failed") + " · " + fmt(ended.dur) : fmt(ended.dur)) : n.kind === "call" ? (L.ev_call || "started") : n.kind === "fail" ? (L.failed_one || "failed") : n.kind === "turn" ? (L.k_turn || "turn") : n.kind === "model" ? (L.ev_model || "called") : n.kind === "agent" ? (L.agent || "sub-agent") : n.kind === "seat" ? (L.seat || "council") : "";
   const txt = n.kind === "turn" ? (n.label || "—") : n.label + " · " + what + (n.args ? " · " + n.args : "");
   return `<div class="ev"><span>T+${clockOf(n.t - D.t0)}</span><i style="background:${c};box-shadow:0 0 6px ${c}"></i><div>${esc(txt)}</div></div>`;
 }
@@ -663,7 +691,7 @@ $("stage").addEventListener("mousedown", e => { const r = $("stage").getBounding
 window.addEventListener("mouseup", e => {
   if (!drag) return; const r = $("stage").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   const moved = Math.abs(x - drag.x) > 4; drag = null;
-  if (!moved) { const n = nodeAt(x, y); if (n) { sel = n; tab = "det"; tabs(); side(true); dirty = true; } }
+  if (!moved) { const n = nodeAt(x, y); if (n) { sel = n; scope = scopeOf(n); tab = "det"; tabs(); side(true); dirty = true; } }
 });
 $("stage").addEventListener("wheel", e => { e.preventDefault(); const f = e.deltaY < 0 ? 1.18 : 1 / 1.18; zoom = Math.min(30, Math.max(1, zoom * f)); if (zoom === 1) pan = 0; dirty = true; }, {passive: false});
 $("zin").onclick = () => { zoom = Math.min(30, zoom * 1.4); dirty = true; };
@@ -696,8 +724,11 @@ window.cvState = function(json){
   const prev = M && M.log && M.log.length ? M.log[0].t : null;
   M = typeof json === "string" ? JSON.parse(json) : json;
   const first = M.log && M.log.length ? M.log[0].t : null;
-  if (first !== prev) { sel = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; marksKey = ""; }
-  D = derive(); dirty = true; kick();
+  if (first !== prev) { sel = null; scope = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; marksKey = ""; }
+  D = derive();
+  if (scope) scope = D.turns[scope.i] || null;
+  if (sel) sel = D.nodes.find(n => n.kind === sel.kind && n.t === sel.t && n.label === sel.label) || null;
+  dirty = true; kick();
 };
 resize();
 })();
