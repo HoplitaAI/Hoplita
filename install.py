@@ -458,6 +458,7 @@ def _child_argv(prefix, py, port):
 
 
 CHILD_NOT_PERSISTENT = ""
+SYSTEM_UNITS = "/etc/systemd/system"
 
 
 def _systemd_booted():
@@ -498,7 +499,7 @@ def install_child_service(prefix, py, name, port):
     svc = _service_name(name)
     if _systemd_root():
         _stop_detached_child(prefix)
-        unit = f"/etc/systemd/system/{svc}.service"
+        unit = os.path.join(SYSTEM_UNITS, f"{svc}.service")
         q = " ".join(f'"{a}"' for a in argv)
         with open(unit, "w", encoding="utf-8") as fh:
             fh.write(f"""[Unit]
@@ -523,6 +524,13 @@ WantedBy=multi-user.target
         subprocess.run(["systemctl", "restart", f"{svc}.service"], capture_output=True)
         return f"systemd unit {svc}", f"journalctl -u {svc} -f"
     if IS_LINUX and _systemd_user():
+        sysunit = os.path.join(SYSTEM_UNITS, f"{svc}.service")
+        if os.path.exists(sysunit):
+            raise SystemExit(
+                f"{sysunit} already runs this child as a system service. Remove it "
+                f"first, as an administrator:\n  sudo systemctl disable --now {svc}\n"
+                f"  sudo rm {sysunit}\n  sudo systemctl daemon-reload\n"
+                f"then run this line again.")
         _stop_detached_child(prefix)
         unit = os.path.join(prefix, f"{svc}.service")
         q = " ".join(f'"{a}"' for a in argv)
