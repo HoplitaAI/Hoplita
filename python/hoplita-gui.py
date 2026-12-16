@@ -1024,6 +1024,7 @@ class WorkerSignals(QObject):
     council_ack = pyqtSignal(object)
     hands_event = pyqtSignal(str, dict)
     config_event = pyqtSignal(str, dict)
+    code_project_sensed = pyqtSignal(str, str, bool)
 
 
 
@@ -2214,6 +2215,7 @@ class ChatAssistantWindow(QMainWindow):
         self.signals.council_ack.connect(self._on_council_ack)
         self.signals.hands_event.connect(self._on_hands_event)
         self.signals.config_event.connect(self._on_config_event)
+        self.signals.code_project_sensed.connect(self._on_code_project_sensed)
 
         self.rag_manager = RAGDocumentStore(self.config)
 
@@ -4203,6 +4205,81 @@ class ChatAssistantWindow(QMainWindow):
             self.whiteboard.refresh()
 
     _WB_BG, _WB_SEG, _WB_LINE, _WB_ON = "#070c0d", "#0b1224", "#1f2a44", "#1b2744"
+
+    def _code_build_board_page(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self._code_board_empty = QLabel(t("code.board_no_project"))
+        self._code_board_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._code_board_empty.setStyleSheet("color:#cbd5e1; font-size:13px;")
+        lay.addWidget(self._code_board_empty, 1)
+        self._code_board = None
+        try:
+            from projects_widget import ProjectsBoardWidget
+            self._code_board = ProjectsBoardWidget()
+            self._code_board.set_labels(self._projects_labels())
+            self._code_board.edits.connect(self._on_board_edits)
+            self._code_board.show_view("board")
+            lay.addWidget(self._code_board, 1)
+        except Exception as e:
+            print(f"[code] board unavailable: {e}", file=sys.stderr)
+        return page
+
+    def _code_board_paint(self, force=False):
+        board = getattr(self, "_code_board", None)
+        if board is None:
+            return
+        cat = getattr(self, "_code_board_cat", "") or ""
+        root = (getattr(self, "_code_project", "") or "").rstrip("/\\")
+        self._code_board_empty.setVisible(not root)
+        board.setVisible(bool(root))
+        if not root or getattr(self, "_code_view", None) != 8:
+            return
+
+        def fetch():
+            name = self._mcp_call("code_project_name", {"path": root})
+            try:
+                name = json.loads(name).get("name") if isinstance(name, str) else name.get("name")
+            except Exception:
+                name = ""
+            name = name or os.path.basename(root)
+            return name, self.todo_manager.get_project_board(name)
+
+        def apply(res):
+            if not isinstance(res, tuple) or not isinstance(res[1], dict):
+                return
+            self._code_board_cat = res[0]
+            snap = json.dumps(res[1], sort_keys=True, default=str)
+            if not force and getattr(self, "_code_board_snap", None) == snap:
+                return
+            self._code_board_snap = snap
+            board.set_state(res[1])
+        self._bg(fetch, apply)
+
+    def _on_code_project_sensed(self, tab, path, known):
+        ctx = getattr(self, "_chat_ctxs", {}).get(tab)
+        if ctx is None or not path:
+            return
+        active = tab == getattr(self, "_active_tab_id", None)
+        if known:
+            if (getattr(ctx, "code_project", "") or "") == path:
+                return
+            ctx.code_project = path
+            self._code_remember_project(path)
+            self._append_html_to_tab(tab, self._chat_frag(
+                t("code.project_sensed", path=path), "#94a3b8",
+                t("label.system")))
+            if active:
+                self._code_project = path
+                self.code_project_edit.setText(path)
+                self._code_board_paint(force=True)
+        elif not (getattr(ctx, "code_project", "") or ""):
+            self._append_html_to_tab(tab, self._chat_frag(
+                t("code.repo_not_project", path=path), "#94a3b8",
+                t("label.system")))
+            if active and not (self.code_project_edit.text() or "").strip():
+                self.code_project_edit.setText(path)
 
     def _code_build_wb_page(self, _btn):
         page = QWidget()
@@ -9939,6 +10016,7 @@ enabled = true
         if hasattr(self, "_code_project"):
             self._code_project = getattr(_c, "code_project", "") or ""
             self.code_project_edit.setText(self._code_project)
+            self._code_board_paint(force=True)
         self._render_chat_tabs()
         self._refresh_chat_meta()
         self._restore_draft(tab_id)
@@ -10557,7 +10635,8 @@ enabled = true
                    ("\U0001F558", "code.act_history", "code.view_history"),
                    ("\U0001F50D", "code.act_search",  "code.view_search"),
                    ("\U0001F91D", "code.act_cowork",  "code.view_cowork"),
-                   ("\U0001F9ED", "code.act_whiteboard", "code.view_whiteboard"))
+                   ("\U0001F9ED", "code.act_whiteboard", "code.view_whiteboard"),
+                   ("\U0001F5C2", "code.act_board", "code.view_board"))
 
     def _setup_code_page(self, parent_layout):
         self._code_project = ""
@@ -10782,6 +10861,7 @@ enabled = true
         self.code_left_stack.addWidget(_ps)
         self.code_left_stack.addWidget(QWidget())
         self.code_left_stack.addWidget(QWidget())
+        self.code_left_stack.addWidget(QWidget())
         work.addWidget(self._code_side)
 
         right = QWidget()
@@ -10957,6 +11037,7 @@ enabled = true
             self._code_build_cowork_page(_title, _btn))
         self._code_main.addWidget(
             self._code_build_wb_page(_btn))
+        self._code_main.addWidget(self._code_build_board_page())
         body.addWidget(self._code_main, 1)
         parent_layout.addLayout(body, 1)
 
@@ -11119,7 +11200,7 @@ enabled = true
     def _code_activity(self, idx, force=False):
         if getattr(self, "code_left_stack", None) is None:
             return
-        run_page = idx in (3, 6, 7)
+        run_page = idx in (3, 6, 7, 8)
         _rail_used = getattr(self, "_code_rail_used", False)
         if not force:
             self._code_rail_used = True
@@ -11128,11 +11209,13 @@ enabled = true
                 self._code_activity(self._code_prev_view, force=True)
                 return
             self._code_view = idx
-            self._code_main.setCurrentIndex({3: 1, 6: 2, 7: 3}[idx])
+            self._code_main.setCurrentIndex({3: 1, 6: 2, 7: 3, 8: 4}[idx])
             if idx == 3:
                 self._code_run_paint()
             elif idx == 6:
                 self._code_cowork_paint()
+            elif idx == 8:
+                self._code_board_paint(force=True)
             else:
                 self._code_wb_paint()
         elif (not force and idx == self._code_view and self._code_side_open
@@ -13332,6 +13415,7 @@ enabled = true
         if ctx is not None:
             ctx.code_project = p
         self._code_remember_project(p)
+        self._code_board_paint(force=True)
         self._code_verify_load_list()
         self._code_run_paint()
         self._code_refresh()
@@ -16154,6 +16238,7 @@ enabled = true
             self._content_refreshing = False
         try:
             self._refresh_project_board()
+            self._code_board_paint()
         except Exception:
             pass
 
@@ -16266,6 +16351,7 @@ enabled = true
             for w in (warns or []):
                 QMessageBox.warning(self, t("fed.conflict_title"), w)
             self._refresh_project_board(force=True)
+            self._code_board_paint(force=True)
             self.refresh_todo_lists()
         self._bg(work, done)
 
@@ -20500,6 +20586,9 @@ enabled = true
                     elif et == "thought":
                         self.thread_msg(str(ev.get("text") or ""), "thought")
                         self._machine_emit("thought", chars=len(str(ev.get("text") or "")))
+                    elif et in ("code_project", "code_project_unknown"):
+                        self.signals.code_project_sensed.emit(
+                            tab, str(ev.get("path") or ""), et == "code_project")
                     elif et == "tools_withheld":
                         _fw = [str(n) for n in (ev.get("firewall") or [])]
                         _rl = [str(n) for n in (ev.get("tools") or [])

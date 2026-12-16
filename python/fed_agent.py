@@ -2042,7 +2042,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                      given="",
                      council=False,
                      qa_self=False,
-                     shelf_key=""):
+                     shelf_key="",
+                     after_tool=None):
     _emit_out = on_event or (lambda ev: None)
     _partial = {}
 
@@ -3395,6 +3396,13 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                            "change the approach or say what is missing; do not "
                            "retry.")
             _seen_calls[_firma] = _raw
+            if after_tool is not None:
+                try:
+                    _more = after_tool(name, args, result)
+                except Exception:
+                    _more = ""
+                if _more:
+                    result += _more
             _covered = _covered_by_earlier(name, args, _calls_log)
             _calls_log.append((name, args, _result_was_complete(result)))
             _sterile = _is_sterile_result(result, _es_repe, _covered)

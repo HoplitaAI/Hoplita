@@ -674,19 +674,23 @@ switch the chat area to a page of the active tab, and pressing one again returns
 |------|---------------|
 | **Machine** | The conversation drawn as what happened: a cascade with a lane each for its turns, its model calls, its sub-agents and council seats, its tool calls and how each ended, every node glowing where it happened in time and hung from what started it (the idle time between turns folded away), with a scrubber that replays it; the conversation's figures on top (time, turns, calls, tools, agents, tokens out, cache hits, failures); beside it the highlights (failures, slow tools, finished agents, each joined to its node by a line), the log and the detail of any node; and under it the dashboard: tokens per model call (read from cache, new, written), the speed that arrives in tokens per second (each call's tokens over its whole time, waiting included) and, apart, how fast the model wrote and read the prompt (the server's own figures when it gives them, as llama.cpp does; otherwise measured from the streamed answer, where reading also holds the network and any queue), the context each call carried and how much of it the cache served, and the time spent in each tool with its failures. Beside the transcript itself, a narrow panel keeps the running turn's clock, speed, context and tools in sight, its speed being the turn's tokens over the time waited for them, and under it how fast the model wrote, how fast it read the prompt and, when the turn ends, the time spent outside the model's calls |
 | **Agents** | The multi-agent board: sub-task cards + dependency graph, with the model assigned to each. On top, the 🧭 band with the turn's intent list (metacognition), crossed out live |
-| **Code** | The code view of the active chat tab: project, changes, editor, symbols, history, search, the VERIFY and CO-WORK pages, and the 🧭 whiteboard page. Its own section below |
+| **Code** | The code view of the active chat tab: project, changes, editor, symbols, history, search, the VERIFY and CO-WORK pages, the 🧭 whiteboard page and the 🗂 board of the project's lines of work. Its own section below |
 
 And one special chat tab, **⏰ CRON**: where the crons land — their output, and a supervisor scoped to your jobs. It is born when something happens, not at startup.
 
 **A project, one job per part.** A code project (the directory open in the CODE
 tab; its name is also its notes folder and its task project) is made of these
-parts, and each one does one thing:
+parts, and each one does one thing. A conversation need not open it first: the
+first call of a turn that reaches into the folder of a project this machine
+knows makes it the turn's project, with its memory, its board and its plan
+gate, and the tab keeps it. A repository that is no project yet is pointed out,
+for you to open and name.
 
 | Part | Its one job | Written by | Seen in |
 |---|---|---|---|
 | `rules` | your standing orders for this project | you (the agent only reads them) | Notes, the project's folder |
 | `spec` | what the project IS and how it must behave, in short annotations; what you tell the agent about how the system works goes here, and when a conversation is compacted what you had established in the part folded away is added, and said | the agent (`project_write note=spec`), the compaction and you | Notes |
-| board | **lines of work** in a kanban by state (future, planned, doing, review, done), each a theme with its goal and its tasks: a plan you asked for is a planned line with a task per step, something for later a line in future; a line moves to doing when its work starts and to review when its tasks are done, and done is your verdict. At most **seven** tasks being worked at once (loose, or in a line being done or reviewed); a planned line is as long as its plan | the agent and you | the 🧩/🕸/🕒 pages of the TODO tab |
+| board | **lines of work** in a kanban by state (future, planned, doing, review, done), each a theme with its goal and its tasks: a plan you asked for is a planned line with a task per step, something for later a line in future; a line moves to doing when its work starts and to review when its tasks are done, and done is your verdict. At most **seven** tasks being worked at once (loose, or in a line being done or reviewed); a planned line is as long as its plan | the agent and you | CODE → 🗂; the 🧩/🕸/🕒 pages of the TODO tab |
 | `future` | an older list of pending lines, from before lines of work: the agent only closes its lines, which leave for the journal | you | Notes |
 | `journal` | what happened, dated — decisions, traps, what changed, every closed `future` line and every finished whiteboard; never rewritten | the agent; a whiteboard writes its own line | Notes; its tail rides every code turn |
 | whiteboard | **seeing and weighing a change**: what, why, the design as one diagram, the old and new call path, each claim anchored to the code at pinned commits | the agent (`wb_*`), or one in the background from the page | CODE → 🧭; «Whiteboard of these changes» in CODE |

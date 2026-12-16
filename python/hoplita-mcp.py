@@ -15762,6 +15762,129 @@ def _plan_gate_for(cat, root=None):
     gate.settle = settle
     return gate
 
+def _known_project_roots():
+    out = {}
+    sql = _get_sql()
+    if sql is None or notes_mgr is None:
+        return out
+    try:
+        for cat in (notes_mgr.get_categories() or []):
+            p_ = sql.meta_get(f"code_path:{cat}")
+            if p_:
+                out[os.path.abspath(os.path.expanduser(str(p_))).rstrip(os.sep)] = cat
+    except Exception:
+        pass
+    return out
+
+
+_PATH_IN_TEXT = re.compile(r"(?:^|[\s'\"=(])((?:~|/)[^\s;&|'\"()<>]+)")
+
+
+def _arg_paths(args):
+    out = []
+
+    def take(v, key=""):
+        if isinstance(v, str):
+            v_ = v.strip()
+            if key in ("command", "cmd", "script", "code"):
+                out.extend(m.group(1) for m in _PATH_IN_TEXT.finditer(v_))
+            elif v_.startswith(("/", "~")) and "\n" not in v_ and len(v_) < 1024:
+                out.append(v_)
+        elif isinstance(v, (list, tuple)):
+            for x in v[:20]:
+                take(x, key)
+        elif isinstance(v, dict):
+            for k, x in list(v.items())[:30]:
+                take(x, k)
+
+    take(args if isinstance(args, dict) else {})
+    return [os.path.abspath(os.path.expanduser(p_)) for p_ in out]
+
+
+def _git_root_of(path):
+    d = path if os.path.isdir(path) else os.path.dirname(path)
+    while d and d != os.path.dirname(d):
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        d = os.path.dirname(d)
+    return ""
+
+
+class _ProjectSense:
+
+    def __init__(self, root, emit):
+        self.root = (root or "").strip()
+        self._emit = emit
+        self._unknown = set()
+
+    def __call__(self, name, args, result):
+        if self.root:
+            return ""
+        known = None
+        for p_ in _arg_paths(args):
+            if known is None:
+                known = _known_project_roots()
+            hit = max((r for r in known
+                       if p_ == r or p_.startswith(r + os.sep)),
+                      key=len, default="")
+            if hit:
+                return self._adopt(hit, known[hit])
+            g = _git_root_of(p_)
+            if g and g not in self._unknown:
+                self._unknown.add(g)
+                self._emit({"event": "code_project_unknown", "path": g})
+        return ""
+
+    def _adopt(self, root, cat):
+        self.root = root
+        _TURN_SESSION.project = root
+        self._emit({"event": "code_project", "path": root, "name": cat})
+        parts = [f"\n\n[HOPLITA] This turn is working in the code project "
+                 f"'{cat}' ({root}): from here on it is the turn's project."]
+        try:
+            parts.append(_code_project_note(root))
+            _project_memory_ensure(root)
+        except Exception:
+            pass
+        try:
+            pm, _st = _project_memory_block(root)
+            if pm:
+                parts.append(pm)
+        except Exception:
+            pass
+        try:
+            rows = _project_open_task_rows(cat)
+            if rows:
+                parts.append("── the board: open tasks ──\n" + "\n".join(rows))
+        except Exception:
+            pass
+        return "\n\n".join(p_ for p_ in parts if p_)
+
+
+class _SensedGate:
+
+    def __init__(self, sense):
+        self._sense = sense
+        self._for = None
+        self._gate = None
+
+    def _current(self):
+        r = self._sense.root
+        if not r:
+            return None
+        if r != self._for:
+            self._for, self._gate = r, _plan_gate_for(_project_category(r), r)
+        return self._gate
+
+    def __call__(self, reply, trace):
+        g = self._current()
+        return g(reply, trace) if g else None
+
+    def settle(self, *a, **k):
+        s = getattr(self._current(), "settle", None)
+        return s(*a, **k) if callable(s) else None
+
+
 
 def _local_only_toolset():
     return {k for k in _allowed_tools() if not k.startswith("fed_")}
@@ -15951,7 +16074,10 @@ def _project_open_task_rows(cat, cap=_OPEN_TASK_ROWS_CAP):
                    if int(by_uuid[d].get("progress") or 0) < 100]
         state = (f"BLOCKED by {', '.join((b.get('title') or '')[:40] for b in blocked[:3])}"
                  if blocked else "READY")
-        rows.append(f"- {title[:90]} — {prog}% · {state}")
+        ln = todo_mgr.get_line(tk.get("line")) if tk.get("line") else None
+        where = (f" · line: {(ln.get('title') or '')[:50]} [{ln.get('state')}]"
+                 if ln else " · loose")
+        rows.append(f"- {title[:90]} — {prog}% · {state}{where}")
     if len(rows) > cap:
         more = len(rows) - cap
         rows = rows[:cap] + [f"…and {more} more (get_todo_context lists them all)"]
@@ -17844,10 +17970,12 @@ def _agent_turn_events(req):
                             "reply", "cancelled", "iteration_limit", "error"):
                         ev = dict(ev, last_user_sent=_s)
                     _p(ev)
+                _sense = _ProjectSense(req.code_project, _put_with_sent)
                 fed_agent.run_agentic_turn(
                     user_message=req.message, history=req.history,
                     system=req.system, max_iterations=req.max_iterations,
                     on_event=_put_with_sent, cancel=cancel_ev.is_set,
+                    after_tool=_sense,
                     turn_id=turn_id, messages=_messages,
                     llm_chat=llm_override, given=_given,
                     is_blocked=_turn_is_blocked,
@@ -17858,9 +17986,7 @@ def _agent_turn_events(req):
                     delegate=_delegate if req.delegate else None,
                     delegate_names=tuple(req.delegate),
                     verify=_verify, qa=req.qa, qa_chat=qa_override,
-                    plan_gate=(_plan_gate_for(_project_category(req.code_project),
-                                              req.code_project)
-                               if req.code_project else None),
+                    plan_gate=_SensedGate(_sense),
                     goal=req.goal, verify_goal=req.verify_goal,
                     escalate=_build_escalator(ep),
                     qa_self=_qa_self,

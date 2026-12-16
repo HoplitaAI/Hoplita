@@ -3184,5 +3184,10 @@
   "proj.col_doing": "En curso",
   "proj.col_review": "Revisión",
   "proj.col_done": "Hecho",
-  "proj.line_tasks": "{k}/{n} tareas"
+  "proj.line_tasks": "{k}/{n} tareas",
+  "code.act_board": "Tablero",
+  "code.view_board": "El tablero del proyecto: sus líneas de trabajo y sus tareas",
+  "code.board_no_project": "Abre un proyecto para ver su tablero.",
+  "code.project_sensed": "Esta conversación trabaja en el proyecto de {path}: desde ahora lleva su memoria y su tablero.",
+  "code.repo_not_project": "Este turno ha trabajado en {path}, un repositorio que aún no es proyecto. Ábrelo en Código para darle nombre, memoria y tablero."
 }
