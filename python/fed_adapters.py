@@ -17,13 +17,16 @@ def push_shared(store, resource, my_handle=""):
 
 def pull_shared(store, resource, incoming, my_handle, uuid_gen, title_key="title"):
     local = {it["uuid"]: it for it in store.fed_items(resource)}
+    def _tkey(it):
+        p = it.get("payload") or {}
+        return (p.get("kind", ""), p.get(title_key, ""))
     by_title = {}
     for it in local.values():
-        by_title.setdefault((it.get("payload") or {}).get(title_key, ""), it["uuid"])
+        by_title.setdefault(_tkey(it), it["uuid"])
     fixed = []
     for inc in incoming:
         if inc.get("uuid") not in local:
-            twin = by_title.get((inc.get("payload") or {}).get(title_key, ""))
+            twin = by_title.get(_tkey(inc))
             if twin is not None:
                 inc = dict(inc); inc["uuid"] = twin
         fixed.append(inc)

@@ -5851,6 +5851,7 @@ enabled = true
             if self._mem_graph is None:
                 from PyQt6.QtWebEngineWidgets import QWebEngineView
                 self._mem_graph = QWebEngineView()
+                self._mem_graph.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
                 self._facts_layout.insertWidget(
                     self._facts_layout.indexOf(self.facts_table) + 1, self._mem_graph, 1)
             from PyQt6.QtCore import QUrl
@@ -12471,8 +12472,6 @@ enabled = true
                                         t("code.memory_tpl_rules"))
             self.notes_manager.add_note(cat, "spec",
                                         t("code.memory_tpl_spec"))
-            self.notes_manager.add_note(cat, "future",
-                                        t("code.memory_tpl_future"))
             self.add_message(t("code.memory_started", name=cat), "system")
         self.refresh_notes_lists()
         nb = getattr(self, "_notes_tab_widget", None)
@@ -16185,7 +16184,10 @@ enabled = true
             "deps_none_avail", "depends_on", "pnum_tip", "host_tip",
             "miss_deleted", "miss_elsewhere", "miss_unknown",
             "blocked_tip", "ready_tip",
-            "ev_task_created", "ev_task_updated", "ev_task_deleted")}
+            "ev_task_created", "ev_task_updated", "ev_task_deleted",
+            "ev_line_created", "ev_line_updated", "ev_line_deleted",
+            "col_loose", "col_future", "col_planned", "col_doing",
+            "col_review", "col_done", "line_tasks")}
 
     def _refresh_project_board(self, force=False):
         if self._proj_board is None or self._proj_view == "list":
@@ -16229,13 +16231,14 @@ enabled = true
             for e in (batch or []):
                 try:
                     field = e.get("field")
-                    if field not in ("progress", "deps"):
+                    if field not in ("progress", "deps", "line", "line_state"):
                         continue
                     proj = e.get("project") or "general"
                     if self._project_is_shared(proj) and e.get("uuid"):
+                        key = "state" if field == "line_state" else field
                         r = self._mcp_call("fed_save_task_guarded", {
                             "project": proj, "task_uuid": e["uuid"],
-                            "payload": {field: e.get("value")},
+                            "payload": {key: e.get("value")},
                             "base_rev": e.get("rev", 1)})
                         try:
                             d = (_js.loads(r) if isinstance(r, str)
@@ -16247,6 +16250,12 @@ enabled = true
                     elif field == "progress":
                         self.todo_manager.update_task(
                             e.get("id"), progress=int(e.get("value") or 0))
+                    elif field == "line_state":
+                        self.todo_manager.update_line(
+                            e.get("uuid"), state=str(e.get("value") or ""))
+                    elif field == "line":
+                        self.todo_manager.update_task(
+                            e.get("id"), line=str(e.get("value") or ""))
                     else:
                         self.todo_manager.update_task(
                             e.get("id"), deps=list(e.get("value") or []))

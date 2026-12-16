@@ -26,6 +26,8 @@ _EXACT = {
     "search_conversation": "memory",
     "add_task": "tasks", "update_task_progress": "tasks",
     "task_depends": "tasks",
+    "add_line": "tasks", "update_line": "tasks", "delete_line": "tasks",
+    "task_line": "tasks",
     "get_todo_context": "tasks", "project_journal": "tasks",
     "project_journal_search": "tasks",
     "project_write": "tasks",

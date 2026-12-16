@@ -27,7 +27,8 @@ HARNESS_TAGS = (HARNESS_TAG, QA_TAG)
 
 
 _GATE_WORK_TOOLS = frozenset(("add_note", "update_note", "add_task", "task_depends",
-                              "update_task_progress", "project_write"))
+                              "update_task_progress", "project_write",
+                              "add_line", "update_line", "task_line"))
 
 
 def _did_gate_work(trace, since, nudge=""):

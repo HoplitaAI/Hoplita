@@ -486,9 +486,11 @@ class EncryptedStorageManager:
 class TODOManager(EncryptedStorageManager):
     DEFAULT_FILENAME = "todo.json"
     DEFAULT_DATA = {"projects": ["general"], "appointments": [], "tasks": [],
+                    "todo_lines": [],
                     "deleted_tasks": {}, "deleted_appointments": {}}
     SQL_LABEL = "todo"
-    SQL_STORES = ("tasks", "appointments")
+    SQL_STORES = ("tasks", "appointments", "todo_lines")
+    LINE_STATES = ("future", "planned", "doing", "review", "done")
     EVENTS_STORE = "project_events"
     LOG_LABEL = "TODO"
     DEFAULT_PROJECT = "general"
@@ -544,7 +546,8 @@ class TODOManager(EncryptedStorageManager):
         idx = self.data["projects"].index(old)
         self.data["projects"][idx] = new
         moved = 0
-        for item in self.data["appointments"] + self.data["tasks"]:
+        for item in (self.data["appointments"] + self.data["tasks"]
+                     + self.data.setdefault("todo_lines", [])):
             if item.get("project") == old:
                 item["project"] = new
                 moved += 1
@@ -560,7 +563,8 @@ class TODOManager(EncryptedStorageManager):
             return {"error": f"'{name}' does not exist"}
         self.data["projects"].remove(name)
         moved = 0
-        for item in self.data["appointments"] + self.data["tasks"]:
+        for item in (self.data["appointments"] + self.data["tasks"]
+                     + self.data.setdefault("todo_lines", [])):
             if item.get("project") == name:
                 item["project"] = self.DEFAULT_PROJECT
                 moved += 1
@@ -627,7 +631,7 @@ class TODOManager(EncryptedStorageManager):
             pass
 
     def add_task(self, priority, title, description, rag_urls, progress=0,
-                 project=None, deps=None):
+                 project=None, deps=None, line=None):
         proj = project if project in self.data.get("projects", []) else self.DEFAULT_PROJECT
         now = datetime.now().isoformat()
         task = {
@@ -636,6 +640,7 @@ class TODOManager(EncryptedStorageManager):
             "project": proj,
             "uuid": uuid.uuid4().hex, "rev": 1, "editor": "",
             "deps": self._clean_deps(deps),
+            "line": str(line or ""),
             "created_at": now,
             "updated_at": now,
         }
@@ -659,7 +664,8 @@ class TODOManager(EncryptedStorageManager):
         return None
 
     def update_task(self, task_id, priority=None, title=None, description=None,
-                    rag_urls=None, progress=None, project=None, deps=None):
+                    rag_urls=None, progress=None, project=None, deps=None,
+                    line=None):
         for task in self.data["tasks"]:
             if task["id"] == task_id:
                 before = dict(task)
@@ -670,6 +676,8 @@ class TODOManager(EncryptedStorageManager):
                     task["progress"] = max(0, min(100, progress))
                 if deps is not None:
                     task["deps"] = self._clean_deps(deps, own_uuid=task.get("uuid"))
+                if line is not None:
+                    task["line"] = str(line or "")
                 if project is not None and project in self.data.get("projects", []):
                     task["project"] = project
                 task["rev"] = int(task.get("rev", 1)) + 1
@@ -686,11 +694,118 @@ class TODOManager(EncryptedStorageManager):
                     parts.append(f"🔗 {len(task['deps'])}")
                 if project is not None and task.get("project") != before.get("project"):
                     parts.append(f"{before.get('project', '')} → {task['project']}")
+                if line is not None and task.get("line") != (before.get("line") or ""):
+                    _ln = self.get_line(task.get("line"))
+                    parts.append("→ " + (_ln.get("title", "") if _ln else "—"))
                 if parts:
                     self._project_event(task.get("project"), "task_updated",
                                         task, detail=" · ".join(parts))
+                if progress is not None:
+                    self._line_follows_work(task.get("line"))
                 return task
         return None
+
+    def _line_follows_work(self, line_uuid):
+        ln = self.get_line(line_uuid)
+        if ln is None:
+            return
+        mine = [t for t in self.get_tasks(ln.get("project"))
+                if t.get("line") == line_uuid]
+        if not mine:
+            return
+        prog = [int(t.get("progress") or 0) for t in mine]
+        st = ln.get("state")
+        if st in ("future", "planned") and any(p_ > 0 for p_ in prog):
+            st = "doing"
+        if st == "doing" and all(p_ >= 100 for p_ in prog):
+            st = "review"
+        if st != ln.get("state"):
+            self.update_line(line_uuid, state=st)
+
+    def _line_state(self, state, default="planned"):
+        s_ = str(state or "").strip().lower()
+        return s_ if s_ in self.LINE_STATES else default
+
+    def get_line(self, line_uuid):
+        if not line_uuid:
+            return None
+        for ln in self.data.get("todo_lines", []):
+            if ln.get("uuid") == line_uuid and not ln.get("deleted"):
+                return ln
+        return None
+
+    def get_lines(self, project=None):
+        order = {s_: i for i, s_ in enumerate(self.LINE_STATES)}
+        items = [ln for ln in self.data.get("todo_lines", [])
+                 if not ln.get("deleted")
+                 and (not project or ln.get("project") == project)]
+        return sorted(items, key=lambda x: (order.get(x.get("state"), 9),
+                                            str(x.get("created_at", ""))))
+
+    def find_line(self, project, title):
+        want = str(title or "").strip().lower()
+        if not want:
+            return None
+        lines = self.get_lines(project)
+        for ln in lines:
+            if (ln.get("title") or "").strip().lower() == want:
+                return ln
+        hits = [ln for ln in lines if want in (ln.get("title") or "").lower()]
+        return hits[0] if len(hits) == 1 else None
+
+    def add_line(self, project, title, goal="", state="planned"):
+        proj = project if project in self.data.get("projects", []) else self.DEFAULT_PROJECT
+        title = str(title or "").strip()
+        if not title:
+            return {"error": "A line needs a title."}
+        have = self.find_line(proj, title)
+        if have is not None and (have.get("title") or "").strip().lower() == title.lower():
+            return dict(have, exists=True)
+        now = datetime.now().isoformat()
+        line = {"id": now, "uuid": uuid.uuid4().hex, "rev": 1, "editor": "",
+                "project": proj, "title": title, "goal": str(goal or "").strip(),
+                "state": self._line_state(state), "deleted": False,
+                "created_at": now, "updated_at": now}
+        self.data.setdefault("todo_lines", []).append(line)
+        self.save_data()
+        self._project_event(proj, "line_created", line, detail=line["state"])
+        return line
+
+    def update_line(self, line_uuid, title=None, goal=None, state=None):
+        ln = self.get_line(line_uuid)
+        if ln is None:
+            return None
+        before = dict(ln)
+        if title is not None and str(title).strip():
+            ln["title"] = str(title).strip()
+        if goal is not None:
+            ln["goal"] = str(goal).strip()
+        if state is not None:
+            ln["state"] = self._line_state(state, ln.get("state", "planned"))
+        if all(ln.get(k) == before.get(k) for k in ("title", "goal", "state")):
+            return ln
+        ln["rev"] = int(ln.get("rev", 1)) + 1
+        ln["updated_at"] = datetime.now().isoformat()
+        self.save_data()
+        parts = []
+        if ln.get("state") != before.get("state"):
+            parts.append(f"{before.get('state', '')} → {ln['state']}")
+        if ln.get("title") != before.get("title"):
+            parts.append(f"{before.get('title', '')} → {ln['title']}")
+        self._project_event(ln.get("project"), "line_updated", ln,
+                            detail=" · ".join(parts))
+        return ln
+
+    def delete_line(self, line_uuid):
+        ln = self.get_line(line_uuid)
+        if ln is None:
+            return None
+        ln["deleted"] = True
+        ln["rev"] = int(ln.get("rev", 1)) + 1
+        ln["updated_at"] = datetime.now().isoformat()
+        self.save_data()
+        self._project_event(ln.get("project"), "line_deleted", ln)
+        return ln
 
     def fed_items(self, project):
         out = []
@@ -706,19 +821,70 @@ class TODOManager(EncryptedStorageManager):
                                     "progress": tk.get("progress", 0),
                                     "priority": tk.get("priority", "media"),
                                     "deps": list(tk.get("deps") or []),
+                                    "line": tk.get("line", "") or "",
                                     "rag_urls": tk.get("rag_urls", [])}})
+        for ln in self.data.get("todo_lines", []):
+            if ln.get("project") != project:
+                continue
+            out.append({"uuid": ln.get("uuid"), "rev": int(ln.get("rev", 1)),
+                        "editor": ln.get("editor", ""),
+                        "deleted": bool(ln.get("deleted", False)),
+                        "local_only": bool(ln.get("local_only", False)),
+                        "payload": {"kind": "line", "title": ln.get("title", ""),
+                                    "goal": ln.get("goal", ""),
+                                    "state": ln.get("state", "planned")}})
         return out
 
     def fed_stamp_editor(self, project, uuid_, editor):
-        for tk in self.data.get("tasks", []):
+        for tk in self.data.get("tasks", []) + self.data.get("todo_lines", []):
             if tk.get("uuid") == uuid_ and not tk.get("editor"):
                 tk["editor"] = editor
                 self.save_data()
                 return True
         return False
 
+    def _fed_upsert_line(self, project, item):
+        p = item.get("payload", {})
+        now = datetime.now().isoformat()
+        lines = self.data.setdefault("todo_lines", [])
+        ln = next((x for x in lines if x.get("uuid") == item["uuid"]), None)
+        before = dict(ln) if ln is not None else None
+        if ln is None:
+            ln = {"id": now, "uuid": item["uuid"], "created_at": now}
+            lines.append(ln)
+        ln.update({"project": project, "title": p.get("title", ""),
+                   "goal": p.get("goal", ""),
+                   "state": self._line_state(p.get("state")),
+                   "rev": int(item["rev"]), "editor": item.get("editor", ""),
+                   "deleted": bool(item.get("deleted", False)),
+                   "local_only": bool(item.get("local_only", False)),
+                   "updated_at": now})
+        self.save_data()
+        _watched = ("title", "goal", "state", "deleted", "rev", "editor")
+        if before is None:
+            action = None if ln["deleted"] else "line_created"
+        elif not any(ln.get(k) != before.get(k) for k in _watched):
+            action = None
+        elif ln["deleted"]:
+            action = None if before.get("deleted") else "line_deleted"
+        else:
+            action = "line_updated"
+        if action:
+            detail = (f"{before.get('state', '')} → {ln['state']}"
+                      if before and ln["state"] != before.get("state") else "")
+            self._project_event(project, action, ln, detail=detail,
+                                editor=item.get("editor", ""),
+                                fed_rev=item.get("rev"))
+        return ln
+
     def fed_upsert(self, project, item):
         p = item.get("payload", {})
+        if p.get("kind") == "line":
+            if project:
+                projs = self.data.setdefault("projects", [self.DEFAULT_PROJECT])
+                if project not in projs:
+                    projs.append(project)
+            return self._fed_upsert_line(project, item)
         now = datetime.now().isoformat()
         if project:
             projs = self.data.setdefault("projects", [self.DEFAULT_PROJECT])
@@ -734,6 +900,7 @@ class TODOManager(EncryptedStorageManager):
                 tk["deps"] = self._clean_deps(p.get("deps", tk.get("deps") or []),
                                               own_uuid=tk.get("uuid"))
                 tk["rag_urls"] = p.get("rag_urls", tk.get("rag_urls", []))
+                tk["line"] = p.get("line", tk.get("line", "")) or ""
                 tk["project"] = project
                 tk["rev"] = int(item["rev"]); tk["editor"] = item.get("editor", "")
                 tk["deleted"] = bool(item.get("deleted", False))
@@ -741,7 +908,7 @@ class TODOManager(EncryptedStorageManager):
                 tk["updated_at"] = now
                 self.save_data()
                 _watched = ("title", "description", "progress", "priority",
-                            "deps", "rag_urls", "deleted", "rev", "editor")
+                            "deps", "line", "rag_urls", "deleted", "rev", "editor")
                 changed = any(tk.get(k) != before.get(k) for k in _watched)
                 if not changed:
                     action = None
@@ -765,6 +932,7 @@ class TODOManager(EncryptedStorageManager):
                 "title": p.get("title", ""), "description": p.get("description", ""),
                 "deps": self._clean_deps(p.get("deps"), own_uuid=item["uuid"]),
                 "rag_urls": p.get("rag_urls", []), "progress": p.get("progress", 0),
+                "line": p.get("line", "") or "",
                 "project": project, "created_at": now, "updated_at": now,
                 "deleted": bool(item.get("deleted", False)),
                 "local_only": bool(item.get("local_only", False))}
@@ -835,6 +1003,8 @@ class TODOManager(EncryptedStorageManager):
                                   "state": "elsewhere",
                                   "project": s.get("project", "")}
         return {"project": proj, "tasks": tasks, "missing": missing,
+                "lines": self.get_lines(proj),
+                "line_states": list(self.LINE_STATES),
                 "events": self.get_project_events(proj, events_limit)}
 
     def get_project_events(self, project=None, limit=250):
@@ -883,6 +1053,21 @@ class TODOManager(EncryptedStorageManager):
                 parts.append(f"{emoji} [{apt.get('urgency', 'Normal')}] 📅 {apt['date']} - {apt['title']}\n"
                              f"{apt['description']}\nURLs RAG: {apt['rag_urls']}")
         tasks = [t for t in self.get_tasks() if _mine(t)]
+        lines = [ln for ln in self.get_lines() if _mine(ln)]
+        if lines:
+            parts.append("\n=== LINES OF WORK (project / line [state]) ===")
+            done_by = {}
+            for ln in lines:
+                if ln.get("state") == "done":
+                    done_by[ln.get("project")] = done_by.get(ln.get("project"), 0) + 1
+                    continue
+                mine = [t for t in tasks if t.get("line") == ln.get("uuid")]
+                fin = sum(1 for t in mine if int(t.get("progress") or 0) >= 100)
+                parts.append(f"▸ {ln.get('project')} / {ln.get('title')} "
+                             f"[{ln.get('state')}] — {fin}/{len(mine)} tasks done"
+                             + (f" — {ln.get('goal')}" if ln.get("goal") else ""))
+            for pr, n in done_by.items():
+                parts.append(f"▸ {pr}: {n} line(s) done")
         if tasks:
             all_live = {x.get("uuid"): x for x in self.get_tasks()
                         if x.get("uuid")}
@@ -893,7 +1078,10 @@ class TODOManager(EncryptedStorageManager):
                 emoji = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}.get(t["priority"], "⚪")
                 progress = t.get("progress", 0)
                 bar = "█" * (progress // 10) + "░" * (10 - progress // 10)
-                parts.append(f"{emoji} [{t['priority']}] {t['title']} - {progress}% {bar}\n"
+                _ln = self.get_line(t.get("line"))
+                parts.append(f"{emoji} [{t['priority']}] {t['title']} - {progress}% {bar}"
+                             + (f"  (line: {_ln.get('title')} [{_ln.get('state')}])"
+                                if _ln else "") + "\n"
                              f"{t['description']}\nURLs RAG: {t['rag_urls']}")
                 deps = t.get("deps") or []
                 if deps:
@@ -6416,24 +6604,52 @@ def _resolve_task_deps(names, project, exclude_uuid=None):
     return uuids, misses
 
 
+def _task_in_flight(tk):
+    if int(tk.get("progress") or 0) >= 100:
+        return False
+    ln = todo_mgr.get_line(tk.get("line"))
+    return ln is None or ln.get("state") in ("doing", "review")
+
+
+def _line_of(project, line):
+    if not line:
+        return None, None
+    proj = project if project in todo_mgr.get_projects() else todo_mgr.DEFAULT_PROJECT
+    ln = todo_mgr.find_line(proj, line)
+    if ln is None:
+        have = [x.get("title", "") for x in todo_mgr.get_lines(proj)]
+        return None, {"error": "line_not_found",
+                      "message": f"'{proj}' has no line called '{line}'. "
+                                 f"Lines: {', '.join(have) or 'none'}. "
+                                 f"add_line creates one."}
+    return ln, None
+
+
 def tool_add_task(title, desc, priority="Media", progress=0, project=None,
-                  depends_on=None):
+                  depends_on=None, line=None):
     blocked = _outside_child_projects(project)
     if blocked:
         return blocked
-    if project and int(progress or 0) < 100 and _is_project_folder(project):
-        _open = [tk for tk in todo_mgr.get_tasks(project)
-                 if int(tk.get("progress") or 0) < 100]
+    ln, err = _line_of(project, line)
+    if err:
+        return err
+    _planned = ln is not None and ln.get("state") in ("future", "planned")
+    if project and int(progress or 0) < 100 and not _planned \
+            and _is_project_folder(project):
+        _open = [tk for tk in todo_mgr.get_tasks(project) if _task_in_flight(tk)]
         if len(_open) >= _OPEN_TASKS_CAP:
             return {"error": "board_full",
-                    "message": f"'{project}' already has {len(_open)} open tasks — "
-                               f"the board is for what is being done NOW "
-                               f"(max {_OPEN_TASKS_CAP}). Finish or delete one, or "
-                               f"write this into 'future' (project_write).",
+                    "message": f"'{project}' already has {len(_open)} tasks being "
+                               f"worked (max {_OPEN_TASKS_CAP}). Finish or delete "
+                               f"one, or put this in a line that is planned "
+                               f"(add_line, then add_task with line).",
                     "open": [(tk.get("title") or "")[:80] for tk in _open]}
-    t = todo_mgr.add_task(priority, title, desc, "", progress, project)
+    t = todo_mgr.add_task(priority, title, desc, "", progress, project,
+                          line=(ln or {}).get("uuid", ""))
     fed_tools.after_local_mutation("todo", "add_task", (), {}, t)
     out = {"added": True, "id": t["id"], "project": t["project"]}
+    if ln is not None:
+        out["line"] = ln.get("title")
     if depends_on:
         uuids, misses = _resolve_task_deps(depends_on, t["project"],
                                            exclude_uuid=t.get("uuid"))
@@ -6475,6 +6691,84 @@ def tool_update_task_progress(task_title, new_progress):
             fed_tools.after_local_mutation(
                 "todo", "update_task", (), {"project": t.get("project")}, t)
             return {"updated": True, "task": t["title"], "progress": new_progress}
+    return {"error": f"Task '{task_title}' not found"}
+
+
+def _visible_line(line, project=None):
+    _scope = hoplita_children.projects_scope()
+    projs = [project] if project else todo_mgr.get_projects()
+    hits = []
+    for pr in projs:
+        if _scope is not None and pr not in _scope:
+            continue
+        ln = todo_mgr.find_line(pr, line)
+        if ln is not None:
+            hits.append(ln)
+    if len(hits) == 1:
+        return hits[0], None
+    if not hits:
+        return None, {"error": f"Line '{line}' not found"
+                               + (f" in '{project}'" if project else "")}
+    return None, {"error": f"'{line}' names a line in several projects: "
+                           + ", ".join(sorted({h.get('project', '') for h in hits}))
+                           + ". Say which with project."}
+
+
+def tool_add_line(title, goal="", project=None, state="planned"):
+    blocked = _outside_child_projects(project)
+    if blocked:
+        return blocked
+    ln = todo_mgr.add_line(project, title, goal, state)
+    if ln.get("error"):
+        return ln
+    fed_tools.after_local_mutation("todo", "add_line", (), {"project": ln["project"]}, ln)
+    return {"added": not ln.get("exists"), "line": ln["title"], "project": ln["project"],
+            "state": ln["state"]}
+
+
+def tool_update_line(line, state=None, title=None, goal=None, project=None):
+    ln, err = _visible_line(line, project)
+    if err:
+        return err
+    if state is not None and str(state).strip().lower() not in todo_mgr.LINE_STATES:
+        return {"error": f"state must be one of {', '.join(todo_mgr.LINE_STATES)}."}
+    ln = todo_mgr.update_line(ln["uuid"], title=title, goal=goal, state=state)
+    fed_tools.after_local_mutation("todo", "update_line", (), {"project": ln["project"]}, ln)
+    mine = [t for t in todo_mgr.get_tasks(ln["project"]) if t.get("line") == ln["uuid"]]
+    out = {"updated": True, "line": ln["title"], "state": ln["state"],
+           "project": ln["project"]}
+    if ln["state"] == "done":
+        _open = [t.get("title", "") for t in mine if int(t.get("progress") or 0) < 100]
+        if _open:
+            out["open_tasks"] = _open
+    return out
+
+
+def tool_delete_line(line, project=None):
+    ln, err = _visible_line(line, project)
+    if err:
+        return err
+    todo_mgr.delete_line(ln["uuid"])
+    fed_tools.after_local_mutation("todo", "delete_line", (), {"project": ln["project"]}, ln)
+    return {"deleted": True, "line": ln["title"], "project": ln["project"]}
+
+
+def tool_task_line(task_title, line, project=None):
+    _scope = hoplita_children.projects_scope()
+    for t in todo_mgr.get_tasks(project):
+        if _scope is not None and (t.get("project") or "general") not in _scope:
+            continue
+        if task_title.lower() in t["title"].lower():
+            ln = None
+            if line:
+                ln, err = _line_of(t.get("project"), line)
+                if err:
+                    return err
+            todo_mgr.update_task(t["id"], line=(ln or {}).get("uuid", ""))
+            fed_tools.after_local_mutation(
+                "todo", "update_task", (t["id"],), {"project": t.get("project")}, t)
+            return {"updated": True, "task": t["title"],
+                    "line": (ln or {}).get("title", "")}
     return {"error": f"Task '{task_title}' not found"}
 
 
@@ -9373,7 +9667,7 @@ def _project_title_refusal(category, title, system=False):
             "message": f"'{title}' is not one of this project's notes. A project "
                        f"folder holds exactly {', '.join(PROJECT_NOTES)} (plus your "
                        f"'skill: …' notes). A settled truth → project_write(note="
-                       f"'spec'); something pending → project_write(note='future'); "
+                       f"'spec'); something pending → a line of work on the board (add_line); "
                        f"what happened → project_journal. Nothing else is created."}
 
 
@@ -9442,35 +9736,6 @@ def _fold_legacy_notes(cat):
     return n_spec, n_change
 
 
-def _board_fold(cat):
-    if todo_mgr is None:
-        return 0
-    open_ = [tk for tk in (todo_mgr.get_tasks(cat) or [])
-             if int(tk.get("progress") or 0) < 100]
-    if len(open_) <= _OPEN_TASKS_CAP:
-        return 0
-    open_.sort(key=lambda tk: (int(tk.get("progress") or 0),
-                               str(tk.get("created_at") or tk.get("ts") or "")),
-               reverse=True)
-    excess = open_[_OPEN_TASKS_CAP:]
-    lines = []
-    for tk in excess:
-        title = (tk.get("title") or "").strip()
-        desc = (str(tk.get("description") or "").strip().splitlines() or [""])[0]
-        lines.append(f"- {title}" + (f" — {desc[:120]}" if desc and desc != title else "")
-                     + " (was a task)")
-    cur = _project_note(cat, "future")
-    prev = (cur.get("content") or "").rstrip() if cur else _tr("code.memory_tpl_future").rstrip()
-    body = prev + "\n\n## Moved from the board\n" + "\n".join(lines) + "\n"
-    if cur is None:
-        tool_add_note(cat, "future", body, _system=True)
-    else:
-        notes_mgr.update_note(cat, cur["id"], content=body)
-    for tk in excess:
-        todo_mgr.delete_task(tk["id"])
-    return len(excess)
-
-
 def _future_close(cat, path, text):
     cur = _project_note(cat, "future")
     lines = ((cur.get("content") or "") if cur else "").splitlines()
@@ -9513,6 +9778,14 @@ def tool_project_write(path, note, text, replace=False, done=False):
             return {"error": "done=true closes a pending line of 'future'; "
                              "nothing else is closed."}
         return _future_close(cat, path, text)
+    if note == "future":
+        return {"error": "future_closed",
+                "message": f"'future' takes no new lines: what is pending is a "
+                           f"line of work on the board — add_line(title, goal, "
+                           f"project='{cat}', state='planned', or 'future' for "
+                           f"later) and each step as add_task(line=<its title>, "
+                           f"project='{cat}'). done=true still closes an old "
+                           f"line of 'future'."}
     if note == "journal":
         if replace:
             return {"error": "the journal is never rewritten: project_journal "
@@ -11589,10 +11862,18 @@ def register_tools():
                                    "fn": lambda a: tool_get_todo_context()},
         "add_appointment":        {"desc": "Create an appointment. Optional 'project' param (default 'general'). Use list_todo_projects first to see the available ones.",
                                    "fn": lambda a: tool_add_appointment(a["date"], a["title"], a["description"], a.get("urgency", "Normal"), a.get("project"))},
-        "add_task":               {"desc": "Add a task to a project. The PROJECTS tab draws it as a box with its % and its arrows. Optional 'project' (default 'general'; list_todo_projects shows them) and 'depends_on': titles of tasks it waits for.",
-                                   "fn": lambda a: tool_add_task(a["title"], a["description"], a.get("priority", "Media"), a.get("progress", 0), a.get("project"), a.get("depends_on"))},
+        "add_task":               {"desc": "Add a task to a project. The PROJECTS tab draws it as a box with its % and its arrows. Optional 'project' (default 'general'; list_todo_projects shows them), 'depends_on': titles of tasks it waits for, and 'line': the title of the project's line of work it belongs to (add_line first). A task with no line is loose.",
+                                   "fn": lambda a: tool_add_task(a["title"], a["description"], a.get("priority", "Media"), a.get("progress", 0), a.get("project"), a.get("depends_on"), a.get("line"))},
         "update_task_progress":   {"desc": "Set a task's progress, 0-100.",
                                    "fn": lambda a: tool_update_task_progress(a["task_title"], a["new_progress"])},
+        "add_line":               {"desc": "Add a line of work to a project: a theme with a one-sentence goal and its own tasks (add_task with line). The board is a kanban of lines by state: future, planned, doing, review, done. A plan is a planned line with a task per step. An existing title is returned, not doubled.",
+                                   "fn": lambda a: tool_add_line(a["title"], a.get("goal", ""), a.get("project"), a.get("state", "planned"))},
+        "update_line":            {"desc": "Change a line's state (future, planned, doing, review, done), title or goal. Done once checked; done with tasks still open says which.",
+                                   "fn": lambda a: tool_update_line(a["line"], a.get("state"), a.get("title"), a.get("goal"), a.get("project"))},
+        "delete_line":            {"desc": "Delete a line of work. Its tasks stay in the project, loose.",
+                                   "fn": lambda a: tool_delete_line(a["line"], a.get("project"))},
+        "task_line":              {"desc": "Put an existing task in a line of its project, or leave it loose with line=''.",
+                                   "fn": lambda a: tool_task_line(a["task_title"], a.get("line", ""), a.get("project"))},
         "task_depends":           {"desc": "Set which tasks a task waits for (replaces the whole list; [] clears it). Titles are matched within the task's project. The board reads it as READY vs BLOCKED.",
                                    "fn": lambda a: tool_task_depends(a["task_title"], a.get("depends_on", []), a.get("project"))},
         "list_todo_projects":     {"desc": "List the projects tasks and appointments are grouped in. 'general' always exists.",
@@ -11854,7 +12135,7 @@ def register_tools():
                                    "fn": lambda a: tool_project_journal(a["path"], a["entry"], a.get("title", ""))},
         "project_journal_search": {"desc": "Journal entries naming a file or topic, whole, newest first: what was already changed there and why. Look before a fix or a change.",
                                    "fn": lambda a: tool_project_journal_search(a["path"], a["query"])},
-        "project_write":          {"desc": "Write one of the open project's notes: 'spec' (a settled truth), 'future' (what is still PENDING because the user decided it, one line per item: what they ask you to keep for later goes here, not to the board; never what was done, nor an idea being discussed or an option you offered) or 'journal' (a dated entry, never rewritten). replace=true rewrites 'spec' or 'future' whole. done=true with note='future' closes the pending line that says `text`: it moves to the journal, dated. add_note with one of these titles goes the same way; any other title in a project folder is refused.",
+        "project_write":          {"desc": "Write one of the open project's notes: 'spec' (a settled truth), 'future' (an older list of pending lines; what is newly pending is a line of work on the board, add_line) or 'journal' (a dated entry, never rewritten). replace=true rewrites 'spec' or 'future' whole. done=true with note='future' closes the pending line that says `text`: it moves to the journal, dated. add_note with one of these titles goes the same way; any other title in a project folder is refused.",
                                    "fn": lambda a: tool_project_write(a.get("path", ""), a.get("note", ""), a.get("text", ""), bool(a.get("replace", False)), bool(a.get("done", False)))},
         "search_working_memory":  {"desc": "Search INSIDE the full texts of the large results digested in this conversation (its working memory): the digest you got is an extract, the original is here whole. Words, a name, a figure — whatever you think of — and it returns the passages that mention it with the paragraphs around them and their lines; regex=true is grep. Use it before re-calling a tool for something an earlier result may already hold.",
                                    "fn": lambda a: tool_search_working_memory(a.get("query", ""), a.get("title", ""), bool(a.get("regex")), a.get("context", 1), a.get("k", 5))},
@@ -12254,7 +12535,11 @@ def register_tool_params():
         "fill_credentials":       {"properties": {"site": {"type": "string"}}, "required": ["site"]},
         "get_todo_context":       {"properties": {}},
         "add_appointment":        {"properties": {"date": {"type": "string", "description": "'YYYY-MM-DD HH:MM', or 'YYYY-MM-DD' for a whole day. Nothing else is accepted."}, "title": {"type": "string"}, "description": {"type": "string"}, "urgency": {"type": "string"}, "project": {"type": "string", "description": "Optional TODO project. 'general' if not specified."}}, "required": ["date", "title", "description"]},
-        "add_task":               {"properties": {"title": {"type": "string"}, "description": {"type": "string"}, "priority": {"type": "string"}, "progress": {"type": "integer"}, "project": {"type": "string", "description": "Optional TODO project. 'general' if not specified."}, "depends_on": {"type": "array", "items": {"type": "string"}, "description": "Titles of tasks in the same project this task depends on."}}, "required": ["title", "description"]},
+        "add_task":               {"properties": {"title": {"type": "string"}, "description": {"type": "string"}, "priority": {"type": "string"}, "progress": {"type": "integer"}, "project": {"type": "string", "description": "Optional TODO project. 'general' if not specified."}, "depends_on": {"type": "array", "items": {"type": "string"}, "description": "Titles of tasks in the same project this task depends on."}, "line": {"type": "string", "description": "Title of the project's line of work this task belongs to."}}, "required": ["title", "description"]},
+        "add_line":               {"properties": {"title": {"type": "string"}, "goal": {"type": "string"}, "project": {"type": "string"}, "state": {"type": "string", "enum": ["future", "planned", "doing", "review", "done"]}}, "required": ["title"]},
+        "update_line":            {"properties": {"line": {"type": "string", "description": "The line's current title."}, "state": {"type": "string", "enum": ["future", "planned", "doing", "review", "done"]}, "title": {"type": "string"}, "goal": {"type": "string"}, "project": {"type": "string"}}, "required": ["line"]},
+        "delete_line":            {"properties": {"line": {"type": "string"}, "project": {"type": "string"}}, "required": ["line"]},
+        "task_line":              {"properties": {"task_title": {"type": "string"}, "line": {"type": "string", "description": "The line's title; '' leaves the task loose."}, "project": {"type": "string"}}, "required": ["task_title", "line"]},
         "update_task_progress":   {"properties": {"task_title": {"type": "string"}, "new_progress": {"type": "integer"}}, "required": ["task_title", "new_progress"]},
         "task_depends":           {"properties": {"task_title": {"type": "string"}, "depends_on": {"type": "array", "items": {"type": "string"}}, "project": {"type": "string"}}, "required": ["task_title", "depends_on"]},
         "list_appointments":      {"properties": {"project": {"type": "string", "description": "Optional: filter by project."}}, "required": []},
@@ -14280,6 +14565,7 @@ def _hot_tools_compute(n=None):
                            or k in ("fed_code_incoming", "fed_code_take",
                                     "add_task", "task_depends",
                                     "update_task_progress",
+                                    "add_line", "update_line",
                                     "add_note", "update_note", "read_note",
                                     "project_journal", "project_write",
                                     "project_journal_search"))
@@ -15191,27 +15477,20 @@ def _project_memory_ensure(root):
     if not notes:
         tool_add_note(cat, "rules", _tr("code.memory_tpl_rules"), _system=True)
         tool_add_note(cat, "spec", _tr("code.memory_tpl_spec"), _system=True)
-        tool_add_note(cat, "future", _tr("code.memory_tpl_future"), _system=True)
         born = True
     else:
-        _ns = _nc = _nt = 0
+        _ns = _nc = 0
         try:
             _ns, _nc = _fold_legacy_notes(cat)
         except Exception as _e:
             print(f"[PROJECT] fold of legacy notes: {_e}", file=sys.stderr)
-        for _ttl, _tpl in (("spec", "code.memory_tpl_spec"), ("future", "code.memory_tpl_future")):
-            if _project_note(cat, _ttl) is None:
-                tool_add_note(cat, _ttl, _tr(_tpl), _system=True)
-        try:
-            _nt = _board_fold(cat)
-        except Exception as _e:
-            print(f"[PROJECT] board fold: {_e}", file=sys.stderr)
-        if _ns or _nc or _nt:
+        if _project_note(cat, "spec") is None:
+            tool_add_note(cat, "spec", _tr("code.memory_tpl_spec"), _system=True)
+        if _ns or _nc:
             try:
                 tool_project_journal(root, f"Memory brought to the four notes: "
                                            f"{_ns} spec note(s) folded into 'spec', "
-                                           f"{_nc} change note(s) into 'future', "
-                                           f"{_nt} task(s) moved from the board to 'future'.")
+                                           f"{_nc} change note(s) into 'future'.")
             except Exception:
                 pass
     try:
@@ -15307,6 +15586,7 @@ def _sub_agent_wall(ctx, names):
 
 _MEMORY_WRITE_TOOLS = frozenset(("add_note", "update_note", "add_task",
                                  "task_depends", "update_task_progress",
+                                 "add_line", "update_line", "task_line",
                                  "project_journal", "project_write"))
 _CODE_WRITE_TOOLS = frozenset(("code_apply_patch", "code_write_file",
                                "code_reject_hunk", "git_commit", "git_branch",
@@ -15433,7 +15713,8 @@ def _plan_gate_for(cat, root=None):
         names = {str(s.get("tool")) for s in (trace or []) if isinstance(s, dict)}
         files = _touched(trace)
         if files:
-            rows = ([] if names & {"update_task_progress", "delete_task", "add_task"}
+            rows = ([] if names & {"update_task_progress", "delete_task", "add_task",
+                                   "update_line", "task_line"}
                     else _project_open_task_rows(cat, cap=8))
             if not _journal_written(trace):
                 _need["files"] = files
@@ -15587,18 +15868,11 @@ def _project_memory_block(root):
         stats["pending"] = len(re.findall(r"^\s*(?:[-*]|\d+[.)]|##)\s*\S", fut, re.M))
         if len(fut) > _FUTURE_CAP:
             fut = fut[:_FUTURE_CAP] + "\n…(truncated — read_note for the rest)"
-        parts.append("── 'future' — what the user decided is PENDING and not being "
-                     "done now, one line each (not on the board: the board is only "
-                     "for what you are doing now). What the user is thinking "
-                     "aloud about, or an option you offered, is not pending: it "
-                     "stays in the conversation, and is not named here either, "
-                     "not even as undecided. What the user asks you to keep "
-                     "for later goes HERE (project_write note='future'), never "
-                     "to the board. Take from here when you start something; "
-                     "when a line is finished, close it: project_write(note="
-                     "'future', text=<its line>, done=true) takes it out of here "
-                     "and into the journal, dated. Nothing done is ever written "
-                     "here ──\n" + fut)
+        parts.append("── 'future' — an older list of pending lines. Nothing new "
+                     "is written here: what is newly pending is a line of work "
+                     "on the board (add_line). When one of these is done, close "
+                     "it: project_write(note='future', text=<its line>, "
+                     "done=true) takes it into the journal, dated ──\n" + fut)
         stats["sections"]["future"] = parts[-1]
     jr = _one("journal")
     if jr:
@@ -15646,10 +15920,10 @@ def _project_memory_block(root):
         "short lines — project_write note='spec'; what the user tells you about "
         "how the system works, or corrects you on, goes there in that turn: "
         "it is what you still know once the conversation is compacted), "
-        "future (what the user decided is still PENDING — project_write note='future'; a line you finished is closed "
-        "with done=true, never left there as done), journal (what HAPPENED — "
-        "project_journal). Any other note there is the user's own. The board "
-        "holds only what is being done NOW.")
+        "future (an older list of pending lines, only closed now — done=true), "
+        "journal (what HAPPENED — project_journal). Any other note there is the "
+        "user's own. What is planned or pending lives on the board, as lines "
+        "of work with their tasks (add_line, add_task with line).")
     return head + "\n\n" + "\n\n".join(parts), stats
 
 
@@ -15703,12 +15977,11 @@ def _code_project_note(path):
             f"breath>). When a change alters a truth, fix that line (replace=true "
             f"rewrites the whole spec shorter). Never an essay: the how and why "
             f"go to the journal.\n"
-            f"- 'future': what is pending and NOT being done now — "
-            f"project_write(note='future', text=<one line per item>). A plan "
-            f"lives here, not as tasks. When you finish one of its lines, "
-            f"close it: project_write(note='future', text=<the line>, "
-            f"done=true) — it leaves 'future' and lands in the journal. What "
-            f"was done is NEVER written into 'future'.\n"
+            f"- 'future': an older list of pending lines, if the project has "
+            f"one. When one of them is done, close it: project_write("
+            f"note='future', text=<the line>, done=true) — it lands in the "
+            f"journal. What is newly pending is a line of work on the board, "
+            f"not a line here.\n"
             f"- 'journal': what HAPPENED — project_journal(entry=<for each "
             f"file touched, named by its path: what was wrong or missing, what "
             f"changed, why>), dated by the tool, never rewritten. Every turn "
@@ -15716,15 +15989,22 @@ def _code_project_note(path):
             f"a change or a next step, look at what it says about those files "
             f"and that topic: project_journal_search(path, query=<file or "
             f"topic>) — what was already tried, fixed or decided there.\n"
-            f"THE BOARD IS SMALL AND IMMEDIATE: at most {_OPEN_TASKS_CAP} open "
-            f"tasks per project (add_task refuses beyond), only what is being "
-            f"done in this session AND that the user asked for or approved in "
-            f"this conversation — an idea of yours is a line in 'future', never a "
-            f"task; order between them → task_depends (the board shows "
-            f"BLOCKED or READY). At the end of EVERY turn look at the open "
-            f"tasks in front of you: done → update_task_progress 100; no longer "
-            f"relevant → delete_task or move it to 'future'. Nothing sits there "
-            f"for weeks.\n"
+            f"THE PLAN IS ON THE BOARD, AS LINES OF WORK — a kanban of lines by "
+            f"state: future, planned, doing, review, done. A line is a theme "
+            f"with a one-sentence goal and its own tasks. What the user asked "
+            f"for or agreed to: add_line(title, goal, project='{cat}', "
+            f"state='planned') and one task per step: add_task(line=<its "
+            f"title>, project='{cat}'); order between them → task_depends "
+            f"(the board shows BLOCKED or READY). "
+            f"What they decided to do later: a line in 'future'. An idea of "
+            f"yours or an option you offered is said, not filed. As the work "
+            f"goes: update_line state='doing' when it starts, 'review' when it "
+            f"is built, 'done' once checked (it builds, its tests pass); each "
+            f"task update_task_progress, 100 when done. Being worked at once: "
+            f"at most {_OPEN_TASKS_CAP} open tasks loose or in a doing/review "
+            f"line (add_task refuses beyond); a planned line is as long as its "
+            f"plan. At the end of EVERY turn look at the board: what is done is "
+            f"marked, what is no longer wanted is deleted.\n"
             f"A fact about THE PROJECT (machines, versions, paths) goes to 'spec' "
             f"or the journal — NEVER add_fact: that is the person's memory, in "
             f"every conversation.\n"
@@ -16156,7 +16436,8 @@ _BACKGROUND_IN_PROFILE = {"background_run", "background_watch",
 _RETRIEVAL_IN_PROFILE = {"search_conversation", "search_working_memory"}
 
 _PROJECT_TOOLS = {"get_todo_context", "list_todo_projects", "add_task",
-                  "update_task_progress", "task_depends"}
+                  "update_task_progress", "task_depends",
+                  "add_line", "update_line", "delete_line", "task_line"}
 
 _SUBAGENT_SHARED_SURFACE_TOOLS = {"render_html", "dashboard_render",
                                   "canvas_eval"}

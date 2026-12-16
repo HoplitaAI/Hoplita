@@ -94,8 +94,30 @@ _HTML = r"""<!DOCTYPE html>
   .depnames{ font-size:12px; color:var(--muted); white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
 
-  #board{ display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr));
-    gap:12px; }
+  #board{ display:flex; gap:12px; align-items:flex-start; overflow-x:auto;
+    padding-bottom:6px; }
+  .col{ flex:0 0 270px; display:flex; flex-direction:column; gap:10px;
+    min-height:160px; padding:10px; border-radius:14px;
+    background:rgba(19,26,41,.55); border:1px solid #1f293c; }
+  .col.over{ border-color:#3b82f6; background:rgba(29,42,68,.55); }
+  .colhead{ display:flex; align-items:baseline; gap:8px; font-size:12px;
+    font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:#cbd5e1; }
+  .colhead .n{ color:var(--muted); font-weight:600; }
+  .col.s-future .colhead{ color:#a5b4fc; } .col.s-planned .colhead{ color:#93c5fd; }
+  .col.s-doing .colhead{ color:#fde68a; } .col.s-review .colhead{ color:#f0abfc; }
+  .col.s-done .colhead{ color:#86efac; }
+  .lcard{ display:flex; flex-direction:column; gap:8px; padding:11px 12px;
+    border-radius:13px; background:linear-gradient(150deg,var(--surf1),var(--surf2));
+    border:1px solid var(--line); box-shadow:0 6px 16px rgba(0,0,0,.35);
+    cursor:grab; }
+  .lcard.over{ border-color:#3b82f6; }
+  .ltitle{ font-size:13.5px; font-weight:700; color:#f4f7fc; word-break:break-word; }
+  .lgoal{ font-size:12px; color:var(--muted); line-height:1.4; }
+  .lprog{ display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+  .lbar{ flex:1; height:6px; border-radius:4px; background:#0d1523; overflow:hidden; }
+  .lbar i{ display:block; height:100%; background:linear-gradient(90deg,#1d4ed8,#3b82f6); }
+  .ltasks{ display:flex; flex-direction:column; gap:6px; }
+  .col .tcard.mini{ width:auto; cursor:grab; }
 
   #treewrap{ overflow:auto; border-radius:15px; border:1px solid #1f293c;
     padding:2px; background:
@@ -163,7 +185,8 @@ _HTML = r"""<!DOCTYPE html>
   <div id="picker"></div>
 
 <script>
-let S = {project:'', tasks:[], missing:{}, events:[]};
+let S = {project:'', tasks:[], missing:{}, events:[], lines:[],
+         line_states:['future','planned','doing','review','done']};
 let L = {};
 let VIEW = 'board';
 let EDITS = [];
@@ -188,7 +211,8 @@ window.setLabels = setLabels;
 
 function setState(json){
   try{ const s=JSON.parse(json); if(s && typeof s==='object') S=Object.assign(
-    {project:'',tasks:[],missing:{},events:[]}, s); }catch(e){ return; }
+    {project:'',tasks:[],missing:{},events:[],lines:[],
+     line_states:['future','planned','doing','review','done']}, s); }catch(e){ return; }
   render(); }
 window.setState = setState;
 
@@ -199,10 +223,40 @@ function drainEdits(){ const out=JSON.stringify(EDITS); EDITS=[]; return out; }
 window.drainEdits = drainEdits;
 
 function queueEdit(u, field, value){
-  const t=byU(u); if(!t) return;
+  const t=byU(u)||lineU(u); if(!t) return;
   EDITS=EDITS.filter(e=>!(e.uuid===u && e.field===field));
   EDITS.push({uuid:u, id:t.id, rev:t.rev||1, project:S.project,
               field:field, value:value});
+}
+function lineU(u){ return (S.lines||[]).find(l=>l.uuid===u); }
+
+let DRAG=null;
+function dragStart(ev, kind, u){ ev.stopPropagation(); DRAG={kind:kind, u:u};
+  try{ ev.dataTransfer.setData('text/plain', u); ev.dataTransfer.effectAllowed='move'; }catch(e){} }
+function dragOver(ev, el){ if(!DRAG) return; ev.preventDefault(); ev.stopPropagation();
+  el.classList.add('over'); }
+function dragLeave(el){ el.classList.remove('over'); }
+function dropOnCol(ev, state){
+  ev.preventDefault(); ev.stopPropagation();
+  document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));
+  const d=DRAG; DRAG=null; if(!d) return;
+  if(d.kind==='line' && state!=='loose'){
+    const l=lineU(d.u); if(!l || l.state===state) return;
+    l.state=state; queueEdit(d.u,'line_state',state); render();
+  } else if(d.kind==='task' && state==='loose'){
+    const t=byU(d.u); if(!t || !t.line) return;
+    t.line=''; queueEdit(d.u,'line',''); render();
+  }
+}
+function dropOnLine(ev, lu){
+  ev.preventDefault(); ev.stopPropagation();
+  document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));
+  const d=DRAG; DRAG=null; if(!d) return;
+  if(d.kind==='task'){ const t=byU(d.u); if(!t || t.line===lu) return;
+    t.line=lu; queueEdit(d.u,'line',lu); render(); }
+  else if(d.kind==='line'){ const l=lineU(d.u), to=lineU(lu);
+    if(l && to && l.state!==to.state){ l.state=to.state;
+      queueEdit(d.u,'line_state',to.state); render(); } }
 }
 
 
@@ -382,7 +436,7 @@ function render(){
   const boardEl=document.getElementById('board');
   const treeEl=document.getElementById('treewrap');
   const tlEl=document.getElementById('timeline');
-  boardEl.style.display = VIEW==='board' ? 'grid' : 'none';
+  boardEl.style.display = VIEW==='board' ? 'flex' : 'none';
   treeEl.style.display  = VIEW==='tree'  ? 'block' : 'none';
   tlEl.style.display    = VIEW==='timeline' ? 'block' : 'none';
   document.getElementById('ptitle').textContent =
@@ -405,11 +459,51 @@ function render(){
   else renderTimeline();
 }
 
+function lineCard(l, cyc){
+  const mine=S.tasks.filter(t=>t.line===l.uuid);
+  const fin=mine.filter(t=>(parseInt(t.progress)||0)>=100).length;
+  const pct=mine.length?Math.round(mine.reduce((a,t)=>a+(parseInt(t.progress)||0),0)/mine.length):0;
+  return '<div class="lcard" draggable="true" data-line="'+esc(l.uuid)+'"'
+    +' ondragstart="dragStart(event,\'line\',\''+esc(l.uuid)+'\')"'
+    +' ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+    +' ondrop="dropOnLine(event,\''+esc(l.uuid)+'\')">'
+    +'<div class="ltitle">'+esc(l.title||'')+'</div>'
+    +(l.goal?'<div class="lgoal">'+esc(l.goal)+'</div>':'')
+    +'<div class="lprog"><span class="lbar"><i style="width:'+pct+'%"></i></span>'
+    +esc(fmt('line_tasks','{k}/{n} tasks',{k:fin,n:mine.length}))+'</div>'
+    +'<div class="ltasks">'+mine.map(t=>taskDrag(t,cyc)).join('')+'</div></div>';
+}
+function taskDrag(t, cyc){
+  return '<div draggable="true" ondragstart="dragStart(event,\'task\',\''+esc(t.uuid)+'\')">'
+    +cardHtml(t,cyc.has(t.uuid),true)+'</div>';
+}
+function colName(st){
+  return ({future:lb('col_future','Future'), planned:lb('col_planned','Planned'),
+           doing:lb('col_doing','Doing'), review:lb('col_review','Review'),
+           done:lb('col_done','Done')})[st] || st;
+}
 function renderBoard(cyc){
   const el=document.getElementById('board');
-  if(!S.tasks.length){ el.innerHTML='<div class="empty" style="grid-column:1/-1">'
+  const lines=S.lines||[];
+  if(!S.tasks.length && !lines.length){ el.innerHTML='<div class="empty">'
     +esc(lb('board_empty','No tasks in this project.'))+'</div>'; return; }
-  el.innerHTML=S.tasks.map(t=>cardHtml(t,cyc.has(t.uuid))).join('');
+  const known=new Set(lines.map(l=>l.uuid));
+  const loose=S.tasks.filter(t=>!t.line || !known.has(t.line));
+  const cols=[];
+  {
+    cols.push('<div class="col s-loose" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+      +' ondrop="dropOnCol(event,\'loose\')"><div class="colhead">'
+      +esc(lb('col_loose','Loose tasks'))+'<span class="n">'+loose.length+'</span></div>'
+      +loose.map(t=>taskDrag(t,cyc)).join('')+'</div>');
+  }
+  (S.line_states||[]).forEach(st=>{
+    const here=lines.filter(l=>l.state===st);
+    cols.push('<div class="col s-'+esc(st)+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+      +' ondrop="dropOnCol(event,\''+esc(st)+'\')"><div class="colhead">'
+      +esc(colName(st))+'<span class="n">'+here.length+'</span></div>'
+      +here.map(l=>lineCard(l,cyc)).join('')+'</div>');
+  });
+  el.innerHTML=cols.join('');
 }
 
 function renderTree(cyc,comps){
@@ -508,7 +602,8 @@ function renderTimeline(){
   const evs=S.events||[];
   if(!evs.length){ el.innerHTML='<div class="empty">'
     +esc(lb('timeline_empty','Nothing has happened in this project yet.'))+'</div>'; return; }
-  const ICO={task_created:'➕',task_updated:'✏️',task_deleted:'🗑'};
+  const ICO={task_created:'➕',task_updated:'✏️',task_deleted:'🗑',
+             line_created:'🗂',line_updated:'↔',line_deleted:'🗑'};
   let html='', day='';
   evs.forEach(e=>{
     const d=String(e.ts||'').slice(0,10);

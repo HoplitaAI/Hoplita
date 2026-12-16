@@ -3923,7 +3923,8 @@ _AUTOPUSH_TIMERS = {}
 _AUTOPUSH_LOCK = _threading.Lock()
 _AUTOPUSH_DEBOUNCE_S = 2.0
 
-_TODO_MUTATORS = {"add_task", "update_task", "delete_task"}
+_TODO_MUTATORS = {"add_task", "update_task", "delete_task",
+                  "add_line", "update_line", "delete_line"}
 _NOTES_MUTATORS = {"add_note", "update_note", "delete_note"}
 
 
@@ -6844,7 +6845,7 @@ def tool_fed_activity_clear(peer=None):
 
 _KEY_429_MAX_WAIT = 60
 
-_SYNC_STORES = ("notes", "tasks", "appointments", "jobs", "credentials",
+_SYNC_STORES = ("notes", "tasks", "appointments", "todo_lines", "jobs", "credentials",
                 "facts", "lessons", "experience", "notes_index",
                 "chat_sessions", "canvases", "firewall",
                 "whiteboards",

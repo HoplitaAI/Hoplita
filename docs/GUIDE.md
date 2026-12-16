@@ -686,23 +686,23 @@ parts, and each one does one thing:
 |---|---|---|---|
 | `rules` | your standing orders for this project | you (the agent only reads them) | Notes, the project's folder |
 | `spec` | what the project IS and how it must behave, in short annotations; what you tell the agent about how the system works goes here, and when a conversation is compacted what you had established in the part folded away is added, and said | the agent (`project_write note=spec`), the compaction and you | Notes |
-| `future` | what you decided is pending and not being done now — a plan you asked for lives here, never an idea you were only thinking about; a finished line is closed and leaves for the journal, never left as done | the agent and you | Notes |
-| board | at most **seven** open tasks: only what is being done now and you asked for or approved | the agent and you | CODE tab; the 🧩/🕸/🕒 pages of the TODO tab |
+| board | **lines of work** in a kanban by state (future, planned, doing, review, done), each a theme with its goal and its tasks: a plan you asked for is a planned line with a task per step, something for later a line in future; a line moves to doing when its work starts and to review when its tasks are done, and done is your verdict. At most **seven** tasks being worked at once (loose, or in a line being done or reviewed); a planned line is as long as its plan | the agent and you | the 🧩/🕸/🕒 pages of the TODO tab |
+| `future` | an older list of pending lines, from before lines of work: the agent only closes its lines, which leave for the journal | you | Notes |
 | `journal` | what happened, dated — decisions, traps, what changed, every closed `future` line and every finished whiteboard; never rewritten | the agent; a whiteboard writes its own line | Notes; its tail rides every code turn |
 | whiteboard | **seeing and weighing a change**: what, why, the design as one diagram, the old and new call path, each claim anchored to the code at pinned commits | the agent (`wb_*`), or one in the background from the page | CODE → 🧭; «Whiteboard of these changes» in CODE |
 | scratchpad | sketching how existing code works, when there is no change | the agent | CODE → 🧭 |
 | canvas | free visuals that are not about code: charts, pictures, pages | the agent | the tab's canvas panel (**Canvas**) |
 
-`add_note` refuses any other note in a project folder and `add_task` any eighth
-open task. The parts talk to each other one way only: a whiteboard **reads**
+`add_note` refuses any other note in a project folder and `add_task` an eighth
+task being worked. The parts talk to each other one way only: a whiteboard **reads**
 `rules`, `spec` and `future` and quotes your own words as its requirements; a
 truth the change alters is fixed **in `spec`**, something the review uncovers
-goes **to `future`**, never to the board unless you ask; and when the agent
-finishes a whiteboard, the project's `journal` gets one line pointing at it.
-So the life of a change is: you ask → the agent reads the project's notes →
-works on the board → corrects `spec`, notes what is left in `future` → the
-`journal` says what happened → the whiteboard lets you see and judge it,
-anchored to the lines that did it.
+is said to you, and goes on the board as a line only when you want it; and when
+the agent finishes a whiteboard, the project's `journal` gets one line pointing
+at it. So the life of a change is: you ask → the agent reads the project's notes
+→ puts the plan on the board as a line with its tasks → works it, and the line
+moves with the work → corrects `spec` → the `journal` says what happened → the
+whiteboard lets you see and judge it, anchored to the lines that did it.
 
 **The chat has tabs.** Each one is a conversation with its own context, its model
 (`/model`), its judge (`/qa`), its code project, its `/verify` and its `/goal`.
