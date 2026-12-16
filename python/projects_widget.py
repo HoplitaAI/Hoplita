@@ -246,9 +246,9 @@ let L = {};
 let VIEW = 'board';
 let EDITS = [];
 let PICK = null;
-let SPACE = null;   // null = the project's lines; a line's uuid or LOOSE = one space
-let TP = [];        // inside a space, the task opened and its ancestors: its subtasks
-const TMP = {};     // ids given to what was just created here, until the store's arrive
+let SPACE = null;
+let TP = [];
+const TMP = {};
 const LOOSE = '__loose';
 const STEP_T = {};
 
@@ -685,7 +685,7 @@ function dropOnTask(ev, u){
   document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));
   const d=DRAG; DRAG=null; if(!d || d.kind!=='task' || d.u===u) return;
   const t=byU(d.u), to=byU(u); if(!t || !to || t.parent===u) return;
-  if(subtree(d.u).some(x=>x.uuid===u)) return;     // never under its own subtask
+  if(subtree(d.u).some(x=>x.uuid===u)) return;
   t.parent=u; queueEdit(d.u,'parent',u);
   if((t.line||'')!==(to.line||'')){ t.line=to.line||''; queueEdit(d.u,'line',t.line); }
   render();
