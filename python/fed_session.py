@@ -8,6 +8,7 @@ import uuid
 
 import fed_inbound as inbound
 import hoplita_federation as fed
+import hoplita_kill
 
 
 T_TURN = "agent.turn"
@@ -722,13 +723,15 @@ def _serve_lend_request(req, sender, sender_pub, session_id, payload, store,
 
     result = None
     try:
-        result = LEND_REQUEST(req, sender, on_event, cancel_flag, local_sink)
+        with hoplita_kill.enter(session_id):
+            result = LEND_REQUEST(req, sender, on_event, cancel_flag, local_sink)
     except Exception as e:
         print(f"[LEND-IN] failed serving {sender!r}: {e}", file=sys.stderr)
         on_event({"event": "error", "code": "failed", "retryable": False,
                   "error": f"'{me}' could not serve the model request: {e}"})
     finally:
         _unregister_cancel(session_id)
+        hoplita_kill.release(session_id)
         if not outbox.close(timeout=60):
             print(f"[SESSION-OUT] outbox did not drain in 60s "
                   f"(session {session_id})", file=sys.stderr)
@@ -988,7 +991,8 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
 
     _delegated = tuple(CLIENT_TOOLS)
     try:
-        with _orchestrating(emit=on_event, cancel=cancel_flag.is_set,
+        with hoplita_kill.enter(session_id), \
+                _orchestrating(emit=on_event, cancel=cancel_flag.is_set,
                             delegate=delegate, delegate_names=_delegated,
                             unattended=True, turn_id=session_id):
             result = _run_turn(
@@ -1002,6 +1006,7 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
                 delegate=delegate, delegate_names=_delegated)
     finally:
         _unregister_cancel(session_id)
+        hoplita_kill.release(session_id)
         if not outbox.close(timeout=60):
             print(f"[SESSION-OUT] outbox did not drain in 60s "
                   f"(session {session_id})", file=sys.stderr)
@@ -1082,6 +1087,7 @@ def close_inbound_session(peer):
         cev = _CANCELS.get(session_id)
     if cev is not None:
         cev.set()
+        hoplita_kill.kill(session_id)
     _unregister_inbound_session(peer)
     return {"ok": True}
 
@@ -1161,7 +1167,8 @@ def inject_local_turn(peer, message, local_sink=None):
 
     _delegated = tuple(CLIENT_TOOLS)
     try:
-        with _orchestrating(emit=on_event, cancel=cancel_flag.is_set,
+        with hoplita_kill.enter(session_id), \
+                _orchestrating(emit=on_event, cancel=cancel_flag.is_set,
                             delegate=delegate, delegate_names=_delegated,
                             unattended=True, turn_id=session_id):
             result = _run_turn(
@@ -1174,6 +1181,7 @@ def inject_local_turn(peer, message, local_sink=None):
                 delegate=delegate, delegate_names=_delegated)
     finally:
         _unregister_cancel(session_id)
+        hoplita_kill.release(session_id)
         if not outbox.close(timeout=60):
             print(f"[SESSION-OUT] outbox did not drain in 60s "
                   f"(session {session_id})", file=sys.stderr)
@@ -1204,6 +1212,7 @@ def handle_incoming_stop(env):
         ev = _CANCELS.get(o.rid)
     if ev is not None:
         ev.set()
+        hoplita_kill.kill(o.rid)
     return {"ok": True, "verified": True, "session_id": o.rid,
             "sender": o.sender, "cancelled": ev is not None}
 

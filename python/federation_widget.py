@@ -1247,6 +1247,9 @@ class FederationWidget(QWidget):
                 act_model = QAction("🧩 " + t("child.model_menu"), self)
                 act_model.triggered.connect(lambda: self._child_model(c))
                 menu.addAction(act_model)
+                act_upd = QAction("⬆ " + t("child.update_menu"), self)
+                act_upd.triggered.connect(lambda: self._update_child(c))
+                menu.addAction(act_upd)
             act_key = QAction("🔑 " + t("fed.new_key_menu"), self)
             act_key.triggered.connect(lambda: self._new_key(c))
             menu.addAction(act_key)
@@ -1276,6 +1279,20 @@ class FederationWidget(QWidget):
             return
         self._run("fed_child_model", {"handle": handle, **dlg.values()},
                   self._on_child_model)
+
+    def _update_child(self, c):
+        handle = c.get("handle", "")
+        self._run("fed_update_child", {"handle": handle}, self._on_update_child)
+
+    def _on_update_child(self, data):
+        data = data if isinstance(data, dict) else {}
+        if data.get("error"):
+            QMessageBox.warning(self, t("child.update_menu"), data["error"])
+        else:
+            QMessageBox.information(self, t("child.update_menu"),
+                                    t("child.update_sent", name=data.get("child", ""))
+                                    + "\n\n" + t("child.update_online" if data.get("online")
+                                                   else "child.update_offline"))
 
     def _on_child_model(self, data):
         data = data if isinstance(data, dict) else {}

@@ -13904,7 +13904,7 @@ FED_CONSENT_TOOLS = frozenset((
     "fed_accept_folder", "fed_accept_project", "fed_accept_code",
     "fed_accept_note", "fed_accept_skill", "fed_accept_appointment",
     "fed_add_contact", "fed_accept_contact", "fed_set_permissions",
-    "fed_spawn_child", "fed_child_model", "fed_delete_shared_folder",
+    "fed_spawn_child", "fed_child_model", "fed_update_child", "fed_delete_shared_folder",
     "fed_delete_shared_project",
 ))
 

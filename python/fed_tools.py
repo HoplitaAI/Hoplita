@@ -2152,6 +2152,103 @@ def tool_fed_child_model(handle, model="", base_url="", model_id="", api_key="")
                            "It is offline: it switches when it comes back."))}
 
 
+def tool_fed_update_child(handle):
+    try:
+        _, server_url, token = _require_session()
+    except Exception as e:
+        return {"error": str(e)}
+    handle = (handle or "").strip()
+    try:
+        kids = fed.server_list_children(server_url, token).get("children") or []
+    except fed.FedServerError as e:
+        return {"error": f"Could not list children: {e}"}
+    if handle not in {k.get("handle") for k in kids if isinstance(k, dict)}:
+        return {"error": f"'{handle}' is not one of your children "
+                         "(fed_list_children)."}
+    r = _send_resource(handle, CHILD_UPDATE_TYPE, {"v": 1})
+    if r.get("error"):
+        return r
+    online = any(k.get("handle") == handle and k.get("online") for k in kids)
+    return {"ok": True, "child": handle, "online": online,
+            "message": (f"'{handle}' was told to update itself. "
+                        + ("It is online: it updates at its next sync and is "
+                           "offline for the minute or two the install takes."
+                           if online else
+                           "It is offline: it updates when it comes back."))}
+
+
+def _self_update_command():
+    import hoplita_paths as _hp
+    import shlex
+    if _sys.platform != "linux":
+        return None
+    if os.environ.get("HOPLITA_SELF_UPDATE_CMD"):
+        return os.environ["HOPLITA_SELF_UPDATE_CMD"]
+    base = _hp.hoplita_base()
+    log = os.path.join(base, "update.log")
+    return (f"curl -fsSL {INSTALL_SH} | sh -s -- --child --prefix {shlex.quote(base)}"
+            f" >> {shlex.quote(log)} 2>&1")
+
+
+def _run_self_update(cmd):
+    import hoplita_paths as _hp
+    import shutil
+    import subprocess
+    under_systemd = bool(os.environ.get("INVOCATION_ID")) and shutil.which("systemd-run")
+    if under_systemd:
+        argv = ["systemd-run", "--collect", "--quiet",
+                f"--unit=hoplita-update-{int(_time.time())}"]
+        if os.geteuid() != 0:
+            argv.insert(1, "--user")
+        r = subprocess.run(argv + ["sh", "-c", cmd], capture_output=True, text=True,
+                           **_hp.no_console())
+        if r.returncode == 0:
+            return "unit"
+        print(f"[FED] systemd-run refused the update ({r.stderr.strip()[:200]}); "
+              f"running it in its own session", file=_sys.stderr)
+    subprocess.Popen(["sh", "-c", cmd], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, **_hp.no_console())
+    return "process"
+
+
+def _collect_child_updates():
+    try:
+        inbox = tool_fed_inbox(CHILD_UPDATE_TYPE)
+    except Exception:
+        return 0
+    owner = my_owner()
+    wanted, acked = False, []
+    for env in (inbox.get("items") or []):
+        sender = str(env.get("from") or "").strip()
+        acked.append(env.get("envelope_id"))
+        if not owner or sender != owner:
+            print(f"[FED] refused an update order from {sender!r}: this node "
+                  f"belongs to {owner or 'nobody'}", file=_sys.stderr)
+            continue
+        wanted = True
+    ids = [i for i in acked if i]
+    if ids:
+        try:
+            inbound.ack(ids)
+        except Exception:
+            pass
+    if not wanted:
+        return 0
+    cmd = _self_update_command()
+    if cmd is None:
+        print("[FED] my owner asked me to update: on this system I am updated "
+              "with my install line, run on this machine", file=_sys.stderr)
+        return 0
+    try:
+        how = _run_self_update(cmd)
+        print(f"[FED] my owner asked me to update: updating ({how})", file=_sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"[FED] the update my owner asked for did not start: {e}", file=_sys.stderr)
+        return 0
+
+
 def _apply_child_model(api):
     import hoplita_llmcfg as llm
     import hoplita_paths as _hp
@@ -2506,6 +2603,15 @@ def _offered_rule(o):
 
 @inbound.rule(CHILD_MODEL_TYPE)
 def _child_model_rule(o):
+    owner = my_owner()
+    return inbound.TAKE if owner and o.sender == owner else inbound.DROP
+
+
+CHILD_UPDATE_TYPE = "child.update"
+
+
+@inbound.rule(CHILD_UPDATE_TYPE, max_age=86400)
+def _child_update_rule(o):
     owner = my_owner()
     return inbound.TAKE if owner and o.sender == owner else inbound.DROP
 
@@ -4533,6 +4639,8 @@ def _sync_loop(interval):
                             _collect_child_packs()
                         if _has(CHILD_MODEL_TYPE):
                             _collect_child_models()
+                        if _has(CHILD_UPDATE_TYPE):
+                            _collect_child_updates()
                     except Exception:
                         pass
                     try:
@@ -5957,6 +6065,13 @@ FED_TOOLS = {
             a.get("label", ""), a.get("handle", ""), a.get("model", ""),
             a.get("base_url", ""), a.get("model_id", ""), a.get("api_key", ""),
             bool(a.get("search")), bool(a.get("launch")), bool(a.get("gpu")))},
+    "fed_update_child": {
+        "desc": "Update a federated child of yours to the current version: it "
+                "runs, on its own machine, the install line it was installed "
+                "with, and its service starts again. Sent end-to-end encrypted; "
+                "the child takes it only from you. Linux children only; on "
+                "Windows or macOS it is updated with its install line there.",
+        "fn": lambda a: tool_fed_update_child(a["handle"])},
     "fed_child_model": {
         "desc": "Change the model an emancipated (federated) child of yours "
                 "thinks with: 'model', a pool alias, empty for your base; or a "
@@ -6498,6 +6613,10 @@ FED_TOOL_PARAMS = {
                     "podman's CDI must be set up). Default false."},
         },
         "required": []},
+    "fed_update_child": {
+        "properties": {"handle": {"type": "string", "description": "The child "
+                                  "(fed_list_children)."}},
+        "required": ["handle"]},
     "fed_child_model": {
         "properties": {
             "handle": {"type": "string", "description": "The child "
