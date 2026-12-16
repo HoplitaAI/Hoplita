@@ -495,9 +495,6 @@ def _selinux_executable(prefix, python):
         return
     dirs = {os.path.join(prefix, "venv", "bin"),
             os.path.dirname(os.path.realpath(python))}
-    pydir = os.path.join(prefix, "python")
-    if os.path.isdir(pydir):
-        dirs.add(pydir)
     if shutil.which("semanage"):
         for d in sorted(dirs):
             subprocess.run(["semanage", "fcontext", "-a", "-t", "bin_t", f"{d}(/.*)?"],
