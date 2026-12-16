@@ -592,6 +592,17 @@ as its endpoint), and its answer goes to the job's log here. A window's
 - `POST /cron/update {job_id, …fields}` · `POST /cron/delete {job_id}` (a run in progress is stopped first) · `POST /cron/run {job_id}` → `{ok, started}` now · `POST /cron/stop {job_id}` → the run in progress killed, as `/agent/stop` kills a turn.
 - `/child/<handle>/cron/<path>`: the same requests, asked of a child of yours through the federation, as `/child/<handle>/ar/` is.
 
+## Credentials set from outside the window (`/cred/...`)
+
+What a child's owner keeps in the child's vault, from the owner's window.
+Secrets (`password`, `totp_secret`, `secret`, `number`, `cvv`) are written and
+never returned.
+
+- `GET /cred/list` → `{credentials: [{site, kind, url, notes, updated_at, has_secret, username?, smtp?, has_otp?, last4?, expiry?}]}`.
+- `POST /cred/set {site, kind, username?, password?, url?, smtp?, notes?, totp_secret?, secret?, number?, expiry?, cvv?, holder?}` → `{ok, credential}` (the same view as the list). `kind` is `web`, `apikey`, `card` or `mail`; each needs its own (`username`; `secret`; `number`; `username` and `password`), or `{error}`. Over one of the same kind, a secret left empty keeps the one it had.
+- `POST /cred/delete {site}`.
+- `/child/<handle>/cred/<path>`: the same, asked of a child of yours, as `/child/<handle>/cron/` is.
+
 ## `POST /child/tools_for`
 `{capabilities: [...]}` → `{tools: [...]}`. What the capability words
 (`web`, `research`, `files`, `terminal`, `code`, `write`, `none`) resolve to,

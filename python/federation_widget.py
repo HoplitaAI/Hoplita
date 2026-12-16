@@ -857,7 +857,7 @@ class _ChildCronDialog(QDialog):
     def _problem(self, data):
         if not isinstance(data, dict):
             return t("child.cron_unreachable", name=self.handle, error="?")
-        if data.get("_status") == 403 and "research" in str(data.get("error", "")):
+        if data.get("_status") == 403:
             return t("child.cron_old", name=self.handle)
         if data.get("error"):
             return t("child.cron_unreachable", name=self.handle, error=data["error"])
@@ -965,6 +965,242 @@ class _ChildCronDialog(QDialog):
         if form.exec() != QDialog.DialogCode.Accepted:
             return
         self._req("POST", "add", self._after, json_body=form.values())
+
+
+_CRED_KINDS = ("web", "apikey", "card", "mail")
+
+
+class _ChildCredDialog(QDialog):
+
+    def __init__(self, parent, handle, mcp_url):
+        super().__init__(parent)
+        self.handle = handle
+        self.base = f"{mcp_url.rstrip('/')}/child/{handle}/cred"
+        self._workers = []
+        self._creds = []
+        self.setWindowTitle(t("child.cred_title", name=handle))
+        self.resize(640, 620)
+        lay = QVBoxLayout(self)
+        hint = QLabel(t("child.cred_hint", name=handle))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self.list = QListWidget()
+        self.list.currentRowChanged.connect(self._selected)
+        lay.addWidget(self.list, 1)
+        self.kind = QComboBox()
+        for k in _CRED_KINDS:
+            self.kind.addItem(t(f"cred.kind_{k}"), k)
+        self.site = QLineEdit()
+        self.site.setPlaceholderText(t("cred.site_ph"))
+        self.url = QLineEdit()
+        self.user = QLineEdit()
+        self.user.setPlaceholderText(t("ph.user_email"))
+        self.mail_user = QLineEdit()
+        self.mail_user.setPlaceholderText("name@example.com")
+        self.smtp = QLineEdit()
+        self.smtp.setPlaceholderText(t("cred.mail_smtp_ph"))
+        self.number = QLineEdit()
+        self.expiry = QLineEdit()
+        self.expiry.setPlaceholderText("MM/AA")
+        self.holder = QLineEdit()
+        self.holder.setPlaceholderText(t("cred.holder_ph"))
+        self.notes = QLineEdit()
+        self.notes.setPlaceholderText(t("gui.notes_placeholder"))
+        self.password = QLineEdit()
+        self.mail_password = QLineEdit()
+        self.otp = QLineEdit()
+        self.key = QLineEdit()
+        self.cvv = QLineEdit()
+        for w in (self.password, self.mail_password, self.otp, self.key, self.cvv,
+                  self.number):
+            w.setEchoMode(QLineEdit.EchoMode.Password)
+        hint_mail = QLabel(t("cred.mail_hint"))
+        hint_mail.setWordWrap(True)
+        self._fields = []
+
+        def row(label, w, kinds):
+            box = QWidget()
+            v = QVBoxLayout(box)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(2)
+            if label:
+                v.addWidget(QLabel(label))
+            v.addWidget(w)
+            self._fields.append((box, kinds))
+            lay.addWidget(box)
+        row(t("cred.kind"), self.kind, _CRED_KINDS)
+        row(t("cred.site"), self.site, _CRED_KINDS)
+        self.url_label = QLabel(t("cred.url"))
+        ubox = QWidget()
+        uv = QVBoxLayout(ubox)
+        uv.setContentsMargins(0, 0, 0, 0)
+        uv.setSpacing(2)
+        uv.addWidget(self.url_label)
+        uv.addWidget(self.url)
+        self._fields.append((ubox, _CRED_KINDS))
+        lay.addWidget(ubox)
+        row(t("ph.user_email"), self.user, ("web",))
+        row(t("ui.password"), self.password, ("web",))
+        row(t("gui.totp_placeholder"), self.otp, ("web",))
+        row(t("cred.key"), self.key, ("apikey",))
+        row(t("cred.number"), self.number, ("card",))
+        row(t("cred.expiry"), self.expiry, ("card",))
+        row(t("cred.cvv"), self.cvv, ("card",))
+        row(t("cred.holder"), self.holder, ("card",))
+        row(t("cred.mail_address"), self.mail_user, ("mail",))
+        row(t("cred.mail_password"), self.mail_password, ("mail",))
+        row(t("cred.mail_smtp"), self.smtp, ("mail",))
+        row("", hint_mail, ("mail",))
+        row(t("gui.notes_placeholder"), self.notes, _CRED_KINDS)
+        btns = QHBoxLayout()
+        self.b_new = QPushButton(t("child.cred_new"))
+        self.b_save = QPushButton(t("child.cred_save", name=handle))
+        self.b_del = QPushButton(t("child.cred_delete"))
+        btns.addWidget(self.b_new)
+        btns.addStretch(1)
+        btns.addWidget(self.b_del)
+        btns.addWidget(self.b_save)
+        lay.addLayout(btns)
+        self.kind.currentIndexChanged.connect(lambda _i: self._shape())
+        self.b_new.clicked.connect(self._clear)
+        self.b_save.clicked.connect(self._save)
+        self.b_del.clicked.connect(self._delete)
+        self._clear()
+        self.refresh()
+
+    def _secret_fields(self):
+        return (self.password, self.mail_password, self.otp, self.key, self.cvv,
+                self.number)
+
+    def _shape(self):
+        k = self.kind.currentData()
+        for box, kinds in self._fields:
+            box.setVisible(k in kinds)
+        self.url_label.setText(t("cred.mail_server") if k == "mail" else t("cred.url"))
+        self.url.setPlaceholderText(t("cred.mail_server_ph") if k == "mail" else t("cred.url_ph"))
+
+    def _req(self, method, path, cb, json_body=None):
+        w = _Http(method, f"{self.base}/{path}", json_body)
+        w.done.connect(cb)
+        w.done.connect(lambda *_: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _problem(self, data):
+        if not isinstance(data, dict):
+            return t("child.cron_unreachable", name=self.handle, error="?")
+        if data.get("_status") == 403:
+            return t("child.cred_old", name=self.handle)
+        if data.get("error"):
+            return t("child.cron_unreachable", name=self.handle, error=data["error"])
+        return ""
+
+    def refresh(self):
+        self.status.setText(t("child.cron_loading", name=self.handle))
+        self._req("GET", "list", self._got)
+
+    def _got(self, data):
+        bad = self._problem(data)
+        if bad:
+            self.status.setText(bad)
+            return
+        self._creds = list(data.get("credentials") or [])
+        self.status.setText("" if self._creds else t("child.cred_none", name=self.handle))
+        self.list.blockSignals(True)
+        self.list.clear()
+        for c in self._creds:
+            who = c.get("username") or (f"•••• {c['last4']}" if c.get("last4") else "")
+            bits = [c.get("site", ""), t(f"cred.kind_{c.get('kind', 'web')}")]
+            if who:
+                bits.append(who)
+            if c.get("has_otp"):
+                bits.append(t("child.cred_otp"))
+            self.list.addItem(("🔒 " if c.get("has_secret") else "") + "  ·  ".join(bits))
+        self.list.blockSignals(False)
+        self._clear()
+
+    def _clear(self):
+        self.list.blockSignals(True)
+        self.list.setCurrentRow(-1)
+        self.list.blockSignals(False)
+        for w in (self.site, self.url, self.user, self.mail_user, self.smtp, self.expiry,
+                  self.holder, self.notes) + self._secret_fields():
+            w.clear()
+        for w in self._secret_fields():
+            w.setPlaceholderText("")
+        self.site.setReadOnly(False)
+        self.kind.setEnabled(True)
+        self.b_del.setEnabled(False)
+        self._shape()
+
+    def _selected(self, row):
+        if not (0 <= row < len(self._creds)):
+            return
+        c = self._creds[row]
+        i = self.kind.findData(c.get("kind") or "web")
+        self.kind.setCurrentIndex(max(0, i))
+        self.site.setText(c.get("site", ""))
+        self.url.setText(c.get("url", ""))
+        self.notes.setText(c.get("notes", ""))
+        self.user.setText(c.get("username", "") if c.get("kind") == "web" else "")
+        self.mail_user.setText(c.get("username", "") if c.get("kind") == "mail" else "")
+        self.smtp.setText(c.get("smtp", ""))
+        self.expiry.setText(c.get("expiry", ""))
+        for w in self._secret_fields():
+            w.clear()
+            w.setPlaceholderText(t("child.cred_keep"))
+        self.site.setReadOnly(True)
+        self.kind.setEnabled(False)
+        self.b_del.setEnabled(True)
+        self._shape()
+
+    def _save(self):
+        k = self.kind.currentData()
+        mail = k == "mail"
+        body = {"site": self.site.text().strip(), "kind": k,
+                "url": self.url.text().strip(), "notes": self.notes.text().strip(),
+                "username": (self.mail_user if mail else self.user).text().strip(),
+                "password": (self.mail_password if mail else self.password).text(),
+                "smtp": self.smtp.text().strip() if mail else "",
+                "totp_secret": self.otp.text().strip(), "secret": self.key.text().strip(),
+                "number": self.number.text().strip(), "expiry": self.expiry.text().strip(),
+                "cvv": self.cvv.text().strip(), "holder": self.holder.text().strip()}
+        site = body["site"]
+        self._req("POST", "set", lambda d, s=site: self._after_save(s, d), json_body=body)
+        for w in self._secret_fields():
+            w.clear()
+
+    def _after_save(self, site, data):
+        bad = self._problem(data)
+        if bad:
+            QMessageBox.warning(self, t("child.cred_title", name=self.handle), bad)
+            return
+        self.status.setText(t("child.cred_saved", site=site, name=self.handle))
+        self._req("GET", "list", self._got_keep_status)
+
+    def _got_keep_status(self, data):
+        said = self.status.text()
+        self._got(data)
+        if not self._problem(data):
+            self.status.setText(said)
+
+    def _delete(self):
+        row = self.list.currentRow()
+        if not (0 <= row < len(self._creds)):
+            return
+        site = self._creds[row].get("site", "")
+        if QMessageBox.question(
+                self, t("child.cred_delete"),
+                t("child.cred_delete_confirm", site=site, name=self.handle),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self._req("POST", "delete", lambda d: (self._problem(d) and QMessageBox.warning(
+            self, t("child.cred_title", name=self.handle), self._problem(d))) or self.refresh(),
+            json_body={"site": site})
 
 
 class _ChildModelDialog(QDialog):
@@ -1537,6 +1773,9 @@ class FederationWidget(QWidget):
                 act_model = QAction("🧩 " + t("child.model_menu"), self)
                 act_model.triggered.connect(lambda: self._child_model(c))
                 menu.addAction(act_model)
+                act_cred = QAction("🔑 " + t("child.cred_menu"), self)
+                act_cred.triggered.connect(lambda: self._child_cred(c))
+                menu.addAction(act_cred)
                 act_cron = QAction("⏰ " + t("child.cron_menu"), self)
                 act_cron.triggered.connect(lambda: self._child_cron(c))
                 menu.addAction(act_cron)
@@ -1572,6 +1811,9 @@ class FederationWidget(QWidget):
             return
         self._run("fed_child_model", {"handle": handle, **dlg.values()},
                   self._on_child_model)
+
+    def _child_cred(self, c):
+        _ChildCredDialog(self, c.get("handle", ""), self._mcp_url).exec()
 
     def _child_cron(self, c):
         _ChildCronDialog(self, c.get("handle", ""), self._mcp_url).exec()

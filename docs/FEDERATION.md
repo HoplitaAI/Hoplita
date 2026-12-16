@@ -964,6 +964,20 @@ Right-click it → **⏰ Its scheduled jobs…**:
 - On a child, every job it holds for itself runs by its own clock, including
   ones made there before this existed.
 
+**Its credentials.** A child has no window, so its vault's credentials are
+kept from yours: right-click it → **🔑 Its credentials…**. The same kinds as
+your own (website, API key, card, mailbox), saved straight into the child's
+vault, sealed on the way and never through a model.
+
+- Secrets are only written. The list shows each credential's name, kind and
+  user, and a 🔒 when a secret is there; nobody reads a secret back from here.
+- Saving over one with a secret field left empty keeps the secret it had.
+- The child's tools use them as yours do: its mail tools read a mailbox from
+  here, its browser fills a login.
+- Telling a child a password in the chat does not save it as a credential (no
+  tool saves one); it would only sit in the conversation, and the model's
+  provider has seen it.
+
 **Revoke it.** In the **Contacts** tab a federated child carries 👶; right-click
 it → **🗑 Revoke child**. Or from the chat: «revoke my child alice-server-1»
 (`fed_revoke_child`).

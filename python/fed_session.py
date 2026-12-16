@@ -24,7 +24,7 @@ TERMINAL_EVENTS = ("reply", "cancelled", "iteration_limit", "error",
 _store_getter = None
 _run_turn = None
 TIED_REQUEST = None
-CHILD_PATHS = ("/ar/", "/cron/")
+CHILD_PATHS = ("/ar/", "/cron/", "/cred/")
 
 
 def _from_my_owner(store, sender):
@@ -970,11 +970,11 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
         import base64 as _b64
         on_event({"event": "proxy_response", "status": 403, "ctype": "application/json",
                   "body_b64": _b64.b64encode(json.dumps(
-                      {"error": f"{_refused} is not asked of a child: only its research "
-                                f"is"}).encode()).decode()})
+                      {"error": f"{_refused} is not asked of a child: only its research, "
+                                f"jobs and credentials are"}).encode()).decode()})
         _unregister_cancel(session_id)
         outbox.close(timeout=60)
-        return {"ok": False, "reason": "not a research request"}
+        return {"ok": False, "reason": "not a path a child serves its owner"}
     if _treq is not None and TIED_REQUEST is not None:
         print(f"[SESSION-IN] tied {_treq.get('method', '?')} {_treq.get('path', '?')} "
               f"· session={session_id}", file=sys.stderr)

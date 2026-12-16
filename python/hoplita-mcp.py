@@ -20190,6 +20190,90 @@ def cron_stop(req: CronJobReq):
 
 
 
+_CRED_SECRETS = ("password", "totp_secret", "secret", "number", "cvv")
+
+
+def _cred_view(c):
+    kind = c.get("kind") or "web"
+    out = {"site": c.get("site"), "kind": kind, "url": c.get("url", ""),
+           "notes": c.get("notes", ""), "updated_at": c.get("updated_at", ""),
+           "has_secret": any((c.get(k) or "").strip() for k in _CRED_SECRETS)}
+    if kind in ("web", "mail"):
+        out["username"] = c.get("username", "")
+    if kind == "mail":
+        out["smtp"] = c.get("smtp", "")
+    if kind == "web":
+        out["has_otp"] = bool((c.get("totp_secret") or "").strip())
+    if kind == "card":
+        num = (c.get("number") or "").replace(" ", "")
+        out["last4"] = num[-4:] if num else ""
+        out["expiry"] = c.get("expiry", "")
+    return out
+
+
+@app.get("/cred/list")
+def cred_list():
+    return {"credentials": [_cred_view(c) for c in cred_mgr.get_all()]}
+
+
+class CredSetReq(BaseModel):
+    site: str
+    kind: str = "web"
+    username: str = ""
+    password: str = ""
+    url: str = ""
+    smtp: str = ""
+    notes: str = ""
+    totp_secret: str = ""
+    secret: str = ""
+    number: str = ""
+    expiry: str = ""
+    cvv: str = ""
+    holder: str = ""
+
+
+@app.post("/cred/set")
+def cred_set(req: CredSetReq):
+    site = req.site.strip()
+    kind = req.kind if req.kind in CredentialManager.KINDS else ""
+    if not site:
+        return {"error": "a credential needs its name (site)"}
+    if not kind:
+        return {"error": f"kind is one of {', '.join(CredentialManager.KINDS)}"}
+    old = next((c for c in cred_mgr.get_all() if c["site"].lower() == site.lower()), None)
+    v = req.model_dump()
+    if old and (old.get("kind") or "web") == kind:
+        for k in _CRED_SECRETS:
+            if not (v.get(k) or "").strip():
+                v[k] = old.get(k, "")
+    need = {"web": ("username",), "apikey": ("secret",), "card": ("number",),
+            "mail": ("username", "password")}[kind]
+    missing = [k for k in need if not (v.get(k) or "").strip()]
+    if missing:
+        return {"error": f"a '{kind}' credential needs {' and '.join(missing)}"}
+    c = cred_mgr.add_credential(site, v["username"].strip(), v["password"], v["url"].strip(),
+                                v["notes"].strip(), v["totp_secret"].strip(), kind=kind,
+                                secret=v["secret"].strip(), number=v["number"].strip(),
+                                expiry=v["expiry"].strip(), cvv=v["cvv"].strip(),
+                                holder=v["holder"].strip(),
+                                smtp=v["smtp"].strip() if kind == "mail" else "")
+    print(f"[CREDS] '{site}' ({kind}) set from outside the window", file=sys.stderr)
+    return {"ok": True, "credential": _cred_view(c)}
+
+
+class CredDelReq(BaseModel):
+    site: str
+
+
+@app.post("/cred/delete")
+def cred_delete(req: CredDelReq):
+    if not any(c["site"].lower() == req.site.strip().lower() for c in cred_mgr.get_all()):
+        return {"error": f"no credential '{req.site}'"}
+    cred_mgr.delete_credential(req.site.strip())
+    return {"ok": True}
+
+
+
 _TIED_MAX_BYTES = 2_800_000
 _TIED_NEVER = ("/shutdown", "/tied/", "/vault/")
 _SERVE = {"host": "127.0.0.1", "port": 9077}
@@ -20603,7 +20687,8 @@ async def child_proxy(handle: str, path: str, request: Request):
         return Response(json.dumps({"error": msg}, ensure_ascii=False), status_code=status,
                         media_type="application/json")
     if not fed_session._child_may_serve(path):
-        return _json(403, f"/{path.lstrip('/')} is not asked of a child: only its research is")
+        return _json(403, f"/{path.lstrip('/')} is not asked of a child: only its research, "
+                          f"jobs and credentials are")
     if not await run_in_threadpool(_is_my_child, handle):
         return _json(404, f"'{handle}' is not a child of mine")
     return await _proxy_over_federation(handle, "", path, request, answer_only=True)
