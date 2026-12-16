@@ -1958,6 +1958,67 @@ def _archive_fact(fact_id, reason, by=None):
         return before
 
 
+_FACT_PAST_MAX = 12
+
+
+def _fact_past(fact, _by_id=None, _seen=None):
+    if _by_id is None:
+        with _facts_lock:
+            _by_id = {f.get("id"): f for f in _facts_data}
+    _seen = _seen if _seen is not None else {fact.get("id")}
+    out = []
+    for oid in fact.get("replaces") or []:
+        old = _by_id.get(oid)
+        if old is None or oid in _seen:
+            continue
+        _seen.add(oid)
+        out += _fact_past(old, _by_id, _seen)
+        out.append({"text": old.get("text", ""), "until": old.get("archived_at", ""),
+                    "how": "replaced"})
+    out += [{"text": w["text"], "until": w.get("ts", ""), "how": "edited"}
+            for w in (fact.get("history") or []) if w.get("text")]
+    return sorted(out, key=lambda w: w.get("until") or "")
+
+
+def _fact_now(fact, _by_id):
+    cur, hops = fact, 0
+    while cur is not None and not _fact_live(cur) and cur.get("superseded_by") and hops < 20:
+        cur, hops = _by_id.get(cur.get("superseded_by")), hops + 1
+    return cur if cur is not None and _fact_live(cur) else None
+
+
+def _facts_with_past(query, n_results=5):
+    out = {"facts": search_facts(query, n_results)}
+    then = search_fact_history(query, 3)
+    if then:
+        out["no_longer_true"] = [{"was": h["text"], "until": (h.get("until") or "")[:10],
+                                  "now": h.get("now", "")} for h in then]
+    return out
+
+
+def search_fact_history(query, n_results=3):
+    if not query:
+        return []
+    with _facts_lock:
+        by_id = {f.get("id"): f for f in _facts_data}
+        pool = []
+        for f in _facts_data:
+            if not _fact_live(f) and f.get("archived_reason") == "superseded":
+                now = _fact_now(f, by_id)
+                pool.append({"text": f.get("text", ""), "until": f.get("archived_at", ""),
+                             "now": (now or {}).get("text", ""), "now_id": (now or {}).get("id", ""),
+                             "how": "replaced"})
+            elif _fact_live(f):
+                for w in f.get("history") or []:
+                    if w.get("text"):
+                        pool.append({"text": w["text"], "until": w.get("ts", ""),
+                                     "now": f.get("text", ""), "now_id": f.get("id", ""),
+                                     "how": "edited"})
+    hits = rank_by_words(query, pool, lambda r: r.get("text", ""), k=n_results)
+    return [{k: v for k, v in h.items() if k != "score"} | {"score": h.get("score", 0)}
+            for h in hits]
+
+
 def _restore_fact_image(image):
     if not isinstance(image, dict) or not image.get("id"):
         return False
@@ -2073,7 +2134,7 @@ def _add_fact(text, tags=None, kind="durable", report=None, gate=True, life=None
         if tgt is not None and decision["action"] == "update":
             report.update(decision, before=dict(tgt))
             with _facts_lock:
-                hist = list(tgt.get("history") or [])[-4:]
+                hist = list(tgt.get("history") or [])[-(_FACT_PAST_MAX - 1):]
                 hist.append({"text": tgt.get("text", ""), "ts": now})
                 tgt["history"] = hist
                 tgt["text"] = decision["text"]
@@ -2103,6 +2164,11 @@ def _add_fact(text, tags=None, kind="durable", report=None, gate=True, life=None
         _save_facts_to_disk()
     if decision and decision.get("action") == "supersede":
         before = _archive_fact(decision["target"], "superseded", by=fact["id"])
+        if before is not None:
+            with _facts_lock:
+                fact["replaces"] = (list(fact.get("replaces") or []) + [decision["target"]])[-_FACT_PAST_MAX:]
+                _fact_touch(fact)
+                _save_facts_to_disk()
         report.update(decision, before=before)
         _fact_inherit(decision["target"], fact["id"])
         _fact_changed(fact["id"], (before or {}).get("text", ""), text)
@@ -2193,6 +2259,9 @@ def _update_fact(fact_id, text=None, tags=None, hits=None):
             return None
         fact = _facts_data[idx]
         if text is not None and text.strip() and text.strip() != fact.get("text"):
+            if (fact.get("text") or "").strip():
+                fact["history"] = (list(fact.get("history") or []) + [{
+                    "text": fact["text"], "ts": datetime.now().isoformat()}])[-_FACT_PAST_MAX:]
             fact["text"] = text.strip()
             _fact_touch(fact)
         if tags is not None:
@@ -6191,9 +6260,23 @@ def tool_recall(query, terms=None, n_results=4):
     q = " ".join([q] + extra).strip()
     found, failed = {}, []
     try:
-        found["facts"] = [{"text": f.get("text", ""), "id": f.get("id", ""),
-                           "score": f.get("score", 0)}
-                          for f in search_facts(q, n_results)]
+        _hits = search_facts(q, n_results)
+        with _facts_lock:
+            _by = {x.get("id"): x for x in _facts_data}
+        found["facts"] = []
+        for f in _hits:
+            row = {"text": f.get("text", ""), "id": f.get("id", ""), "score": f.get("score", 0)}
+            _past = _fact_past(_by.get(f.get("id")) or f, _by)
+            if _past:
+                row["before"] = [f"{(w.get('until') or '')[:10]}: {w.get('text', '')}"
+                                 for w in _past[-3:]]
+            found["facts"].append(row)
+        _then = [h for h in search_fact_history(q, n_results)
+                 if h.get("now_id") not in {f.get("id") for f in _hits}]
+        if _then:
+            found["facts_no_longer_true"] = [
+                {"was": h["text"], "until": (h.get("until") or "")[:10], "now": h.get("now", "")}
+                for h in _then]
     except Exception as e:
         failed.append(f"facts: {e}")
     try:
@@ -11876,11 +11959,11 @@ def register_tools():
                                    "fn": lambda a: tool_propose_memory_change(
                                        a["target_id"], a["action"], a.get("why", ""),
                                        a.get("quotes") or [], a.get("new_text", ""))},
-        "recall":                 {"desc": "Search EVERYTHING the user has recorded OR EVER SAID — facts, lessons, notes, tasks, appointments AND THE VERBATIM LOG OF EVERY PAST CONVERSATION — in one call. YES, IT SEARCHES PAST CHATS: the conversation log is one of its drawers, searched by MOMENTS (the burst of messages where your terms co-occur, which is the conversation you are looking for) and not by loose matching lines. So for \"what did we decide about X\", \"what did I say about Y\", \"that command from the other day\" this IS the tool, and you do not need session_search or session_moments first — reach for those only to dig further into a conversation this one surfaced. Use it for any 'what do I have written down / what did I say / what am I supposed to do about X'. Prefer it over the per-store searches: those look in ONE drawer, and a wrong guess reads as 'you have no record of that' when the record exists. It searches BY WORDS, so ALWAYS pass 'terms' with the words the record itself would likely contain — synonyms, the category word, brands, proper names. For 'which X should I get': X, its category word, the brands and names it might carry. That expansion is your job and it costs nothing.",
+        "recall":                 {"desc": "Search EVERYTHING the user has recorded OR EVER SAID — facts, lessons, notes, tasks, appointments AND THE VERBATIM LOG OF EVERY PAST CONVERSATION — in one call. YES, IT SEARCHES PAST CHATS: the conversation log is one of its drawers, searched by MOMENTS (the burst of messages where your terms co-occur, which is the conversation you are looking for) and not by loose matching lines. So for \"what did we decide about X\", \"what did I say about Y\", \"that command from the other day\" this IS the tool, and you do not need session_search or session_moments first — reach for those only to dig further into a conversation this one surfaced. Use it for any 'what do I have written down / what did I say / what am I supposed to do about X'. Prefer it over the per-store searches: those look in ONE drawer, and a wrong guess reads as 'you have no record of that' when the record exists. It searches BY WORDS, so ALWAYS pass 'terms' with the words the record itself would likely contain — synonyms, the category word, brands, proper names. For 'which X should I get': X, its category word, the brands and names it might carry. That expansion is your job and it costs nothing. A fact that changed comes with what it said before, dated; what no longer holds comes apart, as no longer true.",
                                    "fn": lambda a: tool_recall(a["query"], a.get("terms"), a.get("n_results", 4))},
         "search_facts":           {"desc": "Search the user's saved facts ONLY (tasks, notes, appointments and lessons are OTHER stores — use recall to cover all of them). Normally you do not need this: the relevant facts are injected automatically at the start of the chat.",
                                    "fn": lambda a: _with_scope(
-                                       {"facts": search_facts(a["query"], a.get("n_results", 5))},
+                                       _facts_with_past(a["query"], a.get("n_results", 5)),
                                        "facts", "facts")},
         "delete_fact":            {"desc": "DELETE a saved user fact, by its id. Use it when the user asks to forget/delete/remove a fact. If you don't know the id, first call search_facts to find it and get its 'id', then delete with that id.",
                                    "fn": lambda a: ({"deleted": True} if _remove_fact_told(a["id"])
@@ -21039,7 +21122,16 @@ def _mg_meta_set(key, value):
 
 def _mg_payload():
     with _facts_lock:
-        g = _mg.graph([f for f in _facts_data if _fact_live(f)])
+        by_id = {f.get("id"): f for f in _facts_data}
+        live = [f for f in _facts_data if _fact_live(f)]
+    pasts = {}
+    for f in live:
+        p_ = _fact_past(f, by_id)
+        if p_:
+            pasts[f.get("id")] = [{"text": w.get("text", ""), "until": (w.get("until") or "")[:10],
+                                   "how": w.get("how", "")} for w in p_]
+    with _facts_lock:
+        g = _mg.graph(live, pasts)
     g["view"] = _mg_meta(_MG_VIEW_KEY, {})
     g["can_undo"] = bool(_mg_meta(_MG_UNDO_KEY, None))
     return g
@@ -21061,6 +21153,7 @@ _MG_KEYS = ("mg.title", "mg.find", "mg.new_package", "mg.new_name", "mg.undo",
             "mg.organize", "mg.organizing", "mg.proposal_title", "mg.proposal_sum",
             "mg.nothing_to_do", "mg.links", "mg.cancel", "mg.apply", "mg.unlink",
             "mg.link_words", "mg.counts", "mg.hint", "mg.tidy", "mg.loose",
+            "mg.before", "mg.how_replaced", "mg.how_edited",
             "mg.fold", "mg.unfold", "mg.fit", "mg.link_pick", "mg.package",
             "mg.none", "mg.no_links", "mg.link_to", "mg.name", "mg.inside",
             "mg.show_all", "mg.unpack", "mg.holds", "mg.empty_pkg", "mg.counts_in")
@@ -21115,6 +21208,9 @@ def _memory_graph_op(op):
             if op.get("op") == "text" else None
         _was = (_f or {}).get("text", "")
         changed, err = _mg.apply_op([f for f in _facts_data if _fact_live(f)], op)
+        if changed and _f is not None and _was.strip() and _f.get("text") != _was:
+            _f["history"] = (list(_f.get("history") or []) + [{
+                "text": _was, "ts": datetime.now().isoformat()}])[-_FACT_PAST_MAX:]
         if changed:
             _save_facts_to_disk()
     if changed and _f is not None:

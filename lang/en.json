@@ -3215,5 +3215,8 @@
   "todo.line_new_label": "Name of the line (a part of the project, with its own tasks):",
   "todo.add_task_in_line": "Add a task to this line",
   "todo.add_subtask": "Add a subtask",
-  "todo.new_line": "New line"
+  "todo.new_line": "New line",
+  "mg.before": "Before",
+  "mg.how_replaced": "replaced by this",
+  "mg.how_edited": "corrected"
 }

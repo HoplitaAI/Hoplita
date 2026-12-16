@@ -19,7 +19,8 @@ def group_levels(path):
     return [GROUP_SEP.join(parts[:i + 1]) for i in range(len(parts))]
 
 
-def graph(facts):
+def graph(facts, pasts=None):
+    pasts = pasts or {}
     ids = {f.get("id") for f in facts}
     groups = {}
     nodes = []
@@ -33,7 +34,8 @@ def graph(facts):
             e["count"] += 1
         nodes.append({"id": f.get("id"), "text": f.get("text", ""), "group": g,
                       "tags": f.get("tags") or [], "life": f.get("life") or "",
-                      "kind": f.get("kind") or ""})
+                      "kind": f.get("kind") or "",
+                      "past": pasts.get(f.get("id")) or []})
         for ln in f.get("links") or []:
             to = (ln or {}).get("to")
             if to in ids and to != f.get("id"):

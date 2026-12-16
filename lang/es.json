@@ -3215,5 +3215,8 @@
   "todo.line_new_label": "Nombre de la línea (un apartado del proyecto, con sus propias tareas):",
   "todo.add_task_in_line": "Añadir una tarea a esta línea",
   "todo.add_subtask": "Añadir una subtarea",
-  "todo.new_line": "Nueva línea"
+  "todo.new_line": "Nueva línea",
+  "mg.before": "Antes",
+  "mg.how_replaced": "sustituido por este",
+  "mg.how_edited": "corregido"
 }
