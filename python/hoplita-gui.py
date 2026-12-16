@@ -10217,6 +10217,10 @@ enabled = true
                 self._cancel_pending_ack("local")
                 _old.stop_requested.set()
             self._chat_ctxs["local"] = ChatCtx("local", t("chat.tab_local"))
+            if _old is not None:
+                self._chat_ctxs["local"].blocked_tools = set(
+                    getattr(_old, "blocked_tools", ()) or ())
+                self._chat_ctxs["local"].fence = getattr(_old, "fence", None) or None
             tab["title"] = t("chat.tab_local")
             self._chat_view("local").clear()
             self._canvas_drop("local")
