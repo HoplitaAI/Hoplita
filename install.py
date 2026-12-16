@@ -457,6 +457,9 @@ def _child_argv(prefix, py, port):
             "--port", str(port)]
 
 
+CHILD_NOT_PERSISTENT = ""
+
+
 def _systemd_booted():
     return bool(shutil.which("systemctl")) and os.path.isdir("/run/systemd/system")
 
@@ -552,8 +555,10 @@ WantedBy=default.target
                               capture_output=True).returncode == 0:
                 ok("Lingering on: the child keeps running after you log out")
             else:
-                warn("The child stops when you log out of this machine. To keep it "
-                     f"running: sudo loginctl enable-linger {user}")
+                global CHILD_NOT_PERSISTENT
+                CHILD_NOT_PERSISTENT = f"sudo loginctl enable-linger {user}"
+                err("Lingering could not be turned on: this child STOPS when you "
+                    "log out and does NOT start again after a reboot.")
         return f"systemd user unit {svc}", f"journalctl --user -u {svc} -f"
     if IS_MAC:
         label = f"net.hoplita.{svc}"
@@ -1575,12 +1580,19 @@ def main():
     if args.child:
         name, port, how, logs = install_child(prefix, py, spawn)
         print("\n" + _c("32;1", f"Child {name} installed in {prefix}"))
-        boots = "" if how.startswith("process ") else " starts again at every boot,"
+        boots = ("" if how.startswith("process ") or CHILD_NOT_PERSISTENT
+                 else " starts again at every boot,")
         print(f"It runs as {how} on 127.0.0.1:{port},{boots} and")
         print("appears among your children once it enrolls.")
         print(f"Its log:   {logs}")
         print(f"Update:    {again(f'--child --prefix {prefix}')}")
         print(f"Uninstall: {again(f'--uninstall --prefix {prefix}')}")
+        if CHILD_NOT_PERSISTENT:
+            err("NOT DONE: the child runs now, but stops when you log out and "
+                "does not start again after a reboot. As an administrator, run:")
+            err(f"  {CHILD_NOT_PERSISTENT}")
+            err("then nothing else: its unit starts with the machine from then on.")
+            sys.exit(3)
         return
 
     print("\n" + _c("32;1", "═" * 44))
