@@ -647,6 +647,12 @@ function tweens(){
 }
 
 // ── the loop: frames only while something moves ─────────────────────
+// a fresh model, with the chosen turn and point carried onto its nodes
+function rederive(){ D = derive(); rebind(); }
+function rebind(){
+  if (scope) scope = D.turns[scope.i] || null;
+  if (sel) sel = D.nodes.find(n => n.kind === sel.kind && n.t === sel.t && n.label === sel.label) || null;
+}
 function frame(ts){
   raf = 0;
   if (!D) return;
@@ -658,7 +664,7 @@ function frame(ts){
   }
   const animating = mode === "play" || (D.alive && mode === "live");
   if (dirty || animating || ts - lastFrame > 120) {
-    if (D.alive && mode === "live") D = derive();
+    if (D.alive && mode === "live") rederive();
     header(); marks(); legend(); side(); paint(ts); drawCharts(); dirty = false; lastFrame = ts;
   }
   if (tweens()) dirty = true;
@@ -691,7 +697,7 @@ $("stage").addEventListener("mousedown", e => { const r = $("stage").getBounding
 window.addEventListener("mouseup", e => {
   if (!drag) return; const r = $("stage").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   const moved = Math.abs(x - drag.x) > 4; drag = null;
-  if (!moved) { const n = nodeAt(x, y); if (n) { sel = n; scope = scopeOf(n); tab = "det"; tabs(); side(true); dirty = true; } }
+  if (!moved) { const n = nodeAt(x, y); if (n) { sel = n; scope = scopeOf(n); rebind(); tab = "det"; tabs(); side(true); dirty = true; } }
 });
 $("stage").addEventListener("wheel", e => { e.preventDefault(); const f = e.deltaY < 0 ? 1.18 : 1 / 1.18; zoom = Math.min(30, Math.max(1, zoom * f)); if (zoom === 1) pan = 0; dirty = true; }, {passive: false});
 $("zin").onclick = () => { zoom = Math.min(30, zoom * 1.4); dirty = true; };
@@ -725,10 +731,7 @@ window.cvState = function(json){
   M = typeof json === "string" ? JSON.parse(json) : json;
   const first = M.log && M.log.length ? M.log[0].t : null;
   if (first !== prev) { sel = null; scope = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; marksKey = ""; }
-  D = derive();
-  if (scope) scope = D.turns[scope.i] || null;
-  if (sel) sel = D.nodes.find(n => n.kind === sel.kind && n.t === sel.t && n.label === sel.label) || null;
-  dirty = true; kick();
+  rederive(); dirty = true; kick();
 };
 resize();
 })();
