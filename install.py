@@ -489,6 +489,41 @@ def _systemd_user():
     return answers()
 
 
+def _selinux_executable(prefix, python):
+    if not shutil.which("selinuxenabled") or \
+            subprocess.run(["selinuxenabled"], capture_output=True).returncode != 0:
+        return
+    dirs = {os.path.join(prefix, "venv", "bin"),
+            os.path.dirname(os.path.realpath(python))}
+    pydir = os.path.join(prefix, "python")
+    if os.path.isdir(pydir):
+        dirs.add(pydir)
+    if shutil.which("semanage"):
+        for d in sorted(dirs):
+            subprocess.run(["semanage", "fcontext", "-a", "-t", "bin_t", f"{d}(/.*)?"],
+                           capture_output=True)
+        subprocess.run(["restorecon", "-R"] + sorted(dirs), capture_output=True)
+    else:
+        subprocess.run(["chcon", "-R", "-t", "bin_t"] + sorted(dirs), capture_output=True)
+    ok("SELinux: the child's Python may be run by its service")
+
+
+def _service_stays_up(systemctl, svc, logs, wait=8):
+    time.sleep(wait)
+    st = subprocess.run(systemctl + ["show", f"{svc}.service", "-p", "ActiveState",
+                                     "-p", "SubState", "-p", "ExecMainStatus"],
+                        capture_output=True, text=True).stdout
+    props = dict(line.split("=", 1) for line in st.splitlines() if "=" in line)
+    if props.get("ActiveState") == "active" and props.get("SubState") == "running":
+        return
+    raise SystemExit(
+        f"The service {svc} does not stay up ({props.get('ActiveState')}/"
+        f"{props.get('SubState')}, exit status {props.get('ExecMainStatus')}). "
+        f"Its log:  {logs}"
+        + ("\nStatus 203 means systemd may not execute its Python: on SELinux, "
+           "check  ausearch -m avc -ts recent" if props.get("ExecMainStatus") == "203" else ""))
+
+
 def _systemd_root():
     return IS_LINUX and os.geteuid() == 0 and _systemd_booted()
 
@@ -516,12 +551,14 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 """)
+        _selinux_executable(prefix, argv[0])
         subprocess.run(["systemctl", "daemon-reload"], capture_output=True)
         r = subprocess.run(["systemctl", "enable", "--now", f"{svc}.service"],
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise SystemExit(f"systemd would not start {svc}: {r.stderr.strip()}")
         subprocess.run(["systemctl", "restart", f"{svc}.service"], capture_output=True)
+        _service_stays_up(["systemctl"], svc, f"journalctl -u {svc} -n 40 --no-pager")
         return f"systemd unit {svc}", f"journalctl -u {svc} -f"
     if IS_LINUX and _systemd_user():
         sysunit = os.path.join(SYSTEM_UNITS, f"{svc}.service")
@@ -555,6 +592,8 @@ WantedBy=default.target
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise SystemExit(f"systemd would not start {svc}: {r.stderr.strip()}")
+        _service_stays_up(["systemctl", "--user"], svc,
+                          f"journalctl --user -u {svc} -n 40 --no-pager")
         user = os.environ.get("USER") or os.path.basename(os.path.expanduser("~"))
         lg = subprocess.run(["loginctl", "show-user", user, "-p", "Linger"],
                             capture_output=True, text=True).stdout.strip()
