@@ -577,6 +577,21 @@ the registry, not a table of names. Persisted encrypted (store
 `firewall`) and enforced on every route — `/tools`, `/call`, the loop,
 delegation, a child's pack.
 
+## Jobs this server runs on its own clock (`/cron/...`)
+
+A window's scheduler hands each due job to the server as a turn; these are the
+jobs the server runs itself, with no window: every job a child holds for
+itself, and on any machine a job with `runner: "mcp"`. Each run is an
+unattended `POST /agent/turn` of this server (`job_id` set, the job's `model`
+as its endpoint), and its answer goes to the job's log here. A window's
+`get_due_jobs` never returns them.
+
+- `GET /cron/jobs` → `{jobs: [{id, name, instruction, schedule_type, interval_minutes, fixed_datetime, daily_times, weekdays, enabled, model, last_run, next_run, run_count, running, last}]}`, `last` the newest log entry `{timestamp, status, result}`.
+- `GET /cron/log?job_id=&last=50` → `{job_id, log}`, oldest first.
+- `POST /cron/add {name, instruction, schedule_type, interval_minutes?, daily_times?, weekdays?, fixed_datetime?, model?, enabled?}` → `{ok, job}`: `schedule_type` one of `interval`, `daily`, `weekly`, `fixed` (`YYYY-MM-DD HH:MM`, not already passed) or `startup`; a job missing what its type needs comes back as `{error}`.
+- `POST /cron/update {job_id, …fields}` · `POST /cron/delete {job_id}` (a run in progress is stopped first) · `POST /cron/run {job_id}` → `{ok, started}` now · `POST /cron/stop {job_id}` → the run in progress killed, as `/agent/stop` kills a turn.
+- `/child/<handle>/cron/<path>`: the same requests, asked of a child of yours through the federation, as `/child/<handle>/ar/` is.
+
 ## `POST /child/tools_for`
 `{capabilities: [...]}` → `{tools: [...]}`. What the capability words
 (`web`, `research`, `files`, `terminal`, `code`, `write`, `none`) resolve to,

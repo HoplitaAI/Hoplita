@@ -933,6 +933,37 @@ key). Or from the chat: «give my child alice-server-1 the model fast»
 - Its memory, tools and packs stay as they were.
 - The child holds the key it gets and can spend it.
 
+**Update it.** Right-click it in **Contacts** → **⬆ Update it**, or from the
+chat: «update my child alice-server-1» (`fed_update_child`). The child runs,
+on its own machine, the install line that updates it, with its own folder, and
+its service starts again: it is offline for the minute or two that takes.
+
+- The order travels end-to-end encrypted and the child takes it only from you.
+- The install runs outside the child's own service (under systemd, a unit of
+  its own), so restarting the service does not cut it.
+- Linux children only. A child on Windows or macOS is updated with its install
+  line, run on that machine.
+- A child installed before this existed does not know the order yet: update
+  it once with its install line; from then on, from the menu.
+
+**Its own scheduled jobs.** The jobs your window schedules run while your
+window is open; one aimed at a child hands the child a turn. A child also has
+jobs of its own, run by its own clock with or without your window open.
+Right-click it → **⏰ Its scheduled jobs…**:
+
+- **New job…**: a name, what it does, and when (every N minutes, daily,
+  weekly, once at a date and time, or when the child starts). Optionally the
+  model it runs with.
+- Each run is an unattended turn on the child, with the child's firewall and
+  model. Its answer goes to the job's log, which stays on the child.
+- Select a job and its log is asked of the child then, newest run first.
+- **Run now**, **Stop** (a run in progress is killed at once: its command,
+  its model call), **Pause** / **Resume**, **Delete**.
+- Only you reach them: your server asks the child for `/cron/...` only for a
+  child of yours, and the child checks it again.
+- On a child, every job it holds for itself runs by its own clock, including
+  ones made there before this existed.
+
 **Revoke it.** In the **Contacts** tab a federated child carries 👶; right-click
 it → **🗑 Revoke child**. Or from the chat: «revoke my child alice-server-1»
 (`fed_revoke_child`).

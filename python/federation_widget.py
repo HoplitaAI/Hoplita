@@ -677,6 +677,296 @@ class _BoxChildDialog(QDialog):
         return v
 
 
+class _Http(QThread):
+    done = pyqtSignal(object)
+
+    def __init__(self, method, url, json_body=None, params=None, timeout=120):
+        super().__init__()
+        self.method, self.url = method, url
+        self.json_body, self.params, self.timeout = json_body, params, timeout
+
+    def run(self):
+        try:
+            import requests as _rq
+            r = _rq.request(self.method, self.url, json=self.json_body,
+                            params=self.params, timeout=self.timeout)
+            try:
+                data = r.json()
+            except ValueError:
+                data = {"error": f"[{r.status_code}]"}
+            if not isinstance(data, dict):
+                data = {"result": data}
+            data.setdefault("_status", r.status_code)
+            self.done.emit(data)
+        except Exception as e:
+            self.done.emit({"error": str(e), "_status": 0})
+
+
+_CRON_KINDS = ("interval", "daily", "weekly", "fixed", "startup")
+_DAY_KEYS = ("cron.mon", "cron.tue", "cron.wed", "cron.thu", "cron.fri",
+             "cron.sat", "cron.sun")
+
+
+def _cron_when(job):
+    k = job.get("schedule_type")
+    if k == "interval":
+        m = int(job.get("interval_minutes") or 0)
+        return t("cron.every_hm", h=m // 60, m=m % 60) if m >= 60 else t("cron.every_min", m=m)
+    if k == "daily":
+        return ", ".join(job.get("daily_times") or [])
+    if k == "weekly":
+        days = ", ".join(t(_DAY_KEYS[int(d)]) for d in job.get("weekdays") or []
+                         if 0 <= int(d) <= 6)
+        return f"{days} {(job.get('daily_times') or [''])[0]}"
+    if k == "fixed":
+        return job.get("fixed_datetime") or ""
+    return t("cron.type_startup")
+
+
+class _ChildCronJobForm(QDialog):
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle(t("child.cron_new").rstrip("…"))
+        self.setMinimumWidth(460)
+        lay = QVBoxLayout(self)
+        self.name = QLineEdit()
+        self.instruction = QPlainTextEdit()
+        self.instruction.setMinimumHeight(110)
+        self.kind = QComboBox()
+        for k in _CRON_KINDS:
+            self.kind.addItem(t(f"cron.type_{k}"), k)
+        self.minutes = QLineEdit("60")
+        self.times = QLineEdit("09:00")
+        self.days = []
+        days_row = QHBoxLayout()
+        for i, key in enumerate(_DAY_KEYS):
+            cb = QCheckBox(t(key))
+            cb.setChecked(i < 5)
+            self.days.append(cb)
+            days_row.addWidget(cb)
+        self.at = QLineEdit()
+        self.model = QLineEdit()
+        self._rows = {}
+        for key, w in (("child.cron_name", self.name),
+                       ("child.cron_instruction", self.instruction),
+                       ("child.cron_when", self.kind),
+                       ("child.cron_minutes", self.minutes),
+                       ("child.cron_times", self.times),
+                       ("child.cron_days", days_row),
+                       ("child.cron_at", self.at),
+                       ("child.cron_model", self.model)):
+            box = QWidget()
+            v = QVBoxLayout(box)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(2)
+            v.addWidget(QLabel(t(key)))
+            if isinstance(w, QHBoxLayout):
+                v.addLayout(w)
+            else:
+                v.addWidget(w)
+            self._rows[key] = box
+            lay.addWidget(box)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                              | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setText(t("child.cron_create"))
+        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(t("btn.cancel"))
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.kind.currentIndexChanged.connect(self._shape)
+        self._shape()
+
+    def _shape(self):
+        k = self.kind.currentData()
+        self._rows["child.cron_minutes"].setVisible(k == "interval")
+        self._rows["child.cron_times"].setVisible(k in ("daily", "weekly"))
+        self._rows["child.cron_days"].setVisible(k == "weekly")
+        self._rows["child.cron_at"].setVisible(k == "fixed")
+
+    def values(self):
+        k = self.kind.currentData()
+        v = {"name": self.name.text().strip(),
+             "instruction": self.instruction.toPlainText().strip(),
+             "schedule_type": k, "model": self.model.text().strip()}
+        if k == "interval":
+            try:
+                v["interval_minutes"] = int(self.minutes.text().strip())
+            except ValueError:
+                v["interval_minutes"] = 0
+        if k in ("daily", "weekly"):
+            v["daily_times"] = [x.strip() for x in self.times.text().split(",") if x.strip()]
+        if k == "weekly":
+            v["weekdays"] = [i for i, cb in enumerate(self.days) if cb.isChecked()]
+        if k == "fixed":
+            v["fixed_datetime"] = self.at.text().strip()
+        return v
+
+
+class _ChildCronDialog(QDialog):
+
+    def __init__(self, parent, handle, mcp_url):
+        super().__init__(parent)
+        self.handle = handle
+        self.base = f"{mcp_url.rstrip('/')}/child/{handle}/cron"
+        self._workers = []
+        self._jobs = []
+        self.setWindowTitle(t("child.cron_title", name=handle))
+        self.resize(720, 560)
+        lay = QVBoxLayout(self)
+        hint = QLabel(t("child.cron_hint", name=handle))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self.list = QListWidget()
+        self.list.currentRowChanged.connect(self._selected)
+        lay.addWidget(self.list, 2)
+        row = QHBoxLayout()
+        self.b_new = QPushButton(t("child.cron_new"))
+        self.b_run = QPushButton(t("child.cron_run"))
+        self.b_stop = QPushButton(t("child.cron_stop"))
+        self.b_pause = QPushButton(t("child.cron_pause"))
+        self.b_del = QPushButton(t("child.cron_delete"))
+        self.b_ref = QPushButton(t("child.cron_refresh"))
+        for b in (self.b_new, self.b_run, self.b_stop, self.b_pause, self.b_del):
+            row.addWidget(b)
+        row.addStretch(1)
+        row.addWidget(self.b_ref)
+        lay.addLayout(row)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        lay.addWidget(self.log, 3)
+        self.b_new.clicked.connect(self._new)
+        self.b_run.clicked.connect(lambda: self._act("run"))
+        self.b_stop.clicked.connect(lambda: self._act("stop"))
+        self.b_pause.clicked.connect(self._pause)
+        self.b_del.clicked.connect(self._delete)
+        self.b_ref.clicked.connect(self.refresh)
+        self._buttons()
+        self.refresh()
+
+    def _req(self, method, path, cb, json_body=None, params=None):
+        w = _Http(method, f"{self.base}/{path}", json_body, params)
+        w.done.connect(cb)
+        w.done.connect(lambda *_: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _problem(self, data):
+        if not isinstance(data, dict):
+            return t("child.cron_unreachable", name=self.handle, error="?")
+        if data.get("_status") == 403 and "research" in str(data.get("error", "")):
+            return t("child.cron_old", name=self.handle)
+        if data.get("error"):
+            return t("child.cron_unreachable", name=self.handle, error=data["error"])
+        return ""
+
+    def _current(self):
+        i = self.list.currentRow()
+        return self._jobs[i] if 0 <= i < len(self._jobs) else None
+
+    def _buttons(self):
+        j = self._current()
+        for b in (self.b_run, self.b_pause, self.b_del):
+            b.setEnabled(j is not None)
+        self.b_stop.setEnabled(bool(j and j.get("running")))
+        self.b_run.setEnabled(bool(j and not j.get("running")))
+        self.b_pause.setText(t("child.cron_pause") if not j or j.get("enabled")
+                             else t("child.cron_resume"))
+
+    def refresh(self):
+        self.status.setText(t("child.cron_loading", name=self.handle))
+        self._req("GET", "jobs", self._got_jobs)
+
+    def _got_jobs(self, data):
+        bad = self._problem(data)
+        if bad:
+            self.status.setText(bad)
+            return
+        keep = (self._current() or {}).get("id")
+        self._jobs = list(data.get("jobs") or [])
+        self.status.setText("" if self._jobs else t("child.cron_none", name=self.handle))
+        self.list.blockSignals(True)
+        self.list.clear()
+        for j in self._jobs:
+            last = j.get("last") or {}
+            if j.get("running"):
+                state = "▶ " + t("child.cron_running")
+            elif last:
+                state = ("✅ " if last.get("status") == "ok" else "❌ ") + \
+                    str(last.get("timestamp", ""))[:16].replace("T", " ")
+            else:
+                state = t("child.cron_never")
+            mark = "" if j.get("enabled") else "⏸ "
+            self.list.addItem(f"{mark}{j.get('name')}  ·  {_cron_when(j)}  ·  {state}")
+        row = next((i for i, j in enumerate(self._jobs) if j.get("id") == keep), -1)
+        self.list.blockSignals(False)
+        self.list.setCurrentRow(row)
+        if row < 0:
+            self.log.clear()
+        self._buttons()
+
+    def _selected(self, _row):
+        self._buttons()
+        j = self._current()
+        self.log.clear()
+        if j:
+            self.log.setPlainText(t("child.cron_loading", name=self.handle))
+            self._req("GET", "log", lambda d, jid=j["id"]: self._got_log(jid, d),
+                      params={"job_id": j["id"]})
+
+    def _got_log(self, jid, data):
+        if (self._current() or {}).get("id") != jid:
+            return
+        bad = self._problem(data)
+        if bad:
+            self.log.setPlainText(bad)
+            return
+        lines = []
+        for e in reversed(data.get("log") or []):
+            mark = "✅" if e.get("status") == "ok" else "❌"
+            lines.append(f"[{str(e.get('timestamp', ''))[:19].replace('T', ' ')}] {mark}\n"
+                         f"{e.get('result', '')}\n")
+        self.log.setPlainText("\n".join(lines) if lines else t("child.cron_log_none"))
+
+    def _after(self, data):
+        bad = self._problem(data)
+        if bad:
+            QMessageBox.warning(self, t("child.cron_title", name=self.handle), bad)
+        self.refresh()
+
+    def _act(self, what):
+        j = self._current()
+        if j:
+            self._req("POST", what, self._after, json_body={"job_id": j["id"]})
+
+    def _pause(self):
+        j = self._current()
+        if j:
+            self._req("POST", "update", self._after,
+                      json_body={"job_id": j["id"], "enabled": not j.get("enabled")})
+
+    def _delete(self):
+        j = self._current()
+        if not j:
+            return
+        if QMessageBox.question(
+                self, t("child.cron_delete"),
+                t("child.cron_delete_confirm", job=j.get("name"), name=self.handle),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self._req("POST", "delete", self._after, json_body={"job_id": j["id"]})
+
+    def _new(self):
+        form = _ChildCronJobForm(self)
+        if form.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._req("POST", "add", self._after, json_body=form.values())
+
+
 class _ChildModelDialog(QDialog):
 
     def __init__(self, parent, handle, models):
@@ -1247,6 +1537,9 @@ class FederationWidget(QWidget):
                 act_model = QAction("🧩 " + t("child.model_menu"), self)
                 act_model.triggered.connect(lambda: self._child_model(c))
                 menu.addAction(act_model)
+                act_cron = QAction("⏰ " + t("child.cron_menu"), self)
+                act_cron.triggered.connect(lambda: self._child_cron(c))
+                menu.addAction(act_cron)
                 act_upd = QAction("⬆ " + t("child.update_menu"), self)
                 act_upd.triggered.connect(lambda: self._update_child(c))
                 menu.addAction(act_upd)
@@ -1279,6 +1572,9 @@ class FederationWidget(QWidget):
             return
         self._run("fed_child_model", {"handle": handle, **dlg.values()},
                   self._on_child_model)
+
+    def _child_cron(self, c):
+        _ChildCronDialog(self, c.get("handle", ""), self._mcp_url).exec()
 
     def _update_child(self, c):
         handle = c.get("handle", "")

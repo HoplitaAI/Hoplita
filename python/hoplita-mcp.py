@@ -1641,11 +1641,18 @@ class CronManager(EncryptedStorageManager):
     LOG_LABEL = "CRON"
     SQL_LABEL = "cron"
     SQL_STORES = ("jobs",)
+    runs_here = staticmethod(lambda job: False)
+
+    def _ours(self, job, here):
+        try:
+            return bool(self.runs_here(job)) == bool(here)
+        except Exception:
+            return not here
 
     def add_job(self, name, instruction, schedule_type,
                 interval_minutes=0, fixed_datetime="", daily_times=None,
                 weekdays=None, enabled=True, target="local", context=None,
-                model="", own_tab=False):
+                model="", own_tab=False, runner=""):
         job = {
             "id": datetime.now().isoformat(), "name": name,
             "instruction": instruction, "schedule_type": schedule_type,
@@ -1658,6 +1665,7 @@ class CronManager(EncryptedStorageManager):
             "target": target or "local",
             "context": context or None,
             "own_tab": bool(own_tab),
+            "runner": runner or "",
             "created_at": datetime.now().isoformat(),
             "last_run": None,
             "next_run": self._calc_next(schedule_type, interval_minutes, fixed_datetime, daily_times, None, weekdays),
@@ -1718,7 +1726,7 @@ class CronManager(EncryptedStorageManager):
         for job in self.data["jobs"]:
             if job["id"] == job_id:
                 for k, v in kwargs.items():
-                    if (k in job or k in ("context", "own_tab", "model", "weekdays")) \
+                    if (k in job or k in ("context", "own_tab", "model", "weekdays", "runner")) \
                             and k not in ("id", "created_at", "log"):
                         job[k] = v
                 if any(k in kwargs for k in ("schedule_type", "interval_minutes",
@@ -1738,22 +1746,24 @@ class CronManager(EncryptedStorageManager):
     def get_jobs(self):
         return self.data.get("jobs", [])
 
-    def arm_startup_jobs(self):
+    def arm_startup_jobs(self, here=False):
         now = datetime.now().isoformat()
         n = 0
         for job in self.data.get("jobs", []):
-            if job.get("schedule_type") == "startup" and job.get("enabled", True):
+            if job.get("schedule_type") == "startup" and job.get("enabled", True) \
+                    and self._ours(job, here):
                 job["next_run"] = now
                 n += 1
         if n:
             self.save_data()
         return n
 
-    def get_due_jobs(self):
+    def get_due_jobs(self, here=False):
         now = datetime.now()
         due = []
         for job in self.data["jobs"]:
             if not job.get("enabled", True): continue
+            if not self._ours(job, here): continue
             nr = job.get("next_run")
             if not nr: continue
             try:
@@ -19965,6 +19975,221 @@ def agent_stop(req: AgentStopReq):
 
 
 
+_CRON_SYSTEM = (
+    "You are running a scheduled job on this machine, with nobody watching the "
+    "screen. Carry out the instruction with your tools and end with what you "
+    "did and found, plainly: it is what the job's log keeps. If the instruction "
+    "says to stop or disable the job, use disable_current_cron_job.")
+_CRON_CHECK_S = 30
+_CRON_RUNNING = {}
+_CRON_LOCK = threading.Lock()
+
+
+def _cron_runs_here(job):
+    if (job.get("runner") or "") == "mcp":
+        return True
+    if (job.get("target") or "local") != "local":
+        return False
+    try:
+        import fed_tools as _ft
+        return bool(_ft.my_owner())
+    except Exception:
+        return False
+
+
+def _cron_endpoint(job):
+    import hoplita_llmcfg
+    m = (job.get("model") or "").strip()
+    if not m:
+        return None
+    sec = "API" if m == "base" else hoplita_llmcfg.model_section(CONFIG, m)
+    if not sec:
+        return None
+    b, k, mm = hoplita_llmcfg.resolve_endpoint(CONFIG, sec)
+    return {"base_url": b, "api_key": k or "", "model": mm}
+
+
+def _cron_run_here(job):
+    import requests as _cron_http
+    jid = job["id"]
+    turn_id = f"cron-{uuid.uuid4().hex[:10]}"
+    with _CRON_LOCK:
+        if jid in _CRON_RUNNING:
+            return "skipped", "already running"
+        _CRON_RUNNING[jid] = turn_id
+    instruction = job.get("instruction") or ""
+    if instruction.startswith("__ALERT_ON_COMPLETE__\n"):
+        instruction = instruction[len("__ALERT_ON_COMPLETE__\n"):]
+    system = _CRON_SYSTEM
+    brief = ((job.get("context") or {}).get("brief") or "").strip()
+    if brief:
+        system += "\n\nWhy this job exists (context attached when it was made):\n" + brief
+    body = {"message": instruction, "system": system, "turn_id": turn_id,
+            "unattended": True, "inject": True, "job_id": jid,
+            "session": f"cron:{jid}"}
+    ep = _cron_endpoint(job)
+    if ep:
+        body["endpoint"] = ep
+    status, text = "error", "no answer"
+    print(f"[CRON] running {job.get('name')!r} here (turn {turn_id})", file=sys.stderr)
+    try:
+        url = f"http://{_SERVE['host']}:{_SERVE['port']}/agent/turn"
+        with _cron_http.post(url, json=body, stream=True, timeout=(10, 3600)) as r:
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                kind = ev.get("event")
+                if kind == "reply":
+                    status, text = "ok", str(ev.get("reply") or "")
+                elif kind == "cancelled":
+                    status, text = "error", "stopped"
+                elif kind == "iteration_limit":
+                    status, text = "error", str(ev.get("reply") or "iteration limit reached")
+                elif kind == "error":
+                    status, text = "error", str(ev.get("error") or "error")
+    except Exception as e:
+        status, text = "error", f"the run did not complete: {e}"
+    finally:
+        with _CRON_LOCK:
+            _CRON_RUNNING.pop(jid, None)
+    try:
+        cron_mgr.log_execution(jid, status, text or "no result")
+    except Exception as e:
+        print(f"[CRON] the run of {jid} was not logged: {e}", file=sys.stderr)
+    print(f"[CRON] {job.get('name')!r} here: {status}", file=sys.stderr)
+    return status, text
+
+
+def _cron_clock():
+    armed = False
+    while True:
+        try:
+            if not armed:
+                cron_mgr.arm_startup_jobs(here=True)
+                armed = True
+            for job in cron_mgr.get_due_jobs(here=True):
+                with _CRON_LOCK:
+                    busy = job["id"] in _CRON_RUNNING
+                if not busy:
+                    threading.Thread(target=_cron_run_here, args=(dict(job),), daemon=True,
+                                     name=f"cron-{job['id']}").start()
+        except Exception as e:
+            print(f"[CRON] clock: {e}", file=sys.stderr)
+        time.sleep(_CRON_CHECK_S)
+
+
+def _cron_view(job):
+    log = job.get("log") or []
+    return {k: job.get(k) for k in ("id", "name", "instruction", "schedule_type",
+                                    "interval_minutes", "fixed_datetime", "daily_times",
+                                    "weekdays", "enabled", "model", "last_run",
+                                    "next_run", "run_count")} | {
+        "running": job["id"] in _CRON_RUNNING,
+        "last": log[-1] if log else None}
+
+
+@app.get("/cron/jobs")
+def cron_jobs():
+    return {"jobs": [_cron_view(j) for j in cron_mgr.get_jobs() if _cron_runs_here(j)]}
+
+
+@app.get("/cron/log")
+def cron_log(job_id: str, last: int = 50):
+    if not any(j["id"] == job_id for j in cron_mgr.get_jobs()):
+        return {"error": f"no job {job_id}"}
+    return {"job_id": job_id, "log": cron_mgr.get_job_log(job_id)[-max(1, last):]}
+
+
+class CronJobReq(BaseModel):
+    job_id: str = ""
+    name: Optional[str] = None
+    instruction: Optional[str] = None
+    schedule_type: Optional[str] = None
+    interval_minutes: Optional[int] = None
+    fixed_datetime: Optional[str] = None
+    daily_times: Optional[List[str]] = None
+    weekdays: Optional[List[int]] = None
+    model: Optional[str] = None
+    enabled: Optional[bool] = None
+
+
+_CRON_TYPES = ("interval", "daily", "weekly", "fixed", "startup")
+
+
+@app.post("/cron/add")
+def cron_add(req: CronJobReq):
+    if not (req.name or "").strip() or not (req.instruction or "").strip():
+        return {"error": "a job needs a name and an instruction"}
+    if req.schedule_type not in _CRON_TYPES:
+        return {"error": f"schedule_type is one of {', '.join(_CRON_TYPES)}"}
+    if req.schedule_type == "interval" and not (req.interval_minutes or 0) > 0:
+        return {"error": "an interval job needs interval_minutes above 0"}
+    if req.schedule_type in ("daily", "weekly") and not req.daily_times:
+        return {"error": "a daily or weekly job needs daily_times (HH:MM)"}
+    if req.schedule_type == "weekly" and not req.weekdays:
+        return {"error": "a weekly job needs weekdays (0 = Monday)"}
+    if req.schedule_type == "fixed":
+        try:
+            at = datetime.strptime((req.fixed_datetime or "").strip(), "%Y-%m-%d %H:%M")
+        except ValueError:
+            return {"error": "fixed_datetime is YYYY-MM-DD HH:MM"}
+        if at <= datetime.now():
+            return {"error": f"{req.fixed_datetime} has already passed"}
+    job = cron_mgr.add_job(req.name.strip(), req.instruction.strip(), req.schedule_type,
+                           interval_minutes=req.interval_minutes or 0,
+                           fixed_datetime=req.fixed_datetime or "",
+                           daily_times=req.daily_times or [], weekdays=req.weekdays or [],
+                           enabled=True if req.enabled is None else bool(req.enabled),
+                           model=req.model or "", runner="mcp")
+    return {"ok": True, "job": _cron_view(job)}
+
+
+@app.post("/cron/update")
+def cron_update(req: CronJobReq):
+    fields = {k: v for k, v in req.model_dump().items()
+              if k != "job_id" and v is not None}
+    if "schedule_type" in fields and fields["schedule_type"] not in _CRON_TYPES:
+        return {"error": f"schedule_type is one of {', '.join(_CRON_TYPES)}"}
+    job = cron_mgr.update_job(req.job_id, **fields)
+    return {"ok": True, "job": _cron_view(job)} if job else {"error": f"no job {req.job_id}"}
+
+
+@app.post("/cron/delete")
+def cron_delete(req: CronJobReq):
+    with _CRON_LOCK:
+        tid = _CRON_RUNNING.get(req.job_id)
+    if tid:
+        agent_stop(AgentStopReq(turn_id=tid))
+    cron_mgr.delete_job(req.job_id)
+    return {"ok": True}
+
+
+@app.post("/cron/run")
+def cron_run(req: CronJobReq):
+    job = next((j for j in cron_mgr.get_jobs() if j["id"] == req.job_id), None)
+    if job is None:
+        return {"error": f"no job {req.job_id}"}
+    with _CRON_LOCK:
+        if req.job_id in _CRON_RUNNING:
+            return {"error": "it is already running"}
+    threading.Thread(target=_cron_run_here, args=(dict(job),), daemon=True).start()
+    return {"ok": True, "started": True}
+
+
+@app.post("/cron/stop")
+def cron_stop(req: CronJobReq):
+    with _CRON_LOCK:
+        tid = _CRON_RUNNING.get(req.job_id)
+    if not tid:
+        return {"ok": True, "stopped": False, "why": "it is not running"}
+    return {"ok": True, **agent_stop(AgentStopReq(turn_id=tid))}
+
+
+
 _TIED_MAX_BYTES = 2_800_000
 _TIED_NEVER = ("/shutdown", "/tied/", "/vault/")
 _SERVE = {"host": "127.0.0.1", "port": 9077}
@@ -21885,6 +22110,8 @@ if __name__ == "__main__":
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()
+        cron_mgr.runs_here = _cron_runs_here
+        threading.Thread(target=_cron_clock, daemon=True, name="cron-clock").start()
 
         def _old_child_keys():
             import fed_tools as _ft

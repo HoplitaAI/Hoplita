@@ -24,7 +24,7 @@ TERMINAL_EVENTS = ("reply", "cancelled", "iteration_limit", "error",
 _store_getter = None
 _run_turn = None
 TIED_REQUEST = None
-CHILD_PATHS = ("/ar/",)
+CHILD_PATHS = ("/ar/", "/cron/")
 
 
 def _from_my_owner(store, sender):
