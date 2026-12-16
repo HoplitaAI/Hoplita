@@ -457,16 +457,70 @@ def _child_argv(prefix, py, port):
             "--port", str(port)]
 
 
+def _systemd_booted():
+    return bool(shutil.which("systemctl")) and os.path.isdir("/run/systemd/system")
+
+
 def _systemd_user():
-    return bool(shutil.which("systemctl")) and subprocess.run(
-        ["systemctl", "--user", "show-environment"], capture_output=True).returncode == 0
+    if not _systemd_booted() or os.geteuid() == 0:
+        return False
+
+    def answers():
+        return subprocess.run(["systemctl", "--user", "show-environment"],
+                              capture_output=True).returncode == 0
+    if answers():
+        return True
+    run_dir = f"/run/user/{os.getuid()}"
+    if not os.path.isdir(run_dir):
+        user = os.environ.get("USER") or os.path.basename(os.path.expanduser("~"))
+        subprocess.run(["loginctl", "enable-linger", user], capture_output=True)
+        for _ in range(20):
+            if os.path.exists(os.path.join(run_dir, "bus")):
+                break
+            time.sleep(0.5)
+    if not os.path.isdir(run_dir):
+        return False
+    os.environ["XDG_RUNTIME_DIR"] = run_dir
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={run_dir}/bus"
+    return answers()
+
+
+def _systemd_root():
+    return IS_LINUX and os.geteuid() == 0 and _systemd_booted()
 
 
 def install_child_service(prefix, py, name, port):
     argv = _child_argv(prefix, py, port)
     log = os.path.join(prefix, "hoplita-child.log")
     svc = _service_name(name)
+    if _systemd_root():
+        _stop_detached_child(prefix)
+        unit = f"/etc/systemd/system/{svc}.service"
+        q = " ".join(f'"{a}"' for a in argv)
+        with open(unit, "w", encoding="utf-8") as fh:
+            fh.write(f"""[Unit]
+Description=HOPLITA child {name}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment="HOPLITA_HOME={prefix}" "PYTHONUNBUFFERED=1"
+ExecStart={q}
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+""")
+        subprocess.run(["systemctl", "daemon-reload"], capture_output=True)
+        r = subprocess.run(["systemctl", "enable", "--now", f"{svc}.service"],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit(f"systemd would not start {svc}: {r.stderr.strip()}")
+        subprocess.run(["systemctl", "restart", f"{svc}.service"], capture_output=True)
+        return f"systemd unit {svc}", f"journalctl -u {svc} -f"
     if IS_LINUX and _systemd_user():
+        _stop_detached_child(prefix)
         unit = os.path.join(prefix, f"{svc}.service")
         q = " ".join(f'"{a}"' for a in argv)
         with open(unit, "w", encoding="utf-8") as fh:
@@ -574,7 +628,15 @@ def _stop_detached_child(prefix, wait=15):
 
 def remove_child_service(prefix, name):
     svc = _service_name(name)
-    if IS_LINUX and _systemd_user():
+    if _systemd_root():
+        subprocess.run(["systemctl", "disable", "--now", f"{svc}.service"],
+                       capture_output=True)
+        try:
+            os.remove(f"/etc/systemd/system/{svc}.service")
+        except OSError:
+            pass
+        subprocess.run(["systemctl", "daemon-reload"], capture_output=True)
+    elif IS_LINUX and _systemd_user():
         subprocess.run(["systemctl", "--user", "disable", "--now", f"{svc}.service"],
                        capture_output=True)
     elif IS_MAC:
