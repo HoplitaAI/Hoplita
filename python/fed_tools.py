@@ -1330,6 +1330,29 @@ def _peer_sign_pub(st, server_url, token, handle):
         return ""
 
 
+def _child_reinstalled(st, server_url, token, handle, srv_pub, kr, old):
+    try:
+        kids = fed.server_list_children(server_url, token).get("children") or []
+    except Exception:
+        return False
+    if not any(_h(k.get("handle")) == handle and k.get("public_key") == srv_pub
+               for k in kids):
+        return False
+    att = _sign_contact(st, handle, srv_pub, kr.get("sign_pub") or "",
+                        trust=(old or {}).get("trust"), verified=False)
+    if not att:
+        return False
+    st.data.setdefault("pinned_keys", {}).pop(handle, None)
+    _pin_contact(st, handle, srv_pub, att)
+    try:
+        fed.server_attest_contact(server_url, token, handle, att)
+    except Exception:
+        pass
+    print(f"[FED] child '{handle}' came back with a new key "
+          f"({crypto.fingerprint(srv_pub)}): signed it in place of the old one")
+    return True
+
+
 def _trusted_pub(server_url, token, handle):
     handle = _h(handle)
     try:
@@ -1362,6 +1385,8 @@ def _trusted_pub(server_url, token, handle):
     if payload:
         if payload.get("peer_pub") == srv_pub:
             return srv_pub, None
+        if _child_reinstalled(st, server_url, token, handle, srv_pub, kr, payload):
+            return srv_pub, None
         return None, (f"⚠ The public key for '{handle}' does NOT match my "
                       f"SIGNED attestation (attested "
                       f"fp={pinned.get('fingerprint')}). Possible MITM or "
@@ -1390,6 +1415,8 @@ def _trusted_pub(server_url, token, handle):
             break
 
     if pinned.get("pub") and pinned["pub"] != srv_pub:
+        if _child_reinstalled(st, server_url, token, handle, srv_pub, kr, {}):
+            return srv_pub, None
         return None, (f"⚠ The public key for '{handle}' does NOT match the one "
                       f"pinned on first contact (pinned fp={pinned.get('fingerprint')}). "
                       f"Possible MITM or compromised relay — BLOCKED: will not "
