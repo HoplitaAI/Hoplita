@@ -1252,28 +1252,16 @@ def forget_old_child_keys_once():
                 for k in (fed.server_list_children(server_url, token).get("children") or [])}
     except Exception:
         return None
-    dropped, moved = [], []
+    dropped = []
     with _TRUST_WRITE:
         pins = st.data.setdefault("pinned_keys", {})
+        had = bool(pins)
         for handle, entry in list(pins.items()):
             pub = (entry or {}).get("pub") or ""
             if handle in kids:
                 if kids[handle] and kids[handle] != pub:
-                    old = _open_contact_att(st, handle, (entry or {}).get("att") or "") or {}
-                    try:
-                        sign_pub = fed.server_get_key(server_url, token, handle).get("sign_pub") or ""
-                    except Exception:
-                        sign_pub = ""
-                    att = _sign_contact(st, handle, kids[handle], sign_pub,
-                                        trust=old.get("trust"), verified=False)
-                    if att:
-                        pins.pop(handle, None)
-                        _pin_contact(st, handle, kids[handle], att)
-                        try:
-                            fed.server_attest_contact(server_url, token, handle, att)
-                        except Exception:
-                            pass
-                        moved.append(handle)
+                    pins.pop(handle, None)
+                    dropped.append(handle)
                 continue
             try:
                 fed.server_get_key(server_url, token, handle)
@@ -1283,14 +1271,13 @@ def forget_old_child_keys_once():
                     dropped.append(handle)
             except Exception:
                 pass
-        if pins or dropped:
+        if had:
             st.data[_OLD_CHILD_KEYS_DONE] = True
         st.save_data()
-    if dropped or moved:
-        print(f"[FED] old keys: {len(dropped)} gone from the server forgotten, "
-              f"{len(moved)} reinstalled children signed with their new key "
-              f"({', '.join(moved + dropped)})")
-    return {"dropped": dropped, "moved": moved}
+    if dropped:
+        print(f"[FED] old keys of {len(dropped)} revoked children deleted: "
+              f"{', '.join(dropped)}")
+    return {"dropped": dropped}
 
 
 def _sign_grant(st, folder_id, peer, peer_pub):
