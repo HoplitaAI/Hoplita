@@ -3205,5 +3205,15 @@
   "proj.add_subtask": "Subtask",
   "proj.add_line": "Line",
   "proj.new_task_ph": "New task… (Enter)",
-  "proj.new_line_ph": "New line… (Enter)"
+  "proj.new_line_ph": "New line… (Enter)",
+  "todo.line_field": "Line:",
+  "todo.line_none": "— loose —",
+  "todo.line_new": "+ New line…",
+  "todo.parent_field": "Subtask of:",
+  "todo.parent_none": "— none —",
+  "todo.line_new_title": "New line",
+  "todo.line_new_label": "Name of the line (a part of the project, with its own tasks):",
+  "todo.add_task_in_line": "Add a task to this line",
+  "todo.add_subtask": "Add a subtask",
+  "todo.new_line": "New line"
 }

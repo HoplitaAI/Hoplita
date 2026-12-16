@@ -3205,5 +3205,15 @@
   "proj.add_subtask": "Subtarea",
   "proj.add_line": "Línea",
   "proj.new_task_ph": "Nueva tarea… (Enter)",
-  "proj.new_line_ph": "Nueva línea… (Enter)"
+  "proj.new_line_ph": "Nueva línea… (Enter)",
+  "todo.line_field": "Línea:",
+  "todo.line_none": "— suelta —",
+  "todo.line_new": "+ Nueva línea…",
+  "todo.parent_field": "Subtarea de:",
+  "todo.parent_none": "— ninguna —",
+  "todo.line_new_title": "Nueva línea",
+  "todo.line_new_label": "Nombre de la línea (un apartado del proyecto, con sus propias tareas):",
+  "todo.add_task_in_line": "Añadir una tarea a esta línea",
+  "todo.add_subtask": "Añadir una subtarea",
+  "todo.new_line": "Nueva línea"
 }

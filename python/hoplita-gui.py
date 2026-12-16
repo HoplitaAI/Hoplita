@@ -10535,7 +10535,11 @@ enabled = true
         task_header.addStretch()
         new_task_btn = QPushButton(t("todo.new_task"))
         new_task_btn.setIcon(self._svg_icon("plus", "#e6edf7", 16))
-        new_task_btn.clicked.connect(self._new_task_dialog)
+        new_task_btn.clicked.connect(lambda: self._new_task_dialog())
+        new_line_btn = QPushButton(t("todo.new_line"))
+        new_line_btn.setIcon(self._svg_icon("plus", "#e6edf7", 16))
+        new_line_btn.clicked.connect(self._new_line_dialog)
+        task_header.addWidget(new_line_btn)
         task_header.addWidget(new_task_btn)
         task_layout.addLayout(task_header)
         self.tasks_list = QListWidget()
@@ -15832,7 +15836,91 @@ enabled = true
         self.fixed_status_label.setText(f"/fixed: {len(self.user_fixed_context)}")
 
 
-    def _new_task_dialog(self):
+    def _task_level_fields(self, layout, project, task=None, line="", parent=""):
+        lines = [l for l in (self.todo_manager.get_lines(project) or [])
+                 if not l.get("deleted")]
+        alltasks = list(self.todo_manager.get_tasks(project) or [])
+        tasks = [x for x in alltasks
+                 if not task or x.get("uuid") != task.get("uuid")]
+        if task:
+            line = task.get("line") or ""
+            parent = task.get("parent") or ""
+        row = QHBoxLayout()
+        row.addWidget(QLabel(t("todo.line_field")))
+        line_combo = QComboBox()
+        line_combo.addItem(t("todo.line_none"), "")
+        for l in lines:
+            line_combo.addItem(l.get("title", ""), l.get("uuid"))
+        line_combo.addItem(t("todo.line_new"), "__new")
+        i = line_combo.findData(line or "")
+        line_combo.setCurrentIndex(i if i >= 0 else 0)
+        row.addWidget(line_combo, 1)
+        row.addWidget(QLabel(t("todo.parent_field")))
+        par_combo = QComboBox()
+        par_combo.addItem(t("todo.parent_none"), "")
+        uu = {x.get("uuid") for x in tasks}
+        kids = {}
+        for x in tasks:
+            kids.setdefault(x.get("parent") if x.get("parent") in uu else "", []).append(x)
+        banned = set()
+        if task:
+            stack = [task.get("uuid")]
+            while stack:
+                c = stack.pop()
+                for x in alltasks:
+                    if x.get("parent") == c and x.get("uuid") not in banned:
+                        banned.add(x.get("uuid")); stack.append(x.get("uuid"))
+
+        def add(pu, depth):
+            for x in kids.get(pu, []):
+                if x.get("uuid") in banned:
+                    continue
+                par_combo.addItem(("    " * depth) + ("↳ " if depth else "") + x.get("title", ""),
+                                  x.get("uuid"))
+                add(x.get("uuid"), depth + 1)
+        add("", 0)
+        j = par_combo.findData(parent or "")
+        par_combo.setCurrentIndex(j if j >= 0 else 0)
+        row.addWidget(par_combo, 1)
+        layout.addLayout(row)
+        new_line = {"title": ""}
+
+        def on_line(_i):
+            if line_combo.currentData() == "__new":
+                name, ok = QInputDialog.getText(self, t("todo.line_new_title"),
+                                                t("todo.line_new_label"))
+                name = (name or "").strip()
+                line_combo.blockSignals(True)
+                if ok and name:
+                    new_line["title"] = name
+                    line_combo.insertItem(line_combo.count() - 1, name, "__named")
+                    line_combo.setCurrentIndex(line_combo.count() - 2)
+                else:
+                    line_combo.setCurrentIndex(0)
+                line_combo.blockSignals(False)
+
+        def on_parent(_i):
+            pu = par_combo.currentData()
+            line_combo.setEnabled(not pu)
+            if pu:
+                pt = next((x for x in tasks if x.get("uuid") == pu), {})
+                k = line_combo.findData(pt.get("line") or "")
+                line_combo.blockSignals(True)
+                line_combo.setCurrentIndex(k if k >= 0 else 0)
+                line_combo.blockSignals(False)
+        line_combo.currentIndexChanged.connect(on_line)
+        par_combo.currentIndexChanged.connect(on_parent)
+        on_parent(0)
+        self._last_level_combos = (line_combo, par_combo)
+
+        def values():
+            lu = line_combo.currentData() or ""
+            return ("" if lu in ("__new", "__named") else lu,
+                    par_combo.currentData() or "",
+                    new_line["title"] if lu == "__named" else "")
+        return values
+
+    def _new_task_dialog(self, line="", parent=""):
         project = self._selected_project or "general"
         dlg = QDialog(self)
         dlg.setWindowTitle(t("gui.new_task_in", project=project))
@@ -15856,6 +15944,7 @@ enabled = true
         title_entry.setPlaceholderText(t("ui.title"))
         layout.addWidget(QLabel(t("todo.title_field")))
         layout.addWidget(title_entry)
+        levels = self._task_level_fields(layout, project, line=line, parent=parent)
         desc_edit = QTextEdit()
         desc_edit.setAcceptRichText(False)
         desc_edit.setPlaceholderText(t("ui.description"))
@@ -15887,9 +15976,30 @@ enabled = true
             _args = (pr_combo.currentText(), title,
                      desc_edit.toPlainText().strip(), urls_entry.text().strip(),
                      prog_slider.value(), proj_combo.currentText())
+            _lu, _pu, _newl = levels()
+            if proj_combo.currentText() != project:
+                _lu, _pu, _newl = "", "", ""
+
+            def _save():
+                lu = _lu
+                if _newl:
+                    lu = (self.todo_manager.add_line(_args[5], _newl) or {}).get("uuid", "")
+                return self.todo_manager.add_task(*_args, line=lu or None,
+                                                  parent=_pu or None)
             self._busy(True, t("msg.saving"))
-            self._bg(lambda: self.todo_manager.add_task(*_args),
-                     lambda _r: (self._busy(False), self.refresh_todo_lists()))
+            self._bg(_save, lambda _r: (self._busy(False), self.refresh_todo_lists(),
+                                        self._refresh_project_board(force=True)))
+
+    def _new_line_dialog(self):
+        project = self._selected_project or "general"
+        name, ok = QInputDialog.getText(self, t("todo.line_new_title"),
+                                        t("todo.line_new_label"))
+        name = (name or "").strip()
+        if not (ok and name):
+            return
+        self._bg(lambda: self.todo_manager.add_line(project, name),
+                 lambda _r: (self.refresh_todo_lists(),
+                             self._refresh_project_board(force=True)))
 
     def _new_apt_dialog(self, preset_date=None):
         project = self._selected_project or "general"
@@ -16148,10 +16258,11 @@ enabled = true
     def _refresh_todo_items_only(self):
         proj = self._selected_project
         tasks = self.todo_manager.get_tasks(proj) or []
+        lines_ = (self.todo_manager.get_lines(proj) or []) if proj else []
         apts = self.todo_manager.get_appointments() or []
 
         import json as _json
-        snap = _json.dumps([proj, tasks, apts], sort_keys=True, default=str)
+        snap = _json.dumps([proj, tasks, lines_, apts], sort_keys=True, default=str)
         if getattr(self, "_todo_snapshot", None) == snap:
             return
         self._todo_snapshot = snap
@@ -16164,14 +16275,49 @@ enabled = true
         self.tasks_list.blockSignals(True)
 
         self.tasks_list.clear()
-        for task in tasks:
+        lines = [l for l in (lines_ or []) if not l.get("deleted")]
+        uu = {x.get("uuid") for x in tasks}
+        known = {l.get("uuid") for l in lines}
+        kids = {}
+        for x in tasks:
+            kids.setdefault(x.get("parent") if x.get("parent") in uu else "", []).append(x)
+
+        def _task_item(task, depth):
             pr = normalize_task_priority(task.get("priority"))
             emoji = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}.get(pr, "⚪")
             p = task.get("progress", 0); bar = "█" * int(p / 10) + "░" * (10 - int(p / 10))
-            text = f"{emoji} [{pr}] {task['title']} - {p}% {bar}"
-            if task['description']: text += f"\n  {task['description'][:80]}"
+            pad = "      " * depth + ("↳ " if depth > 1 or (depth and not lines) else "")
+            text = f"{pad}{emoji} [{pr}] {task['title']} - {p}% {bar}"
+            if task['description']: text += f"\n{pad}  {task['description'][:80]}"
             item = QListWidgetItem(text); item.setData(Qt.ItemDataRole.UserRole, task)
             self.tasks_list.addItem(item)
+            for c in kids.get(task.get("uuid"), []):
+                _task_item(c, depth + 1)
+
+        def _heading(text, data):
+            h = QListWidgetItem(text)
+            h.setData(Qt.ItemDataRole.UserRole, data)
+            f = h.font(); f.setBold(True); h.setFont(f)
+            h.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            h.setBackground(QColor("#131a29"))
+            self.tasks_list.addItem(h)
+
+        tops = kids.get("", [])
+        _states = {"future": t("proj.col_future"), "planned": t("proj.col_planned"),
+                   "doing": t("proj.col_doing"), "review": t("proj.col_review"),
+                   "done": t("proj.col_done")}
+        _base = 1 if lines else 0
+        for l in lines:
+            _heading(f"▸ {l.get('title', '')}  ·  {_states.get(l.get('state'), l.get('state'))}",
+                     dict(l, kind="line"))
+            for x in tops:
+                if x.get("line") == l.get("uuid"):
+                    _task_item(x, _base)
+        loose = [x for x in tops if not x.get("line") or x.get("line") not in known]
+        if lines and loose:
+            _heading(f"▸ {t('proj.col_loose')}", {"kind": "line", "uuid": ""})
+        for x in loose:
+            _task_item(x, _base)
         self._cal_last_apts = list(apts)
         if self._calendar is not None:
             self._cal_push()
@@ -16401,15 +16547,26 @@ enabled = true
             return
         task = item.data(Qt.ItemDataRole.UserRole)
         menu = QMenu(self)
+        if isinstance(task, dict) and task.get("kind") == "line":
+            add_here = menu.addAction(t("todo.add_task_in_line"))
+            if menu.exec(self.tasks_list.mapToGlobal(pos)) == add_here:
+                self._new_task_dialog(line=task.get("uuid", ""))
+            return
+        if not isinstance(task, dict) or not task.get("id"):
+            return
+        sub_action = menu.addAction(t("todo.add_subtask"))
         edit_action = menu.addAction(t("menu.edit")); delete_action = menu.addAction(t("menu.delete"))
         action = menu.exec(self.tasks_list.mapToGlobal(pos))
-        if action == edit_action: self.edit_task(task)
+        if action == sub_action:
+            self._new_task_dialog(line=task.get("line", ""), parent=task.get("uuid", ""))
+        elif action == edit_action: self.edit_task(task)
         elif action == delete_action:
             self._delete_tasks([task])
 
     def _delete_selected_tasks(self):
         tasks = [i.data(Qt.ItemDataRole.UserRole) for i in self.tasks_list.selectedItems()]
-        tasks = [tk for tk in tasks if isinstance(tk, dict) and tk.get("id")]
+        tasks = [tk for tk in tasks if isinstance(tk, dict) and tk.get("id")
+                 and tk.get("kind") != "line"]
         if not tasks:
             return
         if len(tasks) > 1:
@@ -16547,6 +16704,7 @@ enabled = true
         pr_row.addWidget(edit_proj_combo, 1)
         layout.addLayout(pr_row)
         title_entry = QLineEdit(task["title"]); layout.addWidget(QLabel(t("todo.title_field"))); layout.addWidget(title_entry)
+        levels = self._task_level_fields(layout, task.get("project", "general"), task=task)
         desc_edit = QTextEdit(); desc_edit.setAcceptRichText(False); desc_edit.setPlainText(task["description"]); layout.addWidget(QLabel(t("todo.description"))); layout.addWidget(desc_edit, 1)
         urls_entry = QLineEdit(task["rag_urls"]); layout.addWidget(QLabel("RAG URLs:")); layout.addWidget(urls_entry)
         prog_row = QHBoxLayout(); prog_label = QLabel(f"Progress: {task.get('progress',0)}%"); prog_row.addWidget(prog_label)
@@ -16559,11 +16717,19 @@ enabled = true
         if dlg.exec() == QDialog.DialogCode.Accepted:
             target_proj = edit_proj_combo.currentText()
             cur_proj = task.get("project", "general")
+            _lu, _pu, _newl = levels()
+            if _newl:
+                _lu = (self.todo_manager.add_line(cur_proj, _newl) or {}).get("uuid", "")
             payload = {"title": title_entry.text(),
                        "description": desc_edit.toPlainText(),
                        "progress": prog_slider.value(),
                        "priority": pr_combo.currentText(),
                        "rag_urls": urls_entry.text()}
+            if target_proj == cur_proj:
+                payload["parent"] = _pu
+                payload["line"] = _lu if not _pu else next(
+                    (x.get("line") or "" for x in (self.todo_manager.get_tasks(cur_proj) or [])
+                     if x.get("uuid") == _pu), "")
             is_shared = False
             try:
                 import json as _jts
@@ -16588,10 +16754,13 @@ enabled = true
                 except Exception:
                     pass
             else:
+                _lv = ({"line": payload["line"], "parent": payload["parent"]}
+                       if target_proj == cur_proj else {})
                 self.todo_manager.update_task(task["id"], priority=pr_combo.currentText(), title=title_entry.text(),
                     description=desc_edit.toPlainText(), rag_urls=urls_entry.text(),
-                    progress=prog_slider.value(), project=target_proj)
+                    progress=prog_slider.value(), project=target_proj, **_lv)
             self.refresh_todo_lists()
+            self._refresh_project_board(force=True)
 
 
     def add_category_from_ui(self):
