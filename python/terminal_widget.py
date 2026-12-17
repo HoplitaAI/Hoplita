@@ -27,7 +27,7 @@ except Exception as _e:
 IS_WINDOWS = sys.platform == "win32"
 IS_LINUX_OR_MAC = sys.platform.startswith("linux") or sys.platform == "darwin"
 
-ANSI_RE = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+ANSI_RE = re.compile(r'\x1B(?:\[[0-?]*[ -/]*[@-~]|[ -/]*[0-~])')
 OSC_RE = re.compile(r'\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)')
 CURSOR_FWD_RE = re.compile(r'\x1B\[(\d*)C')
 
@@ -806,7 +806,12 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
     def screen_shows(self, text):
         with self._out_cond:
             typed = self._out["typed"]
-        return self._answered(self.read_screen(), typed, text)
+        shown = self.read_screen()
+        if self._answered(shown, typed, text):
+            return True
+        squeeze = lambda v: re.sub(r"\s+", "", v or "")
+        t2 = squeeze(text)
+        return bool(t2) and t2 != text and self._answered(squeeze(shown), squeeze(typed), t2)
 
     @staticmethod
     def _answered(shown, typed, text):

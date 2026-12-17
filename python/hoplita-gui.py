@@ -6154,8 +6154,18 @@ enabled = true
         ended = False
         settle_ok = not (text or still or speak is not None) or not self._term_settled(w)
         looks, last_look, last_seq, printing = 0, t0, w.output_state()[0], False
+        full = bool(still) and w.alt_screen()
+        _sig = lambda: "\n".join(w.read_screen().split("\n")[:-1])
+        shown, moved = (_sig(), t0) if full else (None, None)
+        sig_seq = last_seq
         while True:
             seq, at = w.output_state()
+            if full and seq != sig_seq:
+                sig_seq = seq
+                _now = _sig()
+                if _now != shown:
+                    shown, moved = _now, time.time()
+                at = moved
             if text:
                 met = w.has_printed(text) or (
                     w.alt_screen() and w.screen_shows(text))
@@ -6174,7 +6184,8 @@ enabled = true
                 met = met or bool(still) or (speak is not None and w.spoke_since_typed())
                 break
             if not getattr(self._tls, "bg_job", "") and seq != last_seq \
-                    and time.time() - last_look >= self._TERM_LOOK_S:
+                    and time.time() - last_look >= self._TERM_LOOK_S \
+                    and not (full and at < last_look):
                 looks, last_look, last_seq = looks + 1, time.time(), seq
                 if looks >= self._TERM_LOOKS:
                     printing = True
