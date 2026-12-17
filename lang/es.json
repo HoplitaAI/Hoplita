@@ -3284,5 +3284,8 @@
   "fence.restart_note": "Un proceso sellado no se puede desellar: al guardar, las terminales de esta pestaña reciben un shell nuevo con el encierro nuevo, y lo que corría en ellas termina. Cada comando nuevo se sella al arrancar.",
   "fence.set": "🔒 Los comandos de esta pestaña están encerrados: {what}.",
   "fence.cleared": "🔒 Encierro quitado: los comandos de esta pestaña corren sin encierro.",
-  "fence.terminals_renewed": "Sus {n} terminal(es) tienen un shell nuevo con el encierro."
+  "fence.terminals_renewed": "Sus {n} terminal(es) tienen un shell nuevo con el encierro.",
+  "agents.step_failed": "✗ Subagente [{agent}] · {tool}: {error}",
+  "agents.sub_line_who": "⚙ subagente [{agent}] · {model}",
+  "agents.sub_failed": "el subagente falló"
 }

@@ -3284,5 +3284,8 @@
   "fence.restart_note": "A sealed process cannot be unsealed: when you save, this tab's terminals get a new shell under the new fence, and what ran in them ends. Each new command is sealed as it starts.",
   "fence.set": "🔒 This tab's commands are fenced: {what}.",
   "fence.cleared": "🔒 Fence removed: this tab's commands run unfenced.",
-  "fence.terminals_renewed": "Its {n} terminal(s) got a new shell under the fence."
+  "fence.terminals_renewed": "Its {n} terminal(s) got a new shell under the fence.",
+  "agents.step_failed": "✗ Sub-agent [{agent}] · {tool}: {error}",
+  "agents.sub_line_who": "⚙ sub-agent [{agent}] · {model}",
+  "agents.sub_failed": "the sub-agent failed"
 }

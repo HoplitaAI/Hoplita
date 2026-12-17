@@ -16836,6 +16836,8 @@ _BACKGROUND_IN_PROFILE = {"background_run", "background_watch",
 
 _RETRIEVAL_IN_PROFILE = {"search_conversation", "search_working_memory"}
 
+_SHELF_IN_PROFILE = {"load_tools", "use_tool"}
+
 _PROJECT_TOOLS = {"get_todo_context", "list_todo_projects", "add_task",
                   "update_task_progress", "task_depends",
                   "add_line", "update_line", "delete_line", "task_line"}
@@ -16856,7 +16858,8 @@ def _profile_tool_names(profile, terminal=False, may_orchestrate=False):
         names -= _SUBAGENT_SHARED_SURFACE_TOOLS
     names |= (_ALWAYS_IN_PROFILE & _all)
     if names - _ALWAYS_IN_PROFILE:
-        names |= ((_BACKGROUND_IN_PROFILE | _RETRIEVAL_IN_PROFILE) & _all)
+        names |= ((_BACKGROUND_IN_PROFILE | _RETRIEVAL_IN_PROFILE
+                   | _SHELF_IN_PROFILE) & _all)
     return names
 
 
@@ -17240,6 +17243,21 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                 event_sink(ev)
             except Exception:
                 pass
+        if _card:
+            _raw = None
+            if et == "thought" and ev.get("text"):
+                _raw = ("thought", str(ev.get("text"))[:6000])
+            elif et == "tool_call":
+                _raw = ("call", f"{ev.get('tool', '')}({str(ev.get('args_preview') or '')[:400]})")
+            elif et == "client_tool_call":
+                _raw = ("call", f"{ev.get('tool', '')}({str(ev.get('args') or '')[:400]})")
+            elif et == "tool_result":
+                _p = str(ev.get("result_preview") or "")
+                _raw = ("error" if _p.lstrip().startswith(('{"error"', "❌")) else "result",
+                        f"{ev.get('tool', '')} → {_p[:800]}")
+            if _raw is not None:
+                ctx.emit({"event": "orch", "orch": {"type": "sub_line", "id": _card,
+                                                    "kind": _raw[0], "text": _raw[1]}})
         if et == "client_tool_call":
             ev = dict(ev)
             ev["call_id"] = f"{sid}~{ev.get('call_id')}"
@@ -17255,11 +17273,12 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                 "args": str(ev.get("args_preview") or "")[:120],
                 "background": ev.get("background") or ""}})
         elif et == "tool_result" and _card:
+            _prev = str(ev.get("result_preview") or "").lstrip()
+            _ok = not _prev.startswith(('{"error"', "❌"))
             ctx.emit({"event": "orch", "orch": {
                 "type": "step_done", "id": _card, "tool": ev.get("tool", ""),
-                "duration_s": ev.get("duration_s") or 0,
-                "ok": not str(ev.get("result_preview") or "").lstrip()
-                .startswith(('{"error"', "❌"))}})
+                "duration_s": ev.get("duration_s") or 0, "ok": _ok,
+                **({} if _ok else {"error": _prev[:300]})}})
         elif et in ("llm_call", "llm_done"):
             ctx.emit({"event": "orch", "orch": {"type": "tick", "id": sid}})
         elif et == "tokens" and ev.get("prompt_tokens"):

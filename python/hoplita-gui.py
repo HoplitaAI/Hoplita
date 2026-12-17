@@ -8873,7 +8873,24 @@ enabled = true
             self._machine_emit("call", tool=ev.get("tool", ""),
                                args=str(ev.get("args") or "")[:200],
                                agent=str(ev.get("id") or ""))
+            self._mp_feed(getattr(self._tls, "tab_id", None) or self._active_tab_id,
+                          {"event": "tool_call", "args": str(ev.get("args") or "")[:80],
+                           "tool": f"[{ev.get('id')}] {ev.get('tool', '')}"})
         else:
+            if not ev.get("ok", True):
+                self.thread_msg(t("agents.step_failed", agent=str(ev.get("id") or "?"),
+                                  tool=ev.get("tool", "?"),
+                                  error=str(ev.get("error") or "")[:240]), "error")
+                _open = any(str(c.get("id")) == str(ev.get("id")) and any(
+                    st.get("tool") == ev.get("tool") and not st.get("done")
+                    for st in (c.get("steps") or []))
+                    for c in (self._turn_ctx().agents or []))
+                if not _open:
+                    self._machine_emit("call", tool=ev.get("tool", ""), args="",
+                                       agent=str(ev.get("id") or ""))
+                    self._mp_feed(getattr(self._tls, "tab_id", None) or self._active_tab_id,
+                                  {"event": "tool_call", "args": "✗",
+                                   "tool": f"[{ev.get('id')}] {ev.get('tool', '')}"})
             self._machine_emit("result", tool=ev.get("tool", ""),
                                ok=bool(ev.get("ok", True)),
                                duration=float(ev.get("duration_s") or 0),
@@ -8890,12 +8907,21 @@ enabled = true
                               "t0": time.time(), "done": False,
                               "background": ev.get("background") or ""})
             else:
+                _hit = False
                 for s in reversed(steps):
                     if s.get("tool") == ev.get("tool") and not s.get("done"):
                         s["done"] = True
                         s["duration"] = float(ev.get("duration_s") or 0)
                         s["ok"] = bool(ev.get("ok", True))
+                        if ev.get("error"):
+                            s["error"] = str(ev["error"])
+                        _hit = True
                         break
+                if not _hit:
+                    steps.append({"tool": ev.get("tool", ""), "args": "",
+                                  "t0": time.time(), "done": True, "duration": 0.0,
+                                  "ok": bool(ev.get("ok", True)),
+                                  "error": str(ev.get("error") or "")})
             c["steps"] = steps[-12:]
             hit = True
         if hit:
@@ -15155,6 +15181,61 @@ enabled = true
         self._tls.tu_rid = rid
         return rid
 
+    def _sub_tu(self, sid, model="", role="", create=True):
+        ctx = self._turn_ctx()
+        key = f"{getattr(ctx, 'stop_turn_id', '') or ''}:{sid}"
+        m = getattr(ctx, "sub_tu", None)
+        if m is None:
+            m = ctx.sub_tu = {}
+        store = self._tu_store()
+        rid = m.get(key)
+        if rid in store:
+            return rid
+        if not create:
+            return None
+        tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
+        self._tu_seq = max(getattr(self, "_tu_seq", 0), int(time.time() * 1000)) + 1
+        rid = self._tu_seq
+        who = t("agents.sub_line_who", agent=sid, model=model or "base")
+        if role:
+            who += f" · {role}"
+        store[rid] = {"tab": tab, "t0": time.time(), "lines": [], "tools": 0,
+                      "errors": 0, "done": False, "secs": 0.0, "painted": False,
+                      "who": [who]}
+        m[key] = rid
+        self.signals.message_tab.emit(str(rid), "tool_usage", tab or "")
+        return rid
+
+    def _sub_tu_line(self, sid, kind, text):
+        rid = self._sub_tu(sid)
+        rec = self._tu_store().get(rid)
+        if rec is None:
+            return
+        if kind == "thought":
+            kind = f"thought/{len(text)}"
+        elif kind == "call":
+            rec["tools"] = int(rec.get("tools", 0)) + 1
+            kind, text = "system", f"{rec['tools']}. {text}"
+        elif kind == "error":
+            rec["errors"] = int(rec.get("errors", 0)) + 1
+        else:
+            kind = "system"
+        rec["lines"].append((datetime.now().strftime("%H:%M:%S"), kind, text))
+        self.signals.message_tab.emit(str(rid), "tool_usage", rec.get("tab") or "")
+
+    def _sub_tu_end(self, sid, failed=False, error=""):
+        rid = self._sub_tu(sid, create=False)
+        rec = self._tu_store().get(rid) if rid else None
+        if rec is None or rec.get("done"):
+            return
+        if failed:
+            rec["errors"] = int(rec.get("errors", 0)) + 1
+            rec["lines"].append((datetime.now().strftime("%H:%M:%S"), "error",
+                                 error or t("agents.sub_failed")))
+        rec["done"] = True
+        rec["secs"] = round(time.time() - rec.get("t0", time.time()), 1)
+        self.signals.message_tab.emit(str(rid), "tool_usage", rec.get("tab") or "")
+
     def _tu_end(self):
         rid = getattr(self._tls, "tu_rid", 0)
         self._tls.tu_rid = 0
@@ -19698,6 +19779,16 @@ enabled = true
         if et in ("step", "step_done"):
             self._set_subtask_step(ev)
             return
+        if et == "sub_line":
+            self._sub_tu_line(str(ev.get("id") or "?"), str(ev.get("kind") or "result"),
+                              str(ev.get("text") or ""))
+            return
+        if et == "subtask_start":
+            self._sub_tu(str(ev.get("id") or "?"), model=str(ev.get("model") or ""),
+                         role=str(ev.get("role") or ""))
+        elif et in ("subtask_done", "subtask_failed"):
+            self._sub_tu_end(str(ev.get("id") or "?"), failed=(et == "subtask_failed"),
+                             error=str(ev.get("error") or ""))
         if et in ("subtask_start", "subtask_done", "subtask_failed"):
             self._machine_emit("agent_start" if et == "subtask_start" else "agent_done",
                                agent=str(ev.get("id") or ""),
@@ -20586,7 +20677,8 @@ enabled = true
                         _send_stop()
                     ev = json.loads(line)
                     et = ev.get("event")
-                    self._mp_feed(tab, ev)
+                    if not (et == "client_tool_call" and "~" in str(ev.get("call_id") or "")):
+                        self._mp_feed(tab, ev)
                     if et == "turn_start":
                         _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
                         if _sctx is not None:

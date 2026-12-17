@@ -3064,9 +3064,19 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 _sterile_one()
                 continue
             if not _is_allowed(name):
-                result = json.dumps(
-                    {"error": f"'{name}' is not available to this agent"},
-                    ensure_ascii=False)
+                if callable(is_blocked) and is_blocked(name):
+                    result = json.dumps(
+                        {"error": f"🛡 FIREWALL: '{name}' is blocked",
+                         "message": "The user's firewall refuses this tool. Do "
+                                    "not retry it; work another way or say what "
+                                    "you could not do."}, ensure_ascii=False)
+                else:
+                    result = json.dumps(
+                        {"error": f"'{name}' is not available to this agent",
+                         "message": "It is not among the tools of this agent's "
+                                    "role. Do not retry it; work with the tools "
+                                    "you have or say what you could not do."},
+                        ensure_ascii=False)
                 emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
                       "result_preview": result, "duration_s": 0.0})
                 tool_trace.append({"tool": name, "args": args,
