@@ -6135,12 +6135,27 @@ enabled = true
         top = 21600.0 if getattr(self._tls, "bg_job", "") else 240.0
         return min(max(most, 1.0), top)
 
+    _TERM_SETTLE_S = 0.5
+    _TERM_LOOK_S = 1.0
+    _TERM_LOOKS = 6
+
+    def _term_settled(self, w):
+        seq, at = w.output_state()
+        if time.time() - at < self._TERM_SETTLE_S or not w.spoke_since_typed():
+            return False
+        last = next((ln for ln in reversed(w.read_screen().split("\n"))
+                     if ln.strip()), "").rstrip()
+        return bool(last) and last.endswith(self._PROMPT_ENDS) and not w.alt_screen()
+
     def _term_until(self, e, text, still, most, speak=None):
         w = e["w"]
         t0 = time.time()
         app = QApplication.instance()
         on_gui = app is not None and QThread.currentThread() is app.thread()
         met = False
+        ended = False
+        settle_ok = not (text or still or speak is not None) or not self._term_settled(w)
+        looks, last_look, last_seq, printing = 0, t0, w.output_state()[0], False
         while True:
             seq, at = w.output_state()
             if text:
@@ -6154,6 +6169,17 @@ enabled = true
             left = most - (time.time() - t0)
             if met or left <= 0:
                 break
+            if settle_ok and self._term_settled(w):
+                ended = True
+                met = met or bool(still) or speak is not None
+                break
+            if not getattr(self._tls, "bg_job", "") and seq != last_seq \
+                    and time.time() - last_look >= self._TERM_LOOK_S:
+                looks, last_look, last_seq = looks + 1, time.time(), seq
+                if looks >= self._TERM_LOOKS:
+                    printing = True
+                    break
+            left = min(left, max(0.05, self._TERM_SETTLE_S - (time.time() - at)))
             if still and not text and speak is None:
                 left = min(left, max(0.05, still - (time.time() - at)))
             if on_gui:
@@ -6162,6 +6188,8 @@ enabled = true
                 time.sleep(min(self._TERM_BURST_S, max(0.0, most - (time.time() - t0))))
         waited = round(time.time() - t0, 1)
         self._term_wait(self._TERM_BURST_S)
+        self._tls.term_ended = ended
+        self._tls.term_printing = printing
         return met, waited, self._term_screen(w)
 
     def _term_screen(self, w):
@@ -6268,6 +6296,10 @@ enabled = true
                                                        speak=speak)
                 if _since is not None:
                     _more["printed"] = e["w"].output_offset()
+                if getattr(self._tls, "term_ended", False):
+                    _more["ended"] = True
+                if getattr(self._tls, "term_printing", False):
+                    _more["still_printing"] = True
                 return {"tab": e["n"], "name": self.terminal.label(e),
                         **self._term_state(e), "met": met, "waited_s": waited,
                         "screen": screen, **_more}
@@ -6278,7 +6310,14 @@ enabled = true
             except (TypeError, ValueError):
                 wait = 0
             if wait > 0:
-                self._term_wait(min(wait, 120))
+                _m, waited, screen = self._term_until(e, "", 0, min(wait, 120))
+                _more["waited_s"] = waited
+                if getattr(self._tls, "term_ended", False):
+                    _more["ended"] = True
+                if getattr(self._tls, "term_printing", False):
+                    _more["still_printing"] = True
+                return {"tab": e["n"], "name": self.terminal.label(e),
+                        **self._term_state(e), "screen": screen, **_more}
             return {"tab": e["n"], "name": self.terminal.label(e), **self._term_state(e),
                     "screen": self._term_screen(e["w"]), **_more}
         if tool_name == "run_command":
