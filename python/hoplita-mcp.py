@@ -20026,7 +20026,10 @@ def agent_stop(req: AgentStopReq):
     with _AGENT_TURNS_LOCK:
         ev = _AGENT_TURNS.get(req.turn_id)
     if ev is None:
-        return {"stopped": False, "error": f"turn '{req.turn_id}' does not exist or already finished"}
+        killed = hoplita_kill.kill(req.turn_id)
+        hoplita_kill.release(req.turn_id)
+        return {"stopped": any((killed or {}).values()), "killed": killed,
+                "error": f"turn '{req.turn_id}' does not exist or already finished"}
     ev.set()
     killed = hoplita_kill.kill(req.turn_id)
     return {"stopped": True, "turn_id": req.turn_id, "killed": killed}

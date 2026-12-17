@@ -555,7 +555,7 @@ function renderGears(){
                         || INTENT.some(s=>(s.status||'')==='doing'));
 }
 
-function renderAll(){ renderCards(); renderGraph(); renderGears(); renderCount(); renderIntent(); }
+function renderAll(){ LAST_GRAPH=''; renderCards(); renderGraph(); renderGears(); renderCount(); renderIntent(); }
 
 function byId(id){ return STATE.filter(s=>String(s.id)===String(id))[0]; }
 
@@ -571,13 +571,13 @@ function renderCount(){
 
 function onGoal(el){
   const s=byId(el.dataset.id);
-  if(s){ s.goal = el.innerText; renderGraph(); }
+  if(s){ s.goal = el.innerText; LAST_GRAPH=''; renderGraph(); }
 }
 function onSel(el, field){
   const s=byId(el.dataset.id);
   if(!s) return;
   s[field] = el.value;
-  renderGraph();               
+  LAST_GRAPH=''; renderGraph();               
 }
 
 
@@ -640,8 +640,16 @@ function setState(json){
 
   if(ACK && !DECISION) return;
   try{ STATE=JSON.parse(json)||[]; }catch(e){ STATE=[]; }
-  renderCards(); renderGraph(); renderGears();
+  const se=document.scrollingElement, gw=document.getElementById('graphwrap');
+  const keep=[se?se.scrollTop:0, gw?gw.scrollTop:0, gw?gw.scrollLeft:0];
+  renderCards();
+  const gk=JSON.stringify(STATE.map(s=>[s.id,s.deps,s.status,s.model,s.goal,s.origin,s.peer,s.intent]));
+  if(gk!==LAST_GRAPH){ LAST_GRAPH=gk; renderGraph(); }
+  renderGears();
+  if(se) se.scrollTop=keep[0];
+  if(gw){ gw.scrollTop=keep[1]; gw.scrollLeft=keep[2]; }
 }
+var LAST_GRAPH='';
 window.setState=setState;
 
 (function wireAck(){
@@ -707,6 +715,12 @@ class AgentsWidget(QWidget):
         self._update_sig.connect(self._apply_update)
         self._intent_sig.connect(self._apply_intent)
         self._ask_sig.connect(self._apply_ask)
+        self._next_state = None
+        self._shown_state = None
+        self._state_timer = QTimer(self)
+        self._state_timer.setSingleShot(True)
+        self._state_timer.setInterval(150)
+        self._state_timer.timeout.connect(self._flush_state)
         self._ack_timer = QTimer(self)
         self._ack_timer.setInterval(220)
         self._ack_timer.timeout.connect(self._poll_ack)
@@ -714,6 +728,7 @@ class AgentsWidget(QWidget):
 
     def _on_loaded(self, ok):
         self._ready = True
+        self._shown_state = None
         if self._labels_json is not None:
             self.view.page().runJavaScript(
                 "setLabels(" + json.dumps(self._labels_json) + ");")
@@ -748,12 +763,14 @@ class AgentsWidget(QWidget):
         if not self._ready:
             self._pending_ask = payload
             return
+        self._shown_state = None
         self.view.page().runJavaScript("startAck(" + json.dumps(payload) + ");")
         self._ack_timer.start()
 
     def close_ack(self):
         self._ack_timer.stop()
         self._pending_ask = None
+        self._shown_state = None
         if self._ready:
             self.view.page().runJavaScript("stopAck();")
 
@@ -787,8 +804,16 @@ class AgentsWidget(QWidget):
         if not self._ready:
             self._pending = payload
             return
-        js = "setState(" + json.dumps(payload) + ");"
-        self.view.page().runJavaScript(js)
+        self._next_state = payload
+        if not self._state_timer.isActive():
+            self._state_timer.start()
+
+    def _flush_state(self):
+        payload, self._next_state = self._next_state, None
+        if payload is None or payload == self._shown_state:
+            return
+        self._shown_state = payload
+        self.view.page().runJavaScript("setState(" + json.dumps(payload) + ");")
 
     def set_intent(self, items):
         try:

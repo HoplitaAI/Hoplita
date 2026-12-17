@@ -7673,9 +7673,8 @@ enabled = true
         _o = ev.get("orch") if ev.get("event") == "orch" else None
         if isinstance(_o, dict) and _o.get("type") == "tokens":
             ev = {"event": "tokens", **{k: _o.get(k) for k in (
-                "prompt_tokens", "cached_tokens", "completion_tokens",
-                "duration_s", "context_limit", "prefill_tokens", "prefill_s",
-                "decode_tokens", "decode_s", "timing")}}
+                "completion_tokens", "duration_s", "prefill_tokens",
+                "prefill_s", "decode_tokens", "decode_s", "timing")}}
             if _o.get("member"):
                 ev["now"] = str(_o["member"])
         try:
@@ -8831,11 +8830,18 @@ enabled = true
                 _s.setdefault("origin", "out")
                 _s.setdefault("peer", _tg.split(":", 1)[-1])
         ctx = self._turn_ctx()
+        _turn = getattr(ctx, "stop_turn_id", None) or ""
+        if getattr(ctx, "agents_turn", None) != _turn:
+            ctx.agents = []
+            ctx.agents_turn = _turn
         prev = {c.get("id"): c for c in (ctx.agents or [])}
         merged = []
         for s in (subs or []):
             s = dict(s)
             p = prev.get(s.get("id"))
+            if p and s.get("goal") and p.get("goal") \
+                    and str(s.get("goal")) != str(p.get("goal")):
+                p = None
             if p:
                 for k in ("model", "role", "goal", "deps", "peer", "origin",
                           "steps", "tools"):
@@ -17376,6 +17382,17 @@ enabled = true
 
     def request_stop(self):
         if not self._task_running:
+            _sc0 = self._chat_ctxs.get(self._active_tab_id)
+            _tid0 = getattr(_sc0, "stop_turn_id", None)
+            if _tid0:
+                def _late_stop(tid=_tid0, ctx=_sc0):
+                    try:
+                        requests.post(f"{self._tab_url(ctx)}/agent/stop",
+                                      json={"turn_id": tid}, timeout=3)
+                    except Exception:
+                        pass
+                threading.Thread(target=_late_stop, daemon=True,
+                                 name="stop-late").start()
             return
         self._cancel_pending_ack(self._active_tab_id)
         self._stop_requested.set()
