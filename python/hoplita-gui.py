@@ -6143,16 +6143,9 @@ enabled = true
         seq, at = w.output_state()
         if time.time() - at < self._TERM_SETTLE_S or not w.spoke_since_typed():
             return False
-        fg = w.foreground()
-        if fg == "":
-            return True
-        if fg not in ("ssh", "?"):
-            return False
-        last = next((ln for ln in reversed(w.read_screen().split("\n"))
-                     if ln.strip()), "").rstrip()
-        return bool(last) and last.endswith(self._PROMPT_ENDS) and not w.alt_screen()
+        return w.foreground() == ""
 
-    def _term_until(self, e, text, still, most, speak=None):
+    def _term_until(self, e, text, still, most, speak=None, quiet=False):
         w = e["w"]
         t0 = time.time()
         app = QApplication.instance()
@@ -6169,6 +6162,8 @@ enabled = true
             elif speak is not None:
                 met = (w.spoke_since_typed() if speak == "typed"
                        else w.spoke_after(speak))
+                if met and quiet and time.time() - at < self._TERM_SETTLE_S:
+                    met = False
             elif still:
                 met = time.time() - at >= still
             left = most - (time.time() - t0)
@@ -6176,7 +6171,7 @@ enabled = true
                 break
             if settle_ok and self._term_settled(w):
                 ended = True
-                met = met or bool(still) or speak is not None
+                met = met or bool(still) or (speak is not None and w.spoke_since_typed())
                 break
             if not getattr(self._tls, "bg_job", "") and seq != last_seq \
                     and time.time() - last_look >= self._TERM_LOOK_S:
@@ -6305,6 +6300,7 @@ enabled = true
                     _more["ended"] = True
                 if getattr(self._tls, "term_printing", False):
                     _more["still_printing"] = True
+                e["seen"] = e["w"].output_offset()
                 return {"tab": e["n"], "name": self.terminal.label(e),
                         **self._term_state(e), "met": met, "waited_s": waited,
                         "screen": screen, **_more}
@@ -6315,14 +6311,19 @@ enabled = true
             except (TypeError, ValueError):
                 wait = 0
             if wait > 0:
-                _m, waited, screen = self._term_until(e, "", 0, min(wait, 120))
+                _from = ("typed" if tool_name == "terminal_type"
+                         else int(e.get("seen") or 0))
+                _m, waited, screen = self._term_until(e, "", 0, min(wait, 120),
+                                                      speak=_from, quiet=True)
                 _more["waited_s"] = waited
                 if getattr(self._tls, "term_ended", False):
                     _more["ended"] = True
                 if getattr(self._tls, "term_printing", False):
                     _more["still_printing"] = True
+                e["seen"] = e["w"].output_offset()
                 return {"tab": e["n"], "name": self.terminal.label(e),
                         **self._term_state(e), "screen": screen, **_more}
+            e["seen"] = e["w"].output_offset()
             return {"tab": e["n"], "name": self.terminal.label(e), **self._term_state(e),
                     "screen": self._term_screen(e["w"]), **_more}
         if tool_name == "run_command":
