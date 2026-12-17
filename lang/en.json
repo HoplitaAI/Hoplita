@@ -3272,7 +3272,7 @@
   "fence.menu": "Fence this tab's commands…",
   "fence.menu_on": "This tab's commands are fenced…",
   "fence.title": "🔒 Fence of the tab «{tab}»",
-  "fence.hint": "The commands this conversation runs (run_command, exec_command, its terminals) are sealed by the operating system before they start: they and everything they start can read anything but write only in the folders below, and reach the network only if allowed. A command that goes wrong cannot reach past it. The tools that run inside HOPLITA itself are not processes and are governed by the firewall, not by this.",
+  "fence.hint": "The commands this conversation runs (run_command, exec_command, its terminals) are sealed by the operating system before they start: they and everything they start can read anything but write only in the folders below, and reach the network only if allowed. A command that goes wrong cannot reach past it. HOPLITA's own tools that write files (writing or patching a file, office files, PDFs, downloads, moving, deleting) are held to the same folders too: that part is a check of HOPLITA's, not the operating system's.",
   "fence.unavailable": "This machine cannot fence commands: {why}. A fenced tab's commands are then refused, not run unfenced.",
   "fence.on": "Fence this tab's commands",
   "fence.folders": "Folders its commands may write in:",

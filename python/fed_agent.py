@@ -31,6 +31,12 @@ _GATE_WORK_TOOLS = frozenset(("add_note", "update_note", "add_task", "task_depen
                               "add_line", "update_line", "task_line"))
 
 
+
+def _real_name(name, args):
+    if name == "use_tool" and isinstance(args, dict):
+        return str(args.get("name") or "").strip() or name
+    return name
+
 def _did_gate_work(trace, since, nudge=""):
     work = _GATE_WORK_TOOLS
     if "project_journal(" in (nudge or ""):
@@ -2928,7 +2934,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     args = dict(args, arguments=_ui)
             if _bad_args:
                 result = json.dumps(_bad_args, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "delegated": False,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
                       "result_preview": result[:200], "duration_s": 0.0})
                 tool_trace.append({"tool": name, "args": {"raw": str(raw_args)[:500]},
                                    "result": result})
@@ -2949,7 +2955,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                         args if isinstance(args, dict) else None,
                         it_came_as=json.dumps(args, ensure_ascii=False)[:200]),
                         ensure_ascii=False)
-                    emit({"event": "tool_result", "tool": name,
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                           "delegated": False, "result_preview": result[:200],
                           "duration_s": 0.0})
                     tool_trace.append({"tool": name, "args": args,
@@ -2969,7 +2975,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 if _err:
                     result = json.dumps(_err if isinstance(_err, dict) else {"error": _err},
                                         ensure_ascii=False)
-                    emit({"event": "tool_result", "tool": name,
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                           "delegated": False, "result_preview": result[:200],
                           "duration_s": 0.0})
                     tool_trace.append({"tool": name, "args": args,
@@ -2992,7 +2998,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     _sterile_one()
                 emit({"event": "intent",
                       "items": [dict(it) for it in intent_items]})
-                emit({"event": "tool_result", "tool": name,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                       "result_preview": result[:200], "duration_s": 0.0,
                       "delegated": False})
                 tool_trace.append({"tool": name, "args": args,
@@ -3006,7 +3012,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             _shape = _delegated_shape(name, args) if delegated else None
             if _shape:
                 result = json.dumps(_shape, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "delegated": True,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": True,
                       "result_preview": result[:200], "duration_s": 0.0})
                 tool_trace.append({"tool": name, "args": args, "result": result})
                 messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
@@ -3029,7 +3035,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     emit({"event": "tool_progress",
                           "key": "preflight.reject",
                           "args": {"tool": name, "why": _pf_why[:140]}})
-                    emit({"event": "tool_result", "tool": name,
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                           "delegated": False, "result_preview": _rej[:200],
                           "duration_s": 0.0})
                     tool_trace.append({"tool": name, "args": args,
@@ -3048,7 +3054,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                 "the data this way. Work with what you have "
                                 "or take a different path — do not call it "
                                 "again."}, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "delegated": False,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
                       "result_preview": result[:200], "duration_s": 0.0})
                 tool_trace.append({"tool": name, "args": args,
                                    "result": result})
@@ -3061,7 +3067,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 result = json.dumps(
                     {"error": f"'{name}' is not available to this agent"},
                     ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "delegated": False,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
                       "result_preview": result, "duration_s": 0.0})
                 tool_trace.append({"tool": name, "args": args,
                                    "result": result})
@@ -3076,7 +3082,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                      "message": "The user's firewall refuses this tool. Do "
                                 "not retry it; work another way or say what "
                                 "you could not do."}, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "delegated": False,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
                       "result_preview": result, "duration_s": 0.0})
                 tool_trace.append({"tool": name, "args": args,
                                    "result": result})
@@ -3093,7 +3099,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     _refusal = {"error": f"the person's consent could not be asked: {e}"}
             if _refusal:
                 result = json.dumps(_refusal, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "delegated": False,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
                       "result_preview": result, "duration_s": 0.0})
                 tool_trace.append({"tool": name, "args": args,
                                    "result": result})
@@ -3149,7 +3155,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                  "Do not poll for it; background_stop(job_id) "
                                  "cancels it."}, ensure_ascii=False)
                     _progress()
-                emit({"event": "tool_result", "tool": name,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                       "delegated": delegated, "result_preview": result[:200],
                       "duration_s": 0.0, "background": True})
                 tool_trace.append({"tool": name, "args": args,
@@ -3172,7 +3178,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                     "or drop that path — the task is still "
                                     "yours."},
                         ensure_ascii=False)
-                    emit({"event": "tool_result", "tool": name,
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                           "result_preview": result[:200], "duration_s": 0.0,
                           "delegated": True})
                 if result is None:
@@ -3445,7 +3451,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                       "sterile_tools": _sterile_tools, "stalled_s": 0,
                       "reason": "loop", "tool": name, "council": bool(council)})
                 tool_trace.append({"tool": name, "args": args, "result": result})
-                emit({"event": "tool_result", "tool": name,
+                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                       "result_preview": result_preview(name, result), "duration_s": dur,
                       "delegated": delegated})
                 continue
@@ -3490,7 +3496,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                         "stopped": "loop", "turn_record": _rec,
                         "transcript": messages[_turn_base:]}
             tool_trace.append({"tool": name, "args": args, "result": result})
-            emit({"event": "tool_result", "tool": name,
+            emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
                   "result_preview": result_preview(name, result), "duration_s": dur,
                   "delegated": delegated})
             messages.append({

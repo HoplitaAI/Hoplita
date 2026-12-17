@@ -4171,6 +4171,11 @@ class ChatAssistantWindow(QMainWindow):
     def _on_refresh_notes(self):
         try: self.refresh_notes_lists()
         except: pass
+        try:
+            if self.selected_category:
+                self.refresh_notes_display()
+        except Exception:
+            pass
 
     def _on_switch_to_agents(self, tab_id=""):
         if getattr(self, "agents_panel", None) is None \
@@ -17235,6 +17240,22 @@ enabled = true
         self._bg(lambda: self.notes_manager.add_note(_cat, title, content, _adj),
                  lambda _r: (self._busy(False), self.refresh_notes_display()))
 
+    _PANEL_TOOLS = {
+        "notes": ("add_note", "update_note", "delete_note", "skill_folder"),
+        "cron": ("delete_current_cron_job", "disable_current_cron_job", "delete_cron",
+                 "toggle_cron", "add_cron", "update_cron", "add_cron_job", "delete_cron_job"),
+        "todo": ("add_appointment", "add_task", "update_task_progress", "update_task",
+                 "delete_task", "complete_task", "delete_appointment", "update_appointment"),
+    }
+
+    def _refresh_panels_after(self, tool_name):
+        if tool_name in self._PANEL_TOOLS["notes"]:
+            self.signals.refresh_notes.emit()
+        if tool_name in self._PANEL_TOOLS["cron"]:
+            self.signals.refresh_cron.emit()
+        if tool_name in self._PANEL_TOOLS["todo"]:
+            self.signals.refresh_todo.emit()
+
     def refresh_notes_display(self):
         cat = self.selected_category
         if not cat:
@@ -19613,14 +19634,7 @@ enabled = true
                         result = json.dumps(data, ensure_ascii=False)
             except Exception as e:
                 print(f"[RAG] Merge error: {e}")
-        if tool_name in ("delete_current_cron_job", "disable_current_cron_job", "delete_cron", "toggle_cron", "add_cron", "update_cron"):
-            self.signals.refresh_cron.emit()
-        if tool_name == "add_note":
-            self.signals.refresh_notes.emit()
-        if tool_name == "delete_note":
-            self.signals.refresh_notes.emit()
-        if tool_name in ("add_appointment", "add_task", "update_task_progress"):
-            self.signals.refresh_todo.emit()
+        self._refresh_panels_after(tool_name)
         if tool_name in ("generate_image", "edit_image"):
             self._picture_result_to_canvas(result)
         return result
@@ -20851,6 +20865,8 @@ enabled = true
                             self.thread_msg(t("msg.tools_withheld_role",
                                               names=", ".join(_rl)), "system")
                     elif et == "tool_result":
+                        if ev.get("delegated") is False:
+                            self._refresh_panels_after(ev.get("real_tool") or ev.get("tool") or "")
                         if ev.get("delegated") is False:
                             try:
                                 _sc2 = getattr(self, "_chat_ctxs", {}).get(tab)

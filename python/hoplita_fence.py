@@ -159,3 +159,72 @@ def describe(fence):
         "no network" if st.get("net") else "network allowed (this kernel cannot close it)")
     return ("fenced: writes only in " + (", ".join(own) if own else "no folder of its own")
             + " plus temp folders and caches; " + net)
+
+
+
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+_EVENTS_ONE = {"os.remove": 0, "os.rmdir": 0, "os.mkdir": 0, "shutil.rmtree": 0,
+               "os.truncate": 0, "os.chmod": 0, "os.chown": 0, "os.utime": 0,
+               "shutil.chown": 0}
+_EVENTS_TWO = {"os.rename": (0, 1), "shutil.copyfile": (1,), "shutil.copytree": (1,),
+               "shutil.move": (0, 1), "os.symlink": (1,), "os.link": (1,)}
+_PATHS_CACHE = {}
+
+
+class FenceRefused(PermissionError):
+    pass
+
+
+def _inside(path, allowed):
+    if isinstance(path, int) or path is None:
+        return True
+    try:
+        p = os.path.realpath(os.fsdecode(path))
+    except Exception:
+        return True
+    return any(p == a or p.startswith(a.rstrip("/") + "/") for a in allowed)
+
+
+def guard(fence_of, own=()):
+    import threading
+    busy = threading.local()
+
+    def hook(event, args):
+        if event == "open":
+            mode = args[1] if len(args) > 1 else None
+            flags = args[2] if len(args) > 2 else 0
+            if not ((mode and any(c in str(mode) for c in "wax+"))
+                    or (isinstance(flags, int) and flags & _WRITE_FLAGS)):
+                return
+            idx = (0,)
+        elif event in _EVENTS_ONE:
+            idx = (_EVENTS_ONE[event],)
+        elif event in _EVENTS_TWO:
+            idx = _EVENTS_TWO[event]
+        else:
+            return
+        if getattr(busy, "on", False):
+            return
+        busy.on = True
+        try:
+            try:
+                fence = fence_of()
+            except Exception:
+                fence = None
+            if not fence:
+                return
+            key = (tuple(fence.get("write") or ()), tuple(own))
+            allowed = _PATHS_CACHE.get(key)
+            if allowed is None:
+                allowed = [os.path.realpath(p) for p in write_paths(fence) + [
+                    os.path.abspath(os.path.expanduser(o)) for o in own if o]]
+                _PATHS_CACHE[key] = allowed
+            for i in idx:
+                if i < len(args) and not _inside(args[i], allowed):
+                    raise FenceRefused(
+                        f"{os.fsdecode(args[i])} is outside this tab's fence: its commands and "
+                        f"tools write only in " + (", ".join(fence.get("write") or []) or "no folder of its own")
+                        + " (plus the open project, temp folders and caches)")
+        finally:
+            busy.on = False
+    return hook
