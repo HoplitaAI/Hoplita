@@ -73,10 +73,10 @@ def state():
             "why": "commands are fenced on Linux only; not on this system yet"}
 
 
-def write_paths(fence):
+def write_paths(fence, tmp=None):
     import tempfile
     out = []
-    for p in list((fence or {}).get("write") or []) + list(_ALWAYS) + [tempfile.gettempdir()]:
+    for p in list((fence or {}).get("write") or []) + list(_ALWAYS) + [tmp or tempfile.gettempdir()]:
         p = os.path.abspath(os.path.expanduser(str(p or "").strip()))
         if p and os.path.exists(p) and p not in out:
             out.append(p)
@@ -186,8 +186,10 @@ def _inside(path, allowed):
 
 
 def guard(fence_of, own=()):
+    import tempfile
     import threading
     busy = threading.local()
+    tmp = tempfile.gettempdir()
 
     def hook(event, args):
         if event == "open":
@@ -216,7 +218,7 @@ def guard(fence_of, own=()):
             key = (tuple(fence.get("write") or ()), tuple(own))
             allowed = _PATHS_CACHE.get(key)
             if allowed is None:
-                allowed = [os.path.realpath(p) for p in write_paths(fence) + [
+                allowed = [os.path.realpath(p) for p in write_paths(fence, tmp) + [
                     os.path.abspath(os.path.expanduser(o)) for o in own if o]]
                 _PATHS_CACHE[key] = allowed
             for i in idx:
