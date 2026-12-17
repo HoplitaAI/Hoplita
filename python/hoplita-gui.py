@@ -6143,6 +6143,11 @@ enabled = true
         seq, at = w.output_state()
         if time.time() - at < self._TERM_SETTLE_S or not w.spoke_since_typed():
             return False
+        fg = w.foreground()
+        if fg == "":
+            return True
+        if fg not in ("ssh", "?"):
+            return False
         last = next((ln for ln in reversed(w.read_screen().split("\n"))
                      if ln.strip()), "").rstrip()
         return bool(last) and last.endswith(self._PROMPT_ENDS) and not w.alt_screen()
