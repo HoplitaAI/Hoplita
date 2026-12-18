@@ -1051,6 +1051,60 @@ ones — with the general firewall and the tab's own; an open door is a yes,
 including what Claude Code would otherwise stop to ask. A conversation kept
 local-only is not sent to it: Claude Code sends what it is given to Anthropic.
 
+## Terminals — yours, and the model's hands in them
+
+The **Terminal** page holds real terminals, the way Konsole does (on Windows,
+cmd or PowerShell through ConPTY). Each conversation has its own: the page
+shows those of the conversation on screen, and closing the conversation
+closes them. **+ Terminal** beside the tabs (or Ctrl+Shift+T) opens one, its
+× (or Ctrl+Shift+W) closes it, a double click renames it, Ctrl+PgUp/PgDn
+moves between them. A terminal keeps its number for its whole life: closing
+one never renumbers the others, so an instruction that names terminal 3 never
+lands in another.
+
+The model reaches only the terminals of its own conversation, and types in
+them the way you do:
+
+- `run_command` runs a command in one (by number or name) and returns its
+  output and exit code. A terminal held by a program (ssh, an editor, an
+  agent's TUI) is refused, naming the program, since a command typed there
+  would go to it.
+- `terminal_open` opens one, named, with a first command (`ssh host`).
+- `terminal_type` types text and keys into whatever holds the terminal
+  (a remote shell, tmux, vi, a REPL, Claude Code), and `terminal_screen` reads
+  what it shows now, whatever program drew it.
+
+**How it waits.** Typing into a terminal is answered by what the terminal
+prints, never by a fixed sleep. `wait` is a cap: the call comes back as soon as
+the terminal has printed something new and that burst has landed, so an ssh
+that connected at once is read at once, and a screen with nothing new waits
+up to the cap for it. Two more ways to wait:
+
+- `until_output`: back at the first thing it prints that is not the typing
+  coming back.
+- `until_still`: back once it has printed nothing for that many seconds,
+  which is how a hung program is told from a busy one. Under a full-screen
+  program (tmux, an editor) stillness is read from its screen, leaving out
+  its bottom row, where tmux repaints its clock.
+
+A program that keeps printing (a build, a long copy) comes back every few
+seconds with `still_printing`, so a flood of output never holds the turn,
+and the model can start work in other terminals and come back to it: five
+builds in five terminals are typed one after another and read afterwards,
+not run one at a time. In a local terminal the result says `ended` once the
+terminal's own shell holds it again, asked of the system, never guessed from
+a prompt on the last line; through ssh nothing on the other side can be
+asked, so the model reads the screen.
+
+To be told when something happens without spending turns on it,
+`background_watch` watches a terminal: it reports when it comes to rest, when
+it prints a given text, or when it prints anything after a silence.
+
+The terminals are a permission of their own (family *Terminals* in the
+firewall): blocking `run_command` leaves them open, blocking `terminal_type`
+closes `terminal_open` too. A fenced tab's terminals run their shell under
+the fence.
+
 ## Tabs that show they are working, and the overview
 
 A tab with a turn running wears a small arc turning before its title, the
@@ -1121,6 +1175,15 @@ that action is retried or dropped; the turn goes on.
 
 A turn only stops for: its answer (with a green check when one is set), its
 iteration budget, or your stop.
+
+**Stop is a kill.** ■ does not ask the turn to stop at its next checkpoint: it
+ends what the turn has running, at once. The connection to a model still
+thinking is closed, a page being fetched is dropped, every command and
+browser the turn started is killed with its whole process tree, and its
+sub-agents with them; anything the dead turn tries to start afterwards is
+refused. A background job is not the turn's: it belongs to the conversation
+and goes on until it ends or you stop it (`/watch stop`, the ✕ in **Tabs**,
+or closing the tab).
 
 ## Legibility — the zoom
 
@@ -1656,11 +1719,49 @@ HOPLITA can use **several models at once**, each on its own endpoint, assigning 
 
 3. **Multi-agent** (`/multi <task>` or the `plan_and_orchestrate` tool): the planner breaks the task into sub-agents, assigns each sub-task the pool model that fits best (the `model` field in the plan) and, optionally, a machine (`target`: local, `child:<handle>` or `friend:<handle>`), shows you the plan for approval, runs the sub-tasks in parallel with a dependency graph and retries, and synthesizes. Each card shows which model its sub-task uses (🧠).
 
+   **Before it runs**, the plan asks for your OK on the **Agents** page, as
+   `[CHAT] plan_approval` says: `always` (every plan asks, the default), `auto`
+   (only a plan that reaches another machine, or goes over the limit) or
+   `off`. A plan of a single sub-task is not handed out: the model does it
+   itself, and the chat says so. A scheduled job nobody watches runs a local
+   plan by itself and never launches one on a remote node.
+
+   **While it runs**, every sub-agent has a line of its own in the chat,
+   under the turn's: «⚙ sub-agent [a] · its model · its role». A click
+   opens its panel, as for the turn: each of its tool calls numbered, with
+   what the tool answered whole, and the line keeps counting while it works,
+   so ten sub-agents are ten lines you can open at any moment. Their calls
+   also land in the turn's own tool panel marked `[a]`, `[b]`… A step that
+   was refused or failed is said in red with the sub-agent's name and why:
+   blocked by the firewall (the general one or the tab's), or a tool that
+   agent was not given.
+
    With a project open in git, each local sub-task works in a git worktree of its own, made from the project folder as it is (its last commit, its changes not committed, its untracked files), so they run at once without sharing files, build or tests; its paths into the folder, and its commands, are moved into its worktree, and only what is drawn on the screen goes to the window. When it ends, what it changed is applied to the folder, one sub-task at a time, and the chat says so; what does not apply over the folder as it is then stays committed on the sub-task's branch, in its worktree, named in the chat and in the result; a sub-task that did not finish has its changes thrown away, said. A sub-task that depends on another starts after that one's changes are in the folder. With a project outside git they run one at a time, said. A command with a project open and no folder given runs in the project. In the plan, `code` is reading and analysing code and `write` is creating or changing files, code included.
 
 4. **The council** (`/add` and `/vote` in a chat tab, or the `call_council` tool): the same pool, but nothing is routed and nothing is split. YOU pick who is in the conversation and who answers first, and they deliberate on ONE matter — the first answers, the others examine that answer on two criteria (are there errors? can it be done better?), the first reformulates, the others vote *placet*. Where the orchestrator asks «who is best for each piece», this asks «what do several of you make of this one thing». Its own section above.
 
 The planner and the router READ each pool model's `profile` to decide. The clearer the profile (e.g. "for heavy CODE work"), the better the routing.
+
+## Review and improve — what went wrong, found and rehearsed
+
+A reply that missed gets 👎; a conversation that went wrong gets *Review and
+improve this conversation* in its tab's menu (or the 🔍 on its card in
+History), with a note on what bothered you if you want. Both wait in one
+queue on this machine. When the machine has been idle a while (or at once,
+with *Review now*), a reviewer reads the conversation, finds the moments of
+friction (a correction, a request made twice, a stopped turn, a tool that
+kept failing) and says what each one was: a **lesson** for the model, a
+**skill** it lacked, a **bug of HOPLITA**, the **model** reaching its limit,
+or nothing.
+
+A lesson or a skill is not proposed on its word: the turn that went wrong is
+run again twice from the same point, without the fix and with it, where
+reads run for real and anything that would change something is recorded
+instead of done. A judge compares the two attempts against what you showed
+was wrong, and only a fix that clearly does better reaches **Review
+proposals**, with both attempts to look at, for you to apply or discard. A
+bug is reported, never papered over with a lesson. Keys in `docs/CONFIG.md`,
+`[REVIEW]`; from the chat, `/review`.
 
 ## Metacognition — thinking WHILE doing
 
@@ -1693,6 +1794,39 @@ Settings in `[CHAT]`, all hot-reloaded (the GUI editor or the ini): `metacog`, `
   server
 - Two badges, nothing else painted: «system» for what can run commands or write
   files, «external» for what comes from an MCP server you configured
+
+### The fence of a tab's commands
+
+The firewall says which tools a conversation may use; the fence says what its
+commands may touch. Right-click a chat tab → *Fence this tab's commands…*:
+
+- **Folders it may write in**: *Add folder…* adds them. Always writable as
+  well: the project open in the tab, the temporary folders, your caches
+  (`~/.cache`, `~/.local`, `~/.npm`, `~/.cargo`, `~/go`…) and the terminal.
+  Everything else can be read, not written.
+- **Allow the network**: unticked, its commands open no TCP connection.
+
+From then on `run_command`, `exec_command`, the command of a background job
+and the shells of the tab's terminals are sealed by the kernel (Landlock,
+Linux 5.13 or later; the network needs 6.7) before they start: a write outside
+the folders, or a connection with the network off, is refused by the system
+itself, and the result tells the model it was the fence. A sealed process
+cannot be unsealed, so changing the fence gives the tab's terminals a new
+shell, and the chat says how many. On a machine that cannot fence, a fenced
+tab's commands are refused, never run unfenced (`GET /fence/state` says what
+this machine can do).
+
+HOPLITA's own tools that write files (writing or patching a file, office
+documents, PDFs, downloads, moving, deleting) run inside the MCP, not as
+processes, so the kernel cannot seal them per tab. While a fenced tab works
+they are held to the same folders by a check of HOPLITA's own, an audit hook
+every file write of the MCP passes through. That one is not the kernel's: a
+library writing from C does not pass it.
+
+The fence is saved with the conversation and travels with each turn. The tab's
+menu reads *🔒 This tab's commands are fenced…* while it holds; the same entry
+changes it or takes it off. Details in `docs/CONFIG.md`, «The fence of a tab's
+commands».
 
 ## Context and cache — the prefix contract
 
@@ -1849,6 +1983,8 @@ remote = sse:http://localhost:9100/sse
 ```
 
 - Supports stdio (subprocess), Streamable HTTP and SSE, with OAuth sign-in for remote servers
+- **Configuration → MCPs** lists the servers with their state, **Sign in**, **Sign out** and **Remove**; **Add a server** takes a name and an address and connects it at once. A server that asks for a sign-in opens its page in the window's own browser.
+- **Google** (Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat) has a section of its own there, for several accounts: one OAuth client made in Google's console, the products ticked, and **Add a Google account** once per account. With more than one account, each tool takes the account to use. Step by step in `docs/CONFIG.md`, `[MCP_SERVERS]`.
 - Generic env vars: `name_xxx` → `NAME_XXX`; `name_key` → `NAME_API_KEY`
 - Stdio processes are restarted automatically if they die
 - Process cleanup on exit (atexit)
