@@ -6488,7 +6488,8 @@ enabled = true
         except Exception as e:
             self.prop_count.setText(t("mem.log_err", e=e)); return
         props = r.get("proposals") or []
-        self.prop_count.setText(t("prop.count", n=len(props)))
+        self.prop_count.setText(t("prop.count", n=len(props)) if props
+                                else t("prop.count_none"))
         for _wd in getattr(self, "_prop_only_with", ()):
             _wd.setVisible(bool(props))
         QTimer.singleShot(0, self._prop_fit)
@@ -18070,8 +18071,17 @@ enabled = true
             return
         uuid = ev.get("conv") or ""
         if uuid and uuid != (ev.get("tab") or ""):
-            self._restore_session(uuid, quiet=True,
-                                  then=lambda t_: self._feed_background_event(t_, ev))
+            _waiting = self.__dict__.setdefault("_bg_reopening", {})
+            _w = _waiting.get(uuid)
+            if _w is not None and time.time() - _w["at"] < 60:
+                _w["evs"].append(ev)
+                return
+            _waiting[uuid] = {"at": time.time(), "evs": [ev]}
+
+            def _opened(t_, _u=uuid):
+                for _ev in (_waiting.pop(_u, None) or {}).get("evs", []):
+                    self._feed_background_event(t_, _ev)
+            self._restore_session(uuid, quiet=True, then=_opened)
 
     def _feed_background_event(self, tid, ev):
         ctx = self._chat_ctxs.get(tid)

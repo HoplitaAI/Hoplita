@@ -163,17 +163,10 @@ def start():
         j.setdefault("fires", 0)
         j.setdefault("rounds", 0)
         j["busy"] = False
-        if j.get("state") == "live" and j.get("kind") == "run":
-            j["state"] = "lost"
+        if j.get("state") == "live":
+            j["state"] = "lost" if j.get("kind") == "run" else "stopped"
+            j["why"] = "HOPLITA was closed"
             j["ended"] = now
-            with _LOCK:
-                _JOBS[j["id"]] = j
-            _emit(j, "lost", _text_lost(j))
-            continue
-        if j.get("state") == "live" and j.get("kind") == "watch":
-            h, pv, _full = _probe(j.get("probe") or {})
-            j["last_hash"], j["last_preview"] = h, pv
-            j["next_at"] = now + float(j.get("every_s") or DEFAULT_EVERY_S)
         if j.get("state") != "live" and now - float(j.get("ended") or 0) > KEEP_DONE_S:
             continue
         with _LOCK:
