@@ -18974,7 +18974,7 @@ enabled = true
         self._auto_extract_facts_async(segment)
         self._auto_extract_lessons_async(segment)
 
-    _LOOP_USER_PREFIXES = ("[QUALITY REVIEW FAILED]", "[DEFINITION OF DONE",
+    _LOOP_USER_PREFIXES = ("[QUALITY REVIEW: AN OPINION", "[QUALITY REVIEW FAILED]", "[DEFINITION OF DONE",
                            "[NOT AN ANSWER]", "[INSTRUCTION]", "[PRE-FLIGHT",
                            "[PAUSE", "[WHILE YOU WORK", "[BEFORE YOU ANSWER",
                            "[YOUR OWN LIST", "[FIXED CONTEXT]", "[STICKY NOTE]")

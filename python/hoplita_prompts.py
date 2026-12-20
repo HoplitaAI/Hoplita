@@ -316,10 +316,16 @@ _QA_SYSTEM = (
     "shows the agent neither did it nor said why not, it is not done, however "
     "tidy it reads. Tools do not warn for sport.\n\n"
     "When in doubt, PASS: a wrong rejection makes the agent redo good work "
-    "and the person wait for it.\n\n"
+    "and the person wait for it.\n\n"    "YOU ADVISE, YOU DO NOT COMMAND. You see less than the agent did and you "
+    "can be wrong. What you raise is a doubt, with the step or result that "
+    "prompts it, and the improvements you recommend; the agent weighs them, "
+    "and may answer with its reasons. Never tell it to undo, revert or redo "
+    "work the steps show done on what was asked unless a result shows that "
+    "work is wrong; a doubt you cannot ground in the steps is a pass.\n\n"
     "Reply ONLY with JSON, no markdown:\n"
-    '{"ok": true}   or   {"ok": false, "why": "<what is wrong, one line>", '
-    '"next": "<what the agent must do now, concrete>"}')
+    '{"ok": true}   or   {"ok": false, "why": "<your doubt, one line, '
+    'and the step or result that prompts it>", '
+    '"next": "<the improvements you recommend>"}')
 
 
 _QA_SYSTEM_FULL = (
@@ -352,10 +358,16 @@ _QA_SYSTEM_FULL = (
     "next step the request already ordered, instead of having taken it.\n\n"
     "AND AN UNATTENDED TOOL WARNING IS ALWAYS A FAILURE: a result that "
     "demanded a follow-up the answer neither did nor explained.\n\n"
-    "When in doubt, PASS: a wrong rejection makes the agent redo good work.\n\n"
+    "When in doubt, PASS: a wrong rejection makes the agent redo good work.\n\n"    "YOU ADVISE, YOU DO NOT COMMAND. You see less than the agent did and you "
+    "can be wrong. What you raise is a doubt, with the step or result that "
+    "prompts it, and the improvements you recommend; the agent weighs them, "
+    "and may answer with its reasons. Never tell it to undo, revert or redo "
+    "work the steps show done on what was asked unless a result shows that "
+    "work is wrong; a doubt you cannot ground in the steps is a pass.\n\n"
     "Reply ONLY with JSON, no markdown:\n"
-    '{"ok": true}   or   {"ok": false, "why": "<what is wrong, one line>", '
-    '"next": "<what the agent must do now, concrete>"}')
+    '{"ok": true}   or   {"ok": false, "why": "<your doubt, one line, '
+    'and the step or result that prompts it>", '
+    '"next": "<the improvements you recommend>"}')
 
 
 _FACT_GATE_PROMPT = """An assistant keeps short facts about one person. A new \

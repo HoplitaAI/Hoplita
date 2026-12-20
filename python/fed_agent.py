@@ -842,7 +842,13 @@ _RECORD_EN = {
     "chat.turn_qa_capped": "[⚠ UNVERIFIED: the reviewer rejected this "
                            "answer and the redo budget ran out. Last "
                            "objection: {why}]",
+    "chat.turn_qa_discrepancy": "[⚖ DISCREPANCY: the reviewer objected: {why} "
+                                "· the model held its answer: {reason}]",
+    "chat.turn_qa_held": "  ⚖ the model held its answer against the "
+                         "reviewer: {reason}",
 }
+
+QA_DISCREPANCY = "[DISCREPANCY]"
 
 _RECORD_STEPS = 12
 _RECORD_RESULT_CHARS = 1000
@@ -860,7 +866,7 @@ def _rtr(key, **kw):
     return _RECORD_EN.get(key, key).format(**kw)
 
 
-_LOOP_MSG_PREFIXES = ("[QUALITY REVIEW FAILED]", "[DEFINITION OF DONE",
+_LOOP_MSG_PREFIXES = ("[QUALITY REVIEW: AN OPINION", "[QUALITY REVIEW FAILED]", "[DEFINITION OF DONE",
                       "[NOT AN ANSWER]", "[INSTRUCTION]", "[PRE-FLIGHT",
                       "[PAUSE",
                       "[WHILE YOU WORK", "[BEFORE YOU ANSWER")
@@ -978,7 +984,9 @@ def render_turn_record(tool_trace, qa_verdicts=None, failed=""):
         lines.append(_rtr("chat.turn_trace_more",
                           n=len(tool_trace) - _RECORD_STEPS))
     for v in qa_verdicts:
-        if not v.get("ok"):
+        if v.get("held"):
+            lines.append(_rtr("chat.turn_qa_held", reason=v.get("held", "")))
+        elif not v.get("ok"):
             lines.append(_rtr("chat.turn_qa_fail", why=v.get("why", "")))
     if qa_verdicts and qa_verdicts[-1].get("ok"):
         lines.append(_rtr("chat.turn_qa_ok"))
@@ -1513,7 +1521,7 @@ _QA_LAST = threading.local()
 
 
 def _run_qa(request, tool_trace, reply, chat, goal="", given="", prior=None,
-            asides=None):
+            asides=None, plea=""):
     _QA_LAST.said = ""
     try:
         def _failed(res):
@@ -1595,7 +1603,11 @@ def _run_qa(request, tool_trace, reply, chat, goal="", given="", prior=None,
                     "that exists to satisfy one of these is not unmotivated — "
                     "it is compliance, and it is not a reason to fail it "
                     "again. Only raise something NEW, or say the objection "
-                    "still stands and why:\n" + _hist + "\n"
+                    "still stands and why. Never ask to undo what an earlier "
+                    "objection of yours asked for: if you now think it was "
+                    "wrong, the fault was yours, and the answer is judged as "
+                    "it stands. An answer that kept its ground against you "
+                    "is judged on its evidence, not on its obedience:\n" + _hist + "\n"
                     "AND ONE CHECK THAT ONLY EXISTS ON A REDO: the person "
                     "NEVER saw the earlier attempt nor any objection. An "
                     "answer that speaks TO THE REVIEW — conceding a critique, "
@@ -1604,6 +1616,16 @@ def _run_qa(request, tool_trace, reply, chat, goal="", given="", prior=None,
                     "to the wrong party: FAIL it and name exactly the "
                     "sentences to strip (the substance around them may "
                     "already be right and must be kept).\n\n")
+        if plea:
+            prior_block += (
+                "THE AGENT ANSWERS YOUR LAST DOUBT, keeping its answer:\n"
+                f"  {plea}\n"
+                "Read its reasons against the evidence. If they hold, or you "
+                "cannot show they do not, you were wrong or unsure: PASS. If "
+                "the evidence shows they do not hold, FAIL and say which step "
+                "or result shows it. The agent is the one the work was given "
+                "to: a fail now does not send it back, it goes to the person "
+                "as a disagreement beside the answer.\n\n")
         full_evidence = "\n\n".join(_full) or "(no tools used)"
         _said = []
         for _a in (asides or []):
@@ -2835,6 +2857,34 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                 or _worth_reviewing(tool_trace, reply)
                                 or (not tool_trace
                                     and len(reply.strip()) >= 350)))
+            if (qa_verdicts and qa_verdicts[-1].get("ok") is False
+                    and reply.lstrip().startswith(QA_DISCREPANCY)):
+                _first, _, _rest = reply.lstrip()[len(QA_DISCREPANCY):].partition("\n")
+                _held = _first.strip(" :-—") or "?"
+                reply = _rest.strip() or (qa_candidates[-1] if qa_candidates else "")
+                emit({"event": "qa_run", "round": qa_rounds + 1,
+                      "iterations": iteration})
+                _ok2, _why2, _n2, _lvl2 = _run_qa(
+                    _req, tool_trace, reply, qa_chat or chat, _goal, given,
+                    prior=qa_verdicts, asides=_asides, plea=_held)
+                if is_cancelled():
+                    emit({"event": "cancelled", "iterations": iteration,
+                          "turn_record": render_turn_record(
+                              tool_trace, qa_verdicts, failed="cancelled")})
+                    return {"cancelled": True, "tool_trace": tool_trace,
+                            "iterations": iteration}
+                emit({"event": "qa_result", "ok": _ok2, "round": qa_rounds + 1,
+                      "why": _why2, "next": _n2, "mode": _lvl2,
+                      "reviewed": reply, "said": getattr(_QA_LAST, "said", "")})
+                if _ok2 is False:
+                    reply += "\n\n" + _rtr("chat.turn_qa_discrepancy",
+                                           why=_why2, reason=_held)
+                    qa_verdicts.append({"ok": None, "why": _why2, "held": _held})
+                    emit({"event": "qa_discrepancy", "why": _why2, "held": _held,
+                          "round": qa_rounds + 1})
+                else:
+                    qa_verdicts.append({"ok": True, "why": "", "heard": _held})
+                _reviewable = False
             if _reviewable and qa_self:
                 if not qa_rounds:
                     emit({"event": "qa_skipped", "why": "self",
@@ -2863,7 +2913,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                         qa_candidates.append(reply)
                     messages.append(_assistant_as_generated(msg))
                     messages.append(harness_msg(
-                        f"[QUALITY REVIEW FAILED] {qa_why}\nWhat to do: {qa_next}\n\nRewrite the answer whole for the person, fixing the problem with better evidence if needed; never the same answer again.\nWHAT THEY ASKED:\n{_req}", tag=QA_TAG))
+                        f"[QUALITY REVIEW: AN OPINION, NOT AN ORDER] An automatic reviewer has a doubt about your answer. It sees less of the work than you and it can be wrong; the work was given to you.\nIts doubt: {qa_why}\nWhat it recommends: {qa_next}\nAnything to say?\n\nWeigh it against the evidence you have. Where it is right, fix the answer. Where you are sure it is wrong, keep your answer and your work as they are, never undoing, reverting or redoing work because it says so, and start your reply with one line for the reviewer: {QA_DISCREPANCY} <your reasons, with the evidence>. The reviewer reads them; if they do not convince it, your answer still goes, with the disagreement beside it. A doubt left with neither a fix nor an answer stays a doubt, and the answer goes marked as not passed. Either way write the whole answer for the person, who never saw this review, and do not argue with the reviewer in it.\nWHAT THEY ASKED:\n{_req}", tag=QA_TAG))
                     continue
             elif (_reviewable
                     and (not qa_verdicts

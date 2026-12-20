@@ -438,6 +438,8 @@
   "chat.tab_renamed": "✏ Tab renamed: {name}",
   "chat.tab_reset": "Reset this chat (new Local)",
   "chat.turn_echo_dead": "⚠ I have no valid answer: I kept repeating my internal record instead of addressing your message. Ask again or rephrase.",
+  "chat.turn_qa_discrepancy": "[⚖ DISCREPANCY: the reviewer objected: {why} · the model held its answer: {reason}]",
+  "chat.turn_qa_held": "  ⚖ the model held its answer against the reviewer: {reason}",
   "chat.turn_qa_capped": "[⚠ UNVERIFIED: the reviewer rejected this answer and the redo budget ran out. Last objection: {why}]",
   "chat.turn_qa_fail": "  ⚠ the reviewer rejected an answer: {why}",
   "chat.turn_qa_ok": "  ✓ the reviewer passed the final answer",

@@ -438,6 +438,8 @@
   "chat.tab_renamed": "✏ Pestaña renombrada: {name}",
   "chat.tab_reset": "Reiniciar este chat (nuevo Local)",
   "chat.turn_echo_dead": "⚠ No tengo respuesta válida: he repetido mi registro interno en vez de atender tu mensaje. Vuelve a pedirlo o replantéalo.",
+  "chat.turn_qa_discrepancy": "[⚖ DISCREPANCIA: el revisor objetó: {why} · el modelo mantuvo su respuesta: {reason}]",
+  "chat.turn_qa_held": "  ⚖ el modelo mantuvo su respuesta frente al revisor: {reason}",
   "chat.turn_qa_capped": "[⚠ SIN VERIFICAR: el revisor rechazó esta respuesta y se agotó el cupo de rehacerla. Última objeción: {why}]",
   "chat.turn_qa_fail": "  ⚠ el revisor tumbó una respuesta: {why}",
   "chat.turn_qa_ok": "  ✓ el revisor dio el visto bueno a la respuesta final",
