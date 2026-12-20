@@ -1544,7 +1544,8 @@ arrives, not by pruning it once a week.
   only into the turns it is for: before each turn the same call that picks
   the skill reads the whole list of lessons and names the ones that bear on
   the task, so there can be a hundred without one more line in a turn they
-  have nothing to say to. The rules you dictated ride every turn. A fact is a note: when the detail
+  have nothing to say to. The rules you dictated are picked the same way,
+  and when picked they ride as orders, not suggestions. A fact is a note: when the detail
   matters, the agent recalls what was actually said.
 - **What reaches a turn.** Only the permanent facts ride the stable top of the
   prompt. The rest come in when the words of your message touch them, in a

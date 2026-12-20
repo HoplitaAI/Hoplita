@@ -3833,6 +3833,11 @@ def _add_lesson_with_consolidation(new_lesson, source_id):
             ex = next((l for l in vivas if l["id"] == near[0]["id"]), None)
             if ex is not None:
                 action, merged = _decide_lesson_action(new_lesson, ex)
+                if action in ("reaffirm", "refine") \
+                        and "user_stated" in (new_lesson.get("tags") or []):
+                    ex["tags"] = sorted(set((ex.get("tags") or []) + ["user_stated"]))
+                    ex["confidence"] = max(float(ex.get("confidence", 0.5)),
+                                           float(new_lesson.get("confidence", 0.5)))
                 if action == "reaffirm":
                     ex["confidence"] = min(1.0, ex.get("confidence", 0.5) + 0.05)
                     ex["sources"] = list(set(ex.get("sources", []) + [source_id]))
@@ -3923,7 +3928,6 @@ def _ensure_lesson_worker():
           _LESSON_WORKER_IDLE_S, file=sys.stderr)
 
 
-RULES_BUDGET_BYTES = 4000
 
 
 def search_lessons(query, n_results=3, min_confidence=0.0,
@@ -5756,22 +5760,35 @@ def memory_undo(entry_id):
             "removed": len(u.get("added") or [])}
 
 
+_LESSON_MERGE_BUDGET = 40000
+
+
 def curate_lessons(max_groups=_MERGE_MAX_GROUPS):
     active = [l for l in _lessons_data if not l.get("stale")]
     if len(active) < _MERGE_MIN_LESSONS:
         return {"looked_at": len(active), "merged": [], "deactivated": 0,
                 "why": "too few to consolidate"}
-    numbered = "\n".join(f"{i}. {l.get('text','')}"
-                          for i, l in enumerate(active))
+    _lines, _used = [], 0
+    for i, l in enumerate(active):
+        _ln = f"{i}. {l.get('text','')}"
+        if _used + len(_ln) + 1 > _LESSON_MERGE_BUDGET and _lines:
+            break
+        _lines.append(_ln)
+        _used += len(_ln) + 1
+    numbered = "\n".join(_lines)
+    if len(_lines) < len(active):
+        print(f"[LESSONS] curation read {len(_lines)} of {len(active)} lessons: "
+              f"the rest did not fit {_LESSON_MERGE_BUDGET} characters",
+              file=sys.stderr)
     try:
-        r_ = _llm_call_json(_LESSON_MERGE_PROMPT.format(lessons=numbered[:12000]),
+        r_ = _llm_call_json(_LESSON_MERGE_PROMPT.format(lessons=numbered),
                             timeout=_side_timeout(300), breaker=False)
     except Exception as e:
-        return {"looked_at": len(active), "merged": [], "deactivated": 0,
+        return {"looked_at": len(_lines), "merged": [], "deactivated": 0,
                 "error": str(e)[:200]}
     if not isinstance(r_, dict):
         _why = _LLM_CALL_FAILS.get("last_error", "")
-        return {"looked_at": len(active), "merged": [], "deactivated": 0,
+        return {"looked_at": len(_lines), "merged": [], "deactivated": 0,
                 "error": "the model did not answer with an object"
                          + (f" — {_why}" if _why else "")}
 
@@ -5788,7 +5805,10 @@ def curate_lessons(max_groups=_MERGE_MAX_GROUPS):
         _ids = {l["id"] for l in group}
         if len(_ids) < 2 or len(merged_text) < 10:
             continue
-        _new = add_lesson(merged_text, ["consolidation"], 0.85)
+        _said = any("user_stated" in (l.get("tags") or []) for l in group)
+        _new = add_lesson(merged_text,
+                          ["consolidation"] + (["user_stated"] if _said else []),
+                          USER_STATED_CONFIDENCE if _said else 0.85)
         if not _new.get("ok"):
             continue
         _added = next((l["id"] for l in reversed(_lessons_data)
@@ -5819,7 +5839,7 @@ def curate_lessons(max_groups=_MERGE_MAX_GROUPS):
                          {"added": [], "deactivated": noise})
         done.append({"entry": (entry or {}).get("id"), "retired": len(noise)})
         gone += len(noise)
-    return {"looked_at": len(active), "merged": done, "deactivated": gone}
+    return {"looked_at": len(_lines), "merged": done, "deactivated": gone}
 
 
 _DEDUP_MAX_GROUPS = 4
@@ -15568,14 +15588,30 @@ LESSON_PICK_FLOOR = 0.6
 LESSON_PICK_BUDGET = 16000
 
 
+def _is_rule(lesson):
+    return "user_stated" in (lesson.get("tags") or [])
+
+
+def _picked_blocks(picked):
+    out = []
+    said = [l for l in picked if _is_rule(l)]
+    inf = [l for l in picked if not _is_rule(l)]
+    if said:
+        out.append("\n".join([_tr("inject.rules_header")]
+                             + [f"  • {l.get('text', '')}" for l in said]))
+    if inf:
+        out.append("\n".join([_tr("inject.lessons_header")]
+                             + [f"  • {l.get('text', '')}" for l in inf]))
+    return out
+
+
 def _lessons_to_pick():
     floor, budget = LESSON_PICK_FLOOR, LESSON_PICK_BUDGET
     with _lessons_lock:
         live = [l for l in _lessons_data if not l.get("stale")
-                and "user_stated" not in (l.get("tags") or [])
                 and (l.get("text") or "").strip()
-                and float(l.get("confidence", 0.5)) >= floor]
-    live.sort(key=lambda l: float(l.get("confidence", 0.5)), reverse=True)
+                and (_is_rule(l) or float(l.get("confidence", 0.5)) >= floor)]
+    live.sort(key=lambda l: (not _is_rule(l), -float(l.get("confidence", 0.5))))
     out, used = [], 0
     for l in live:
         n = len(l["text"][:400]) + 8
@@ -16514,36 +16550,6 @@ def _code_project_note(path):
             f"fix the line (project_write note='spec')."
             + memo)
 
-def _lessons_blocks():
-    lessons = []
-    dictated = []
-    try:
-        _ya = {l.get("id") for l in lessons}
-        _dic = [l for l in _lessons_data
-                if "user_stated" in (l.get("tags") or [])
-                and not l.get("stale") and l.get("id") not in _ya
-                and (l.get("text") or "").strip()]
-        _dic.sort(key=lambda l: l.get("updated") or l.get("created") or "", reverse=True)
-        _used = 0
-        for l in _dic:
-            _txt_regla = l.get("text", "")
-            if _used + len(_txt_regla) > RULES_BUDGET_BYTES and dictated:
-                break
-            dictated.append(l)
-            _used += len(_txt_regla) + 4
-        _off_rules = len(_dic) - len(dictated)
-    except Exception:
-        dictated, _off_rules = [], 0
-    _rules_block = ("\n".join([_tr("inject.rules_header")] +
-                               [f"  • {l.get('text','')}" for l in dictated]
-                               + ([_tr("inject.rules_truncated", n=_off_rules)]
-                                  if _off_rules else []))
-                    if dictated else "")
-    _less_block = ""
-    _now_ids = [l.get("id") for l in dictated + lessons if l.get("id")]
-    return lessons, dictated, _rules_block, _less_block, _now_ids
-
-
 def prepare_turn_messages(messages, pinned_skills=None, emit=None,
                           code_project="", local_only=False):
     _given = []
@@ -16579,27 +16585,6 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
     _snap = _MEM_SNAPSHOTS.get(_skey) if _skey else None
     _new_snap = {} if (_skey and _snap is None) else None
 
-    if not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True):
-        lessons, dictated, _rules_block, _less_block, _now_ids = _lessons_blocks()
-        if _snap is not None and "lessons" in _snap:
-            _rules_block, _less_block, _then_ids = _snap["lessons"]
-            _fresh = [l for l in dictated + lessons
-                      if l.get("id") and l.get("id") not in set(_then_ids)]
-        else:
-            _fresh = []
-            if _new_snap is not None:
-                _new_snap["lessons"] = (_rules_block, _less_block, _now_ids)
-        if _rules_block:
-            out = _inject_block(out, _rules_block, stable=True)
-            _given.append(_rules_block)
-            note("msg.rules_injected", n=len(dictated),
-                 what=_injected_names(l.get("text", "") for l in dictated),
-                 _full=[l.get("text", "") for l in dictated])
-        if _fresh:
-            _fb = "\n".join([_tr("inject.lessons_since")] +
-                             [f"  • {l.get('text','')}" for l in _fresh])
-            out = _inject_block(out, _fb, stable=False)
-            _given.append(_fb)
 
     skills = [dict(s) for s in (pinned_skills or []) if s.get("content")]
     pinned_titles = {s.get("title", "") for s in skills}
@@ -16615,13 +16600,18 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
             _chosen, _picked_less = None, []
         if _chosen and _chosen["title"] not in pinned_titles:
             skills.append(_chosen)
-        if _picked_less:
-            _lb = "\n".join([_tr("inject.lessons_header")]
-                             + [f"  • {l.get('text','')}" for l in _picked_less])
-            out = _inject_block(out, _lb, stable=False)
-            _given.append(_lb)
-            note("msg.lessons_injected", n=len(_picked_less),
-                 _full=[l.get("text", "") for l in _picked_less])
+        for _blk in _picked_blocks(_picked_less):
+            out = _inject_block(out, _blk, stable=False)
+            _given.append(_blk)
+        _said = [l for l in _picked_less if _is_rule(l)]
+        _inf = [l for l in _picked_less if not _is_rule(l)]
+        if _said:
+            note("msg.rules_injected", n=len(_said),
+                 what=_injected_names(l.get("text", "") for l in _said),
+                 _full=[l.get("text", "") for l in _said])
+        if _inf:
+            note("msg.lessons_injected", n=len(_inf),
+                 _full=[l.get("text", "") for l in _inf])
     _idx = skills_index(_pskills, query=query)
     if _idx:
         out = _inject_block(out, _tr("inject.skills_index", titles=_idx))
@@ -18409,25 +18399,8 @@ def _engine_memory(query, code_project=""):
     new = {} if (skey and snap is None) else None
     top, tail = [], []
     try:
-        lessons, dictated, rules_b, less_b, ids = _lessons_blocks()
-        if snap is not None and "lessons" in snap:
-            rules_b, less_b, then = snap["lessons"]
-            fresh = [l for l in dictated + lessons
-                     if l.get("id") and l.get("id") not in set(then)]
-            if fresh:
-                tail.append("\n".join([_tr("inject.lessons_since")]
-                                      + [f"  • {l.get('text', '')}" for l in fresh]))
-        elif new is not None:
-            new["lessons"] = (rules_b, less_b, ids)
-        top += [b for b in (rules_b,) if b]
-    except Exception as e:
-        print(f"[ENGINE] lessons: {e}", file=sys.stderr)
-    try:
         if not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True):
-            _picked = pick_for_turn(query, None, skill=False)[1]
-            if _picked:
-                tail.append("\n".join([_tr("inject.lessons_header")]
-                                       + [f"  • {l.get('text', '')}" for l in _picked]))
+            tail += _picked_blocks(pick_for_turn(query, None, skill=False)[1])
     except Exception as e:
         print(f"[ENGINE] lessons picked: {e}", file=sys.stderr)
     cat = ""
