@@ -280,9 +280,11 @@ class ReviewPanel(QWidget):
         head.addWidget(_label(p.get("title") or t("sess.untitled"), _MUTED, 11), 1)
         lay.addLayout(head)
         _det = p.get("detour") or None
+        _kept = p.get("saved_route") or None
         lay.addWidget(_label(t("review.detour_what", calls=str(_det.get("calls", 0)),
-                               sterile=str(_det.get("sterile", 0)))
-                             if _det else p.get("what", ""), _INK, 14, True))
+                               sterile=str(_det.get("sterile", 0))) if _det
+                             else t("review.saved_what", route=" → ".join(_kept)) if _kept
+                             else p.get("what", ""), _INK, 14, True))
         if p.get("quote"):
             lay.addWidget(_label(t("review.your_words", q=p["quote"]), _TEXT, 12))
         if p.get("cause"):
@@ -331,7 +333,11 @@ class ReviewPanel(QWidget):
         st = it.get("state", "")
         fs = it.get("findings") or []
         name = it.get('title') or t('sess.untitled')
-        if it.get("kind") == "turn":
+        if any(f.get("saved_route") for f in fs):
+            name = t("review.kept_row", title=name)
+        elif it.get("detour"):
+            name = t("review.detour_row", title=name)
+        elif it.get("kind") == "turn":
             name = t("review.rated_reply", title=name)
         text = f"{name} — {t(_STATE_KEY.get(st, 'review.state_queued'))}"
         if st == "done":

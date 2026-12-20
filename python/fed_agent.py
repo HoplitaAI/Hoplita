@@ -2058,6 +2058,28 @@ def _is_sterile_result(result, was_repeat, covered=False):
     return False
 
 
+def chain_of(tool_trace):
+    out, seen = [], set()
+    for st in tool_trace or []:
+        name = st.get("tool") or ""
+        if not name or name == "intent":
+            continue
+        try:
+            key = name + json.dumps(st.get("args") or {}, sort_keys=True, default=str)
+        except Exception:
+            key = name + str(st.get("args"))
+        res = st.get("result")
+        res = res if isinstance(res, str) else json.dumps(res, default=str)
+        if _is_sterile_result(res, key in seen):
+            seen.add(key)
+            continue
+        seen.add(key)
+        if out and out[-1]["tool"] == name and out[-1]["args"] == args_preview(st.get("args") or {}):
+            continue
+        out.append({"tool": name, "args": args_preview(st.get("args") or {})})
+    return out
+
+
 def run_agentic_turn(user_message=None, history=None, system=None,
                      max_iterations=None, on_event=None, cancel=None,
                      turn_id=None, messages=None, llm_chat=None,
@@ -2957,9 +2979,11 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 emit({"event": "intent_left", "n": len(_left),
                       "goals": [str(i.get("goal", ""))[:60] for i in _left]})
             _rec = render_turn_record(tool_trace, qa_verdicts)
+            _chain = chain_of(tool_trace)
             emit({"event": "reply", "reply": reply, "iterations": iteration,
-                  "turn_record": _rec, "transcript": messages[_turn_base:]})
-            out = {"reply": reply, "tool_trace": tool_trace,
+                  "turn_record": _rec, "transcript": messages[_turn_base:],
+                  "chain": _chain})
+            out = {"reply": reply, "tool_trace": tool_trace, "chain": _chain,
                    "iterations": iteration, "verified": verified,
                    "turn_record": _rec, "transcript": messages[_turn_base:]}
             if qa_verdicts and qa_verdicts[-1].get("ok"):

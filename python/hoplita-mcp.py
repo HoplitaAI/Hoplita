@@ -12231,7 +12231,7 @@ def register_tools():
                                     "it (set=[3-6 short goals]) and keep it honest while you work: "
                                     "mark ids done/failed as reality answers, point doing at what "
                                     "you attack next, and REWRITE the list the moment the plan "
-                                    "changes. Costs nothing and takes no extra step. "
+                                    "changes. "
                                     "IT IS NOT YOUR ANSWER AND IT IS NEVER PART OF IT: the user "
                                     "watches this list live, so closing it, summarising it or "
                                     "reporting that its points are done tells them nothing they "
@@ -12845,7 +12845,7 @@ def register_tool_params():
                                                             "add_slide:{layout, title, body (text or list), position} · delete_slide:{slide} · move_slide:{slide, to} · notes:{slide, text}. "
                                                             "Slides are 1-based."}},
                                    "required": ["source", "output", "steps"]},
-        "intent":                 {"properties": {"set": {"type": "array", "items": {"type": "string"}, "description": "Replace the whole list with these goals (short, 3-8 words each), in order."},
+        "intent":                 {"properties": {"set": {"type": "array", "items": {"type": "string"}, "description": "The whole list, in order: short goals, each ending '→ tool' with the tool you plan for it."},
                                                   "add": {"type": "array", "items": {"type": "string"}, "description": "Append goals without touching the rest."},
                                                   "done": {"type": "array", "items": {"type": "integer"}, "description": "Ids achieved — cross them out."},
                                                   "failed": {"type": "array", "items": {"type": "integer"}, "description": "Ids that did NOT work — mark them and move on."},
@@ -21433,6 +21433,21 @@ def review_mark(req: ReviewMarkReq):
 @app.post("/review/conversation")
 def review_conversation(req: ReviewConvReq):
     return _review_wire().add_conversation(req.messages, req.note, req.title)
+
+
+class SaveChainReq(BaseModel):
+    kind: str
+    request: str = ""
+    chain: list = []
+    answer: str = ""
+    title: str = ""
+    session: str = ""
+
+
+@app.post("/review/save_chain")
+def review_save_chain(req: SaveChainReq):
+    return _review_wire().save_chain(req.kind, req.request, req.chain, req.answer,
+                                     req.title, req.session)
 
 
 @app.post("/review/turn")

@@ -3,8 +3,8 @@ import html as _h
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor
 from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
-                             QSizePolicy, QSplitter, QToolButton, QVBoxLayout,
-                             QWidget)
+                             QScrollArea, QSizePolicy, QSplitter, QToolButton,
+                             QVBoxLayout, QWidget)
 
 from hoplita_i18n import t
 
@@ -62,10 +62,48 @@ class _Pane(QWidget):
         return self.text.document().toHtml()
 
 
+DONE = "#34d399"
+FAILED = "#f87171"
+DOING = "#fbbf24"
+BOX = "#1a2438"
+
+
+def _boxes(cells):
+    out = []
+    for label, sub, col in cells:
+        inner = (f'<span style="color:{col};font-weight:600">{_h.escape(label)}</span>'
+                 + (f'<br><span style="color:{LABEL};font-size:11px">{_h.escape(sub)}</span>'
+                    if sub else ""))
+        out.append(f'<td style="background-color:{BOX};padding:6px 10px">{inner}</td>')
+    arrow = f'<td style="color:{STAMP};padding:0 6px">→</td>'
+    return ('<table cellspacing="0" cellpadding="0" style="margin:2px 0"><tr>'
+            + arrow.join(out) + "</tr></table>")
+
+
+def route_html(route, chain):
+    parts = []
+    if route:
+        cells = []
+        for g in route:
+            goal, _, tool = str(g.get("goal", "")).partition("→")
+            st = g.get("status", "")
+            col = DONE if st == "done" else FAILED if st == "failed" else DOING \
+                if st == "doing" else INK
+            cells.append((tool.strip() or goal.strip(), goal.strip() if tool.strip() else "", col))
+        parts.append(f'<div style="color:{LABEL};font-size:11px">{_h.escape(t("tu.route_plan").upper())}</div>'
+                     + _boxes(cells))
+    if chain:
+        cells = [(str(c.get("tool", "")), str(c.get("args", ""))[:60], INK) for c in chain]
+        parts.append(f'<div style="color:{LABEL};font-size:11px">{_h.escape(t("tu.route_chain", n=len(chain)).upper())}</div>'
+                     + _boxes(cells))
+    return "".join(parts)
+
+
 class TurnView(QWidget):
 
     closed = pyqtSignal()
     full_toggled = pyqtSignal()
+    save_chain = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -102,6 +140,43 @@ class TurnView(QWidget):
         head.addWidget(self.full_button)
         head.addWidget(self.close_button)
         lay.addLayout(head)
+        self.route = QWidget()
+        rl = QVBoxLayout(self.route)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(4)
+        self.route_text = QLabel("")
+        self.route_text.setTextFormat(Qt.TextFormat.RichText)
+        self.route_text.setWordWrap(True)
+        self.route_scroll = QScrollArea()
+        self.route_scroll.setWidget(self.route_text)
+        self.route_scroll.setWidgetResizable(True)
+        self.route_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.route_scroll.setMaximumHeight(220)
+        self.route_scroll.setStyleSheet("QScrollArea{background:transparent;border:none;}")
+        rl.addWidget(self.route_scroll)
+        keep = QHBoxLayout()
+        keep.setSpacing(6)
+        self.keep_line = QLabel("")
+        self.keep_line.setStyleSheet(f"color:{LABEL}; font-size:11px;")
+        self.keep_line.setWordWrap(True)
+        keep.addWidget(self.keep_line, 1)
+        self.keep_buttons = {}
+        for kind, key in (("skill", "tu.keep_skill"), ("lesson", "tu.keep_lesson")):
+            b = QToolButton()
+            b.setText(t(key))
+            b.setObjectName(f"keep_{kind}")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(
+                f"QToolButton {{ color:{INK}; background:{BOX}; border:1px solid {LINE}; "
+                f"border-radius:6px; padding:3px 10px; font-size:12px; }} "
+                f"QToolButton:hover {{ border-color:{LABEL}; }} "
+                f"QToolButton:disabled {{ color:{STAMP}; }}")
+            b.clicked.connect(lambda _=False, k=kind: self.save_chain.emit(k))
+            keep.addWidget(b)
+            self.keep_buttons[kind] = b
+        rl.addLayout(keep)
+        self.route.setVisible(False)
+        lay.addWidget(self.route)
         self.split = QSplitter(Qt.Orientation.Vertical)
         self.split.setChildrenCollapsible(False)
         self.split.setHandleWidth(8)
@@ -146,7 +221,36 @@ class TurnView(QWidget):
             self._add(ts, kind, text)
         self._shown = len(lines)
         self.heading.setText(heading)
+        self._paint_route(rec)
         self.tools.title.setText(t("tu.card_title", n=self._tool_lines).upper())
+
+    def _paint_route(self, rec):
+        route, chain = rec.get("route") or [], rec.get("chain") or []
+        self.route.setVisible(bool(route or chain))
+        if not (route or chain):
+            return
+        self.route_text.setText(route_html(route, chain))
+        self.route_text.adjustSize()
+        self.route_scroll.setMinimumHeight(min(self.route_scroll.maximumHeight(),
+                                               self.route_text.sizeHint().height() + 6))
+        for b in self.keep_buttons.values():
+            b.setVisible(bool(chain))
+        if chain and not self.keep_line.property("busy"):
+            self.keep_line.setText(t("tu.keep_hint"))
+        elif not chain:
+            self.keep_line.setText("")
+
+    def set_saving(self, kind):
+        self.keep_line.setProperty("busy", True)
+        self.keep_line.setText(t("tu.keep_saving"))
+        for b in self.keep_buttons.values():
+            b.setEnabled(False)
+
+    def set_saved(self, kind, ok, error=""):
+        self.keep_line.setProperty("busy", False)
+        self.keep_line.setText(t("tu.keep_saved") if ok else t("tu.keep_failed", e=error or "?"))
+        for b in self.keep_buttons.values():
+            b.setEnabled(True)
 
     def _add(self, ts, kind, text):
         stamp = f'<span style="color:{STAMP}">[{_h.escape(str(ts))}]</span> '

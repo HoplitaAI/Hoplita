@@ -7364,6 +7364,7 @@ enabled = true
         self.turn_view = TurnView()
         self.turn_view.closed.connect(self._tu_close)
         self.turn_view.full_toggled.connect(self._tu_full_toggle)
+        self.turn_view.save_chain.connect(self._tu_save_chain)
         self._curtain_add(self.turn_view, "turn/width", 520)
         self._tu_shown = 0
         self._tu_full = False
@@ -15395,6 +15396,54 @@ enabled = true
         rec["secs"] = round(time.time() - rec.get("t0", time.time()), 1)
         self.signals.message_tab.emit(str(rid), "tool_usage", rec.get("tab") or "")
 
+    def _tu_route(self, items):
+        rec = self._tu_store().get(getattr(self._tls, "tu_rid", 0))
+        if rec is None:
+            return
+        rec["route"] = [{"goal": str(i.get("goal") or ""), "status": str(i.get("status") or "")}
+                        for i in items if isinstance(i, dict)]
+        self.signals.message_tab.emit(str(self._tls.tu_rid), "tool_usage", rec.get("tab") or "")
+
+    def _tu_chain(self, chain, payload, answer):
+        rec = self._tu_store().get(getattr(self._tls, "tu_rid", 0))
+        if rec is None or not chain:
+            return
+        _ask = ""
+        for m in reversed((payload or {}).get("messages") or []):
+            if isinstance(m, dict) and m.get("role") == "user":
+                c = m.get("content")
+                if isinstance(c, list):
+                    c = " ".join(p.get("text", "") for p in c if isinstance(p, dict))
+                _ask = str(c or "")
+                break
+        rec["chain"] = [c for c in chain if isinstance(c, dict)]
+        rec["request"] = _ask[:4000]
+        rec["answer"] = str(answer or "")[:3000]
+
+    def _tu_save_chain(self, kind):
+        rid = getattr(self, "_tu_shown", 0)
+        rec = self._tu_store().get(rid) or {}
+        if not rec.get("chain"):
+            return
+        tab = rec.get("tab") or self._active_tab_id
+        ctx = self._chat_ctxs.get(tab)
+        body = {"kind": kind, "request": rec.get("request", ""), "chain": rec["chain"],
+                "answer": rec.get("answer", ""),
+                "title": getattr(ctx, "title", "") or "",
+                "session": getattr(ctx, "session_uuid", "") or ""}
+        self.turn_view.set_saving(kind)
+
+        def work():
+            return requests.post(f"{self._mcp_url}/review/save_chain", json=body,
+                                 timeout=180).json()
+
+        def fin(r):
+            ok = isinstance(r, dict) and r.get("ok")
+            self.turn_view.set_saved(kind, ok, (r or {}).get("error", "") if isinstance(r, dict) else str(r))
+            if ok:
+                self._attention_poll()
+        self._bg(work, fin)
+
     def _tu_end(self):
         rid = getattr(self._tls, "tu_rid", 0)
         self._tls.tu_rid = 0
@@ -20987,6 +21036,7 @@ enabled = true
                                             "system")
                     elif et == "intent":
                         self._set_tab_intent(ev.get("items") or [])
+                        self._tu_route(ev.get("items") or [])
                     elif et == "intent_left":
                         self.thread_msg(t("chat.intent_left", n=ev.get("n", 0),
                                           goals=" · ".join(ev.get("goals") or [])),
@@ -21170,6 +21220,7 @@ enabled = true
                                 "error" if _failed else "system")
                     elif et == "reply":
                         self._engine_session_keep(tab, ev)
+                        self._tu_chain(ev.get("chain") or [], payload, ev.get("reply") or "")
                         if ev.get("engine_cost_usd") is not None:
                             self.thread_msg(t("claude.turn_cost",
                                               cost=f"{float(ev['engine_cost_usd']):.3f}"),

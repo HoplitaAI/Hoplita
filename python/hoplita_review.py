@@ -147,6 +147,67 @@ def add_detour(messages, calls, sterile, title="", session_uuid=""):
     return {"ok": True, "id": item["uuid"], "state": "queued"}
 
 
+_DRAFT = """Write a {what} so an AI assistant does this kind of task again by the route that worked.
+
+THE REQUEST:
+{request}
+
+THE ROUTE THAT WORKED (its tool calls, in order):
+{chain}
+
+THE ANSWER IT GAVE (its start):
+{answer}
+
+{shape}
+Generalize to the kind of task: keep the tools, their order and what to check; leave out values that belong only to this one request, unless they are the point. Write it in {lang}.
+Answer ONLY with JSON: {json}"""
+
+_DRAFT_SHAPES = {
+    "skill": ("skill", "A skill is a PROCEDURE: when to use it, then numbered steps naming the "
+              "tools in order and what to check at each.",
+              '{{"title": "Name — what it is for", "content": "..."}}'),
+    "lesson": ("lesson", "A lesson is one or two sentences of behaviour, under 350 characters: "
+               "for this kind of task, which route to take and what to avoid.",
+               '{{"lesson": "..."}}'),
+}
+
+
+def save_chain(kind, request, chain, answer="", title="", session_uuid=""):
+    if kind not in _DRAFT_SHAPES:
+        return {"ok": False, "error": f"unknown kind {kind!r}"}
+    steps = [f"{n}. {c.get('tool', '?')}({c.get('args', '')})"
+             for n, c in enumerate(chain or [], 1) if isinstance(c, dict)]
+    if not steps:
+        return {"ok": False, "error": "the turn has no route to keep"}
+    what, shape, js = _DRAFT_SHAPES[kind]
+    data = _cfg["json_call"](_DRAFT.format(
+        what=what, request=_cut(request or "", 3000), chain="\n".join(steps[:40]),
+        answer=_cut(answer or "", 1500), shape=shape, lang=_cfg["language"](),
+        json=js.replace("{{", "{").replace("}}", "}")))
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "the model wrote no draft"}
+    if kind == "lesson":
+        text = str(data.get("lesson") or "").strip()
+        if not text:
+            return {"ok": False, "error": "the model wrote no lesson"}
+        fix = {"text": text[:400]}
+    else:
+        t_, c_ = str(data.get("title") or "").strip(), str(data.get("content") or "").strip()
+        if not (t_ and c_):
+            return {"ok": False, "error": "the model wrote no skill"}
+        fix = {"title": t_[:200], "content": c_[:6000]}
+    item = {"uuid": uuid.uuid4().hex[:12], "kind": "turn", "session": session_uuid or "",
+            "title": (title or request or "")[:200], "note": "", "state": "done",
+            "created": _created(), "reviewed_at": _now(), "messages": [],
+            "findings": [{"id": uuid.uuid4().hex[:8], "kind": kind, "at": 0,
+                          "request": _cut(request or "", 600), "what": "", "quote": "",
+                          "cause": "", "fix": fix, "state": "pending",
+                          "saved_route": [c.get("tool", "") for c in chain if isinstance(c, dict)],
+                          "check": {"state": "chosen"}}]}
+    _save(item)
+    return {"ok": True, "id": item["uuid"], "fix": fix}
+
+
 def remove(item_id):
     if get(item_id) is None:
         return {"ok": False, "error": f"no review item {item_id!r}"}
