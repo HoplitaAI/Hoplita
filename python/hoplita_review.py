@@ -20,6 +20,10 @@ WINDOW_BEFORE = 6
 WINDOW_AFTER = 8
 
 MARGIN = 0.15
+DETOUR_MIN_STERILE = 3
+DETOUR_MIN_SHARE = 0.3
+DETOUR_CALLS_SHARE = 0.75
+DETOUR_WINDOW_MAX = 80
 
 _cfg = {}
 _lock = threading.Lock()
@@ -117,6 +121,28 @@ def add_turn(messages, note="", title="", session_uuid=""):
             "session": session_uuid or "", "title": (title or "")[:200],
             "note": (note or "").strip()[:1000], "state": "queued",
             "created": _created(), "messages": msgs[-120:], "findings": []}
+    _save(item)
+    return {"ok": True, "id": item["uuid"], "state": "queued"}
+
+
+def is_detour(calls, sterile):
+    calls, sterile = int(calls or 0), int(sterile or 0)
+    return (sterile >= DETOUR_MIN_STERILE and calls > 0
+            and sterile / calls >= DETOUR_MIN_SHARE)
+
+
+def add_detour(messages, calls, sterile, title="", session_uuid=""):
+    if session_uuid and any(r.get("detour") and r.get("state") == "queued"
+                            and r.get("session") == session_uuid for r in _rows()):
+        return {"ok": False, "error": "one of this conversation already waits"}
+    msgs = _clean(messages)
+    if not any(m.get("role") == "user" for m in msgs):
+        return {"ok": False, "error": "no user message to review"}
+    item = {"uuid": uuid.uuid4().hex[:12], "kind": "turn",
+            "session": session_uuid or "", "title": (title or "")[:200],
+            "note": "", "state": "queued", "created": _created(),
+            "detour": {"calls": int(calls), "sterile": int(sterile)},
+            "messages": msgs[-120:], "findings": []}
     _save(item)
     return {"ok": True, "id": item["uuid"], "state": "queued"}
 
@@ -243,9 +269,11 @@ def _chunks(lines):
     return out
 
 
-def window(messages, at):
+def window(messages, at, whole_turn=False):
     lo = max(0, at - WINDOW_BEFORE)
     hi = min(len(messages), at + WINDOW_AFTER + 1)
+    if whole_turn:
+        lo, hi = at, min(len(messages), at + DETOUR_WINDOW_MAX)
     out = []
     for i in range(lo, hi):
         m = messages[i]
@@ -350,7 +378,7 @@ def find_moments(messages, note=""):
     return found[:MAX_MOMENTS]
 
 
-def diagnose(messages, moment, note=""):
+def diagnose(messages, moment, note="", whole_turn=False):
     try:
         skills = ", ".join(_cfg["skill_titles"]()[:60]) or "(none)"
     except Exception:
@@ -359,7 +387,7 @@ def diagnose(messages, moment, note=""):
     data = _cfg["json_call"](_DIAGNOSE.format(
         what=moment["what"], quote=moment.get("quote") or "(none)", note=note_s,
         skills=skills, lang=_cfg["language"](), at=moment["at"],
-        window=window(messages, moment["at"])))
+        window=window(messages, moment["at"], whole_turn=whole_turn)))
     if not isinstance(data, dict):
         return None
     kind = str(data.get("kind") or "").strip().lower()
@@ -402,14 +430,20 @@ def _attempt_text(att):
     return "\n".join(parts)
 
 
-def rehearse_and_judge(messages, moment, diag, cancel):
+def _n_calls(att):
+    return len(att.get("ran") or []) + len(att.get("would") or [])
+
+
+def rehearse_and_judge(messages, moment, diag, cancel, detour=None):
     at = moment["at"]
     base = [m for m in messages[:at + 1]]
     request = _text(messages[at])
-    a = _cfg["rehearse"](base, "", cancel)
+    _room = ({"max_iterations": int(detour.get("calls", 0)) + 4}
+             if detour else {})
+    a = _cfg["rehearse"](base, "", cancel, **_room)
     if cancel():
         return None
-    b = _cfg["rehearse"](base, fix_block(diag["kind"], diag["fix"]), cancel)
+    b = _cfg["rehearse"](base, fix_block(diag["kind"], diag["fix"]), cancel, **_room)
     if cancel():
         return None
     check = {"standard_attempt": _slim(a), "candidate_attempt": _slim(b)}
@@ -435,6 +469,16 @@ def rehearse_and_judge(messages, moment, diag, cancel):
     std, cand = scores[0]["score"], scores[1]["score"]
     check.update(standard=round(std, 2), candidate=round(cand, 2),
                  why=scores[1].get("why") or "")
+    if detour:
+        na, nb = _n_calls(a), _n_calls(b)
+        check.update(calls_standard=na, calls_candidate=nb)
+        if std - cand >= MARGIN:
+            check["state"] = "worse"
+        elif cand - std >= MARGIN or (na and nb <= na * DETOUR_CALLS_SHARE):
+            check["state"] = "better"
+        else:
+            check["state"] = "no_change"
+        return check
     if cand - std >= MARGIN:
         check["state"] = "better"
     elif std - cand >= MARGIN:
@@ -472,7 +516,16 @@ def review(item, cancel=lambda: False):
     msgs = _messages_of(item)
     note = item.get("note") or ""
     _stage(item, "reading")
-    if item.get("kind") == "turn":
+    detour = item.get("detour") or None
+    if detour:
+        at = _user_at_or_before(msgs, len(msgs) - 1)
+        moments = [{"at": at, "quote": "", "what": (
+            f"the answer passed its quality review, but the turn took "
+            f"{detour.get('calls', 0)} tool calls, {detour.get('sterile', 0)} of "
+            f"them bringing nothing new (failed, empty or repeated). The fix "
+            f"sought is one that reaches the same answer by a shorter route: "
+            f"which steps to take, in which order, and which to skip")}] if at >= 0 else []
+    elif item.get("kind") == "turn":
         at = _user_at_or_before(msgs, len(msgs) - 1)
         moments = [{"at": at, "what": note or "the person rated this reply as bad",
                     "quote": note}] if at >= 0 else []
@@ -483,7 +536,7 @@ def review(item, cancel=lambda: False):
     findings = []
     for mo in moments:
         _stage(item, "diagnosing")
-        diag = diagnose(msgs, mo, note)
+        diag = diagnose(msgs, mo, note, whole_turn=bool(detour))
         if cancel():
             raise Yield()
         if diag is None or diag["kind"] == "none":
@@ -498,10 +551,11 @@ def review(item, cancel=lambda: False):
         f = {"id": uuid.uuid4().hex[:8], "kind": diag["kind"], "at": mo["at"],
              "request": _cut(_text(msgs[mo["at"]]), 600),
              "what": mo["what"], "quote": mo.get("quote") or "",
+             "detour": detour,
              "cause": diag["cause"], "fix": diag["fix"], "state": "pending"}
         if diag["kind"] in FIXABLE:
             _stage(item, "rehearsing")
-            check = rehearse_and_judge(msgs, mo, diag, cancel)
+            check = rehearse_and_judge(msgs, mo, diag, cancel, detour=detour)
             if check is None:
                 raise Yield()
             f["check"] = check

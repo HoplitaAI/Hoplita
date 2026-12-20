@@ -3088,6 +3088,8 @@
   "review.show_skill": "Ver la skill",
   "review.show_attempts": "Qué hizo cada intento",
   "review.check_better": "Ensayo: sin el arreglo {std}, con él {cand}",
+  "review.detour_what": "La respuesta era buena, pero llegó dando vueltas: {calls} llamadas a tools, {sterile} sin nada nuevo",
+  "review.check_steps": "Ensayo: la misma respuesta en {cand} llamadas en vez de {std}",
   "review.check_unverified": "Sin verificar: {why}",
   "review.check_na": "Un informe: no hay nada que ensayar",
   "review.without_fix": "Sin el arreglo",

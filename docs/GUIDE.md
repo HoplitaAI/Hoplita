@@ -1750,8 +1750,12 @@ The planner and the router READ each pool model's `profile` to decide. The clear
 
 A reply that missed gets 👎; a conversation that went wrong gets *Review and
 improve this conversation* in its tab's menu (or the 🔍 on its card in
-History), with a note on what bothered you if you want. Both wait in one
-queue on this machine. When the machine has been idle a while (or at once,
+History), with a note on what bothered you if you want. A turn whose answer
+passed its quality review but took the long way (a third or more of its
+tool calls, and at least three, brought nothing new: failed, empty over
+ground already covered, or repeated) joins on its own, the turn alone: its
+request, what it did and its answer, never the rest of a long conversation.
+All of them wait in one queue on this machine. When the machine has been idle a while (or at once,
 with *Review now*), a reviewer reads the conversation, finds the moments of
 friction (a correction, a request made twice, a stopped turn, a tool that
 kept failing) and says what each one was: a **lesson** for the model, a
@@ -1763,8 +1767,12 @@ run again twice from the same point, without the fix and with it, where
 reads run for real and anything that would change something is recorded
 instead of done. A judge compares the two attempts against what you showed
 was wrong, and only a fix that clearly does better reaches **Review
-proposals**, with both attempts to look at, for you to apply or discard. A
-bug is reported, never papered over with a lesson. Keys in `docs/CONFIG.md`,
+proposals**, with both attempts to look at, for you to apply or discard. For
+a turn that took the long way, the answer was already right: the fix is a
+lesson or a skill with the shorter route, and it is proposed only when its
+attempt answers clearly better, or as well in at most three quarters of the
+calls. A bug is
+reported, never papered over with a lesson. Keys in `docs/CONFIG.md`,
 `[REVIEW]`; from the chat, `/review`.
 
 ## Metacognition — thinking WHILE doing

@@ -2310,9 +2310,12 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         _sterile_since_ask = 0
         _last_asked = False
 
+    _sterile_total = 0
+
     def _sterile_one():
-        nonlocal _sterile_tools, _sterile_since_ask
+        nonlocal _sterile_tools, _sterile_since_ask, _sterile_total
         _sterile_tools += 1
+        _sterile_total += 1
         if _asked_since_progress:
             _sterile_since_ask += 1
 
@@ -2906,9 +2909,12 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             _rec = render_turn_record(tool_trace, qa_verdicts)
             emit({"event": "reply", "reply": reply, "iterations": iteration,
                   "turn_record": _rec, "transcript": messages[_turn_base:]})
-            return {"reply": reply, "tool_trace": tool_trace,
-                    "iterations": iteration, "verified": verified,
-                    "turn_record": _rec, "transcript": messages[_turn_base:]}
+            out = {"reply": reply, "tool_trace": tool_trace,
+                   "iterations": iteration, "verified": verified,
+                   "turn_record": _rec, "transcript": messages[_turn_base:]}
+            if qa_verdicts and qa_verdicts[-1].get("ok"):
+                out["detour"] = {"calls": len(tool_trace), "sterile": _sterile_total}
+            return out
 
         messages.append(_assistant_as_generated(msg, tool_calls,
                                                 keep_content=not _tc_rescued))

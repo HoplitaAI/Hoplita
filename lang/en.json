@@ -3088,6 +3088,8 @@
   "review.show_skill": "Show the skill",
   "review.show_attempts": "What each attempt did",
   "review.check_better": "Rehearsal: without the fix {std}, with it {cand}",
+  "review.detour_what": "The answer was right, but it took the long way: {calls} tool calls, {sterile} of them bringing nothing new",
+  "review.check_steps": "Rehearsal: the same answer in {cand} calls instead of {std}",
   "review.check_unverified": "Not verified: {why}",
   "review.check_na": "A report: nothing to rehearse",
   "review.without_fix": "Without the fix",

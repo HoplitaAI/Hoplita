@@ -266,7 +266,7 @@ A conversation marked for review (the 🔍 on its card in History, or *Review an
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `enabled` | bool | `True` | Review in the background when the machine is idle. Off, items still queue and *Review now* still runs them |
+| `enabled` | bool | `True` | Review in the background when the machine is idle. Off, what you mark and your thumbs-down still queue and *Review now* still runs them; a turn that passed its quality review the long way (at least three calls, and a third of them, that brought nothing new) queues on its own only when this is on |
 | `idle_minutes` | int | `10` | Minutes without any turn calling the model before a review starts |
 | `model` | str | *(base)* | The reviewer and the judge: a pool alias. A stronger model than the one under review judges better; the same model judging itself is allowed but weaker |
 | `rehearse_model` | str | *(base)* | The model that runs the rehearsals: a pool alias. Empty = the base model, the one your turns run on |

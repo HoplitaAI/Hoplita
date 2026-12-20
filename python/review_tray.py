@@ -161,6 +161,9 @@ _STAGE_KEY = {"starting": "review.stage_reading", "reading": "review.stage_readi
 
 def _check_line(check):
     st = (check or {}).get("state", "")
+    if st == "better" and "calls_standard" in check:
+        return t("review.check_steps", std=str(check.get("calls_standard", 0)),
+                 cand=str(check.get("calls_candidate", 0))), "#34d399"
     if st == "better":
         return t("review.check_better", std=f"{check.get('standard', 0):.2f}",
                  cand=f"{check.get('candidate', 0):.2f}"), "#34d399"
@@ -286,7 +289,10 @@ class ReviewTray(QDialog):
         head.addWidget(chip)
         head.addWidget(_label(p.get("title") or t("sess.untitled"), _MUTED, 11), 1)
         lay.addLayout(head)
-        lay.addWidget(_label(p.get("what", ""), _INK, 14, True))
+        _det = p.get("detour") or None
+        lay.addWidget(_label(t("review.detour_what", calls=str(_det.get("calls", 0)),
+                               sterile=str(_det.get("sterile", 0)))
+                             if _det else p.get("what", ""), _INK, 14, True))
         if p.get("quote"):
             lay.addWidget(_label(t("review.your_words", q=p["quote"]), _TEXT, 12))
         if p.get("cause"):

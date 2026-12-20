@@ -18272,7 +18272,7 @@ def _agent_turn_events(req):
                         ev = dict(ev, last_user_sent=_s)
                     _p(ev)
                 _sense = _ProjectSense(req.code_project, _put_with_sent)
-                fed_agent.run_agentic_turn(
+                _res = fed_agent.run_agentic_turn(
                     user_message=req.message, history=req.history,
                     system=req.system, max_iterations=req.max_iterations,
                     on_event=_put_with_sent, cancel=cancel_ev.is_set,
@@ -18295,6 +18295,7 @@ def _agent_turn_events(req):
                                                ep),
                     qa_max_rounds=(CONFIG.getint("CHAT", "qa_max_rounds",
                                                  fallback=2) if CONFIG else 2))
+                _queue_detour(_res, _messages, req)
         except Exception as e:
             events.put({"event": "error", "error": f"loop crash: {e}",
                         "iterations": 0})
@@ -21205,7 +21206,7 @@ def _review_json(prompt, system=None):
     return None
 
 
-def _review_rehearse(messages, extra, cancel):
+def _review_rehearse(messages, extra, cancel, max_iterations=None):
     import fed_agent
     import hoplita_review as _hr
     try:
@@ -21224,7 +21225,8 @@ def _review_rehearse(messages, extra, cancel):
             messages=prepared, llm_chat=_review_chat("rehearse_model"),
             delegate=deleg, delegate_names=("*",), is_blocked=is_blocked,
             allowed_tools=allowed, qa=False, cancel=cancel,
-            max_iterations=max(2, int(_review_cfg("max_iterations", 12))),
+            max_iterations=max(2, int(_review_cfg("max_iterations", 12)),
+                               int(max_iterations or 0)),
             turn_id=f"review-{uuid.uuid4().hex[:8]}")
     except Exception as e:
         return {"error": f"the rehearsal failed: {e}", **rec}
@@ -21271,6 +21273,42 @@ def _review_wire():
             CONFIG.get("APP", "language", fallback="en"), "English"),
         apply_lesson=_review_apply_lesson, apply_skill=_review_apply_skill)
     return _hr
+
+
+def _queue_detour(res, messages, req):
+    try:
+        det = (res or {}).get("detour") if isinstance(res, dict) else None
+        if not det or not _review_cfg("enabled", True):
+            return
+        _rq = _review_wire()
+        if not det or not _rq.is_detour(det.get("calls"), det.get("sterile")):
+            return
+        import fed_agent
+        msgs = []
+        _src = (messages if messages else
+                list(req.history or []) + [{"role": "user", "content": req.message or ""}])
+        for m in _src[-120:]:
+            if not isinstance(m, dict) or m.get("role") not in ("user", "assistant", "tool"):
+                continue
+            if m.get("role") == "user":
+                m = dict(m, content=fed_agent.user_said(m))
+            msgs.append(m)
+        msgs = msgs[-100:] + list(res.get("transcript") or [])
+        if not msgs or msgs[-1].get("role") != "assistant" \
+                or (msgs[-1].get("content") or "") != (res.get("reply") or ""):
+            msgs.append({"role": "assistant", "content": res.get("reply") or ""})
+        sid = _turn_session() or ""
+        _ask = next((m.get("content") for m in reversed(msgs)
+                     if m.get("role") == "user" and isinstance(m.get("content"), str)
+                     and m.get("content").strip()), "")
+        title = " ".join(_ask.split())[:90]
+        r = _rq.add_detour(msgs, det.get("calls"), det.get("sterile"),
+                           title=title, session_uuid=sid)
+        print(f"[REVIEW] the long way ({det.get('calls')} calls, "
+              f"{det.get('sterile')} with nothing new): "
+              + ("queued" if r.get("ok") else r.get("error", "")), file=sys.stderr)
+    except Exception as e:
+        print(f"[REVIEW] detour: {e}", file=sys.stderr)
 
 
 def _review_run(item_id=None):
