@@ -586,9 +586,10 @@ def withdraw(turn_id, text):
 
 def forget_turn(turn_id):
     with _INJECT_LOCK:
-        _INJECT.pop(turn_id, None)
+        box = _INJECT.pop(turn_id, None) or []
     with _TURN_GOALS_LOCK:
         _TURN_GOALS.pop(turn_id, None)
+    return [m for m, k in box if k == "background"]
 
 
 def _watch_turn(turn_id):

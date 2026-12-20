@@ -17349,7 +17349,15 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
     except Exception as e:
         return f"[sub-agent error: {e}]"
     finally:
-        fed_agent.forget_turn(f"{ctx.turn_id}~{sid}")
+        _sub = f"{ctx.turn_id}~{sid}"
+        _unread = fed_agent.forget_turn(_sub)
+        if _unread and not (ctx.cancel and ctx.cancel()):
+            try:
+                _uc, _ut = _turn_conv_tab(_sub)
+                for _txt in _unread:
+                    hoplita_background.hand_back(_uc, _ut, _sub, _txt)
+            except Exception as _e:
+                print(f"[BACKGROUND] unread reports lost: {_e}", file=sys.stderr)
         for k_, v_ in _prev.items():
             setattr(_TURN_SESSION, k_, v_)
         _TURN_SESSION.remap = None
@@ -18371,10 +18379,18 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
             if not _ended:
                 hoplita_kill.kill(turn_id)
             hoplita_kill.release(turn_id)
+            _was_stopped = cancel_ev.is_set() or not _ended
             cancel_ev.set()
             with _AGENT_TURNS_LOCK:
                 _AGENT_TURNS.pop(turn_id, None)
-            fed_agent.forget_turn(turn_id)
+            _unread = fed_agent.forget_turn(turn_id)
+            if _unread and not _was_stopped:
+                try:
+                    _uc, _ut = _turn_conv_tab(turn_id)
+                    for _txt in _unread:
+                        hoplita_background.hand_back(_uc, _ut, turn_id, _txt)
+                except Exception as _e:
+                    print(f"[BACKGROUND] unread reports lost: {_e}", file=sys.stderr)
 
     return _stream()
 

@@ -636,6 +636,15 @@ def drain_events(conv="", tab=""):
     return out
 
 
+def hand_back(conv, tab, turn, text):
+    ev = {"job_id": "", "kind": "", "what": "report", "label": "", "tool": "",
+          "conv": conv, "tab": tab, "turn": turn, "at": _now(), "text": text,
+          "message": frame_new_turn(text), "fires": 0, "elapsed_s": 0}
+    with _LOCK:
+        _EVENTS.append(ev)
+        del _EVENTS[:-EVENTS_MAX]
+
+
 def peek_events():
     with _LOCK:
         return list(_EVENTS)
@@ -666,6 +675,18 @@ def frame_new_turn(text):
     return ("[BACKGROUND EVENT] A job this conversation started earlier "
             "reports:\n" + text + "\n"
             "Nobody typed anything: this arrived on its own. Act on it as "
+            "part of the work this conversation was doing — go on with that "
+            "work if this is what it waited for, or take note and answer "
+            "briefly.")
+
+
+def frame_reports(texts):
+    texts = [x for x in (texts or []) if x]
+    if len(texts) == 1:
+        return frame_new_turn(texts[0])
+    return (f"[BACKGROUND EVENT] {len(texts)} jobs this conversation started "
+            "earlier report:\n" + "\n\n".join(texts) + "\n"
+            "Nobody typed anything: these arrived on their own. Act on them as "
             "part of the work this conversation was doing — go on with that "
             "work if this is what it waited for, or take note and answer "
             "briefly.")

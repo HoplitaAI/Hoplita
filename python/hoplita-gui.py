@@ -1856,6 +1856,7 @@ class ChatCtx:
         self.history = []
         self.last_extracted_idx = 0
         self.msg_queue = []
+        self.bg_pending = []
         self.turn_id = None
         self.bg_live = 0
         self.bg_labels = []
@@ -5474,6 +5475,10 @@ enabled = true
         self._content_auto.setInterval(5000)
         self._content_auto.timeout.connect(self._auto_refresh_content_tabs)
         self._content_auto.start()
+        self._bg_flush_timer = QTimer(self)
+        self._bg_flush_timer.setInterval(1000)
+        self._bg_flush_timer.timeout.connect(self._flush_all_background)
+        self._bg_flush_timer.start()
         self._fed_cache = {}
         self._fed_cache_timer = QTimer(self)
         self._fed_cache_timer.setInterval(300000)
@@ -17686,6 +17691,8 @@ enabled = true
     def request_stop(self):
         if not self._task_running:
             _sc0 = self._chat_ctxs.get(self._active_tab_id)
+            if _sc0 is not None:
+                _sc0.bg_pending = []
             _tid0 = getattr(_sc0, "stop_turn_id", None)
             if _tid0:
                 def _late_stop(tid=_tid0, ctx=_sc0):
@@ -17698,6 +17705,9 @@ enabled = true
                                  name="stop-late").start()
             return
         self._cancel_pending_ack(self._active_tab_id)
+        _sc = self._chat_ctxs.get(self._active_tab_id)
+        if _sc is not None:
+            _sc.bg_pending = []
         self._stop_requested.set()
         self.add_message(t("msg.stopping"), "system")
         _sc = self._chat_ctxs.get(self._active_tab_id)
@@ -18016,7 +18026,10 @@ enabled = true
         import conv_share as _cs
         if _cs.drain_guest(self, tab_id):
             return
-        if ctx is None or ctx.task_running or not ctx.msg_queue:
+        if ctx is None or ctx.task_running:
+            return
+        if not ctx.msg_queue:
+            self._flush_background(tab_id)
             return
         item = ctx.msg_queue.pop(0)
         if tab_id == self._active_tab_id:
@@ -18045,8 +18058,11 @@ enabled = true
                 msg, "#0ea5e9", "👤 " + t("label.user")))
         ctx.history.append({"role": "user", "content": msg})
         if not self._spawn_turn(tab_id, self.call_normal_ai, msg):
-            ctx.msg_queue.insert(0, (msg, []))
-            self._update_queue_label()
+            if msg.startswith(BG_EVENT_PREFIX):
+                ctx.bg_pending[:0] = getattr(ctx, "bg_started", None) or []
+            else:
+                ctx.msg_queue.insert(0, (msg, []))
+                self._update_queue_label()
 
     def _bg_tab_key(self, tab_id, ctx):
         return getattr(ctx, "sync_id", "") or tab_id
@@ -18087,17 +18103,66 @@ enabled = true
         ctx = self._chat_ctxs.get(tid)
         if ctx is None:
             return
-        msg = ev.get("message") or ev.get("text") or ""
-        if not msg:
+        text = ev.get("text") or ev.get("message") or ""
+        if not text:
             return
-        if getattr(ctx, "task_running", False) and getattr(ctx, "turn_id", None) \
-                and self._inject_into_turn(ctx.turn_id, msg, kind="background"):
+        ctx.bg_pending.append({"text": text, "seat": self._seat_of_job_turn(ctx, ev.get("turn") or "")})
+        QTimer.singleShot(300, lambda _t=tid: self._flush_background(_t))
+
+    def _seat_of_job_turn(self, ctx, turn):
+        if "~" not in turn:
+            return ""
+        seg = turn.rsplit("~", 1)[1]
+        if "·" not in seg:
+            return ""
+        seat = seg.split("·", 1)[0]
+        try:
+            return seat if seat in self._seats_of(ctx) else ""
+        except Exception:
+            return ""
+
+    def _flush_background(self, tid):
+        ctx = self._chat_ctxs.get(tid)
+        if ctx is None or not ctx.bg_pending:
             return
-        ctx.msg_queue.append((msg, []))
-        self._render_chat_tabs()
-        if tid == self._active_tab_id:
-            self._update_queue_label()
-        self._drain_tab_queue(tid)
+        if getattr(ctx, "task_running", False):
+            turn = getattr(ctx, "turn_id", None)
+            if turn:
+                ctx.bg_pending = [x for x in ctx.bg_pending
+                                  if x.get("seat") or not self._inject_into_turn(
+                                      turn, x["text"], kind="background")]
+            return
+        if ctx.msg_queue:
+            return
+        seat = ctx.bg_pending[0].get("seat") or ""
+        mine = [x for x in ctx.bg_pending if (x.get("seat") or "") == seat]
+        ctx.bg_pending = [x for x in ctx.bg_pending if (x.get("seat") or "") != seat]
+        ctx.bg_started = mine
+        import hoplita_background as _hb
+        framed = _hb.frame_reports([x["text"] for x in mine])
+        line = "⚙ " + t("bg.label") + ": " + " · ".join(
+            x["text"].strip().split("\n", 1)[0][:160] for x in mine)
+        if seat:
+            name = seat.split(":", 1)[1] if seat.startswith("child:") else seat
+            ok = self._spawn_turn(tid, self._background_turn,
+                                  self._handle_table_message, line, f"@{name} {framed}")
+        else:
+            ctx.history.append({"role": "user", "content": framed})
+            ok = self._spawn_turn(tid, self._background_turn,
+                                  self.call_normal_ai, line, framed)
+            if not ok:
+                ctx.history.pop()
+        if not ok:
+            ctx.bg_pending[:0] = mine
+
+    def _background_turn(self, fn, line, *args):
+        self.thread_msg(line, "system")
+        return fn(*args)
+
+    def _flush_all_background(self):
+        for tid, c in list(self._chat_ctxs.items()):
+            if getattr(c, "bg_pending", None):
+                self._flush_background(tid)
 
     def _background_event_line(self, msg):
         body = msg.split("\n", 1)[1] if "\n" in msg else msg
