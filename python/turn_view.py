@@ -68,35 +68,214 @@ DOING = "#fbbf24"
 BOX = "#1a2438"
 
 
-def _boxes(cells):
-    out = []
-    for label, sub, col in cells:
-        inner = (f'<span style="color:{col};font-weight:600">{_h.escape(label)}</span>'
-                 + (f'<br><span style="color:{LABEL};font-size:11px">{_h.escape(sub)}</span>'
-                    if sub else ""))
-        out.append(f'<td style="background-color:{BOX};padding:6px 10px">{inner}</td>')
-    arrow = f'<td style="color:{STAMP};padding:0 6px">→</td>'
-    return ('<table cellspacing="0" cellpadding="0" style="margin:2px 0"><tr>'
-            + arrow.join(out) + "</tr></table>")
+def _family(tool):
+    n = (tool or "").lower()
+    if n in ("run_command", "exec_command") or n.startswith(("terminal_", "background_")):
+        return "terminal"
+    if "search" in n or n in ("recall", "grep"):
+        return "search"
+    if n.startswith(("browse", "browser_", "scrape", "fetch")) or "web" in n or "url" in n:
+        return "web"
+    if "file" in n or "dir" in n or n.startswith(("code_", "git_", "office_")) or "patch" in n:
+        return "file"
+    return "step"
 
 
-def route_html(route, chain):
-    parts = []
-    if route:
-        cells = []
-        for g in route:
-            goal, _, tool = str(g.get("goal", "")).partition("→")
-            st = g.get("status", "")
-            col = DONE if st == "done" else FAILED if st == "failed" else DOING \
-                if st == "doing" else INK
-            cells.append((tool.strip() or goal.strip(), goal.strip() if tool.strip() else "", col))
-        parts.append(f'<div style="color:{LABEL};font-size:11px">{_h.escape(t("tu.route_plan").upper())}</div>'
-                     + _boxes(cells))
-    if chain:
-        cells = [(str(c.get("tool", "")), str(c.get("args", ""))[:60], INK) for c in chain]
-        parts.append(f'<div style="color:{LABEL};font-size:11px">{_h.escape(t("tu.route_chain", n=len(chain)).upper())}</div>'
-                     + _boxes(cells))
-    return "".join(parts)
+_TINT = {"terminal": "#a78bfa", "search": "#7dd3fc", "web": "#f9a8d4",
+         "file": "#5eead4", "step": "#cbd5e1"}
+
+
+class RouteCanvas(QWidget):
+
+    NODE_W, NODE_H, GAP_X, GAP_Y, MARGIN = 178, 56, 40, 30, 28
+    TURN = 22
+    LANE_H = 30
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._lanes = []
+        self.setMinimumHeight(60)
+
+    def set_route(self, route, chain):
+        lanes = []
+        if route:
+            nodes = []
+            for g in route:
+                goal, _, tool = str(g.get("goal", "")).partition("→")
+                tool, goal = tool.strip(), goal.strip()
+                nodes.append((tool or goal, goal if tool else "",
+                              str(g.get("status") or ""), None))
+            lanes.append((t("tu.route_plan"), nodes))
+        if chain:
+            lanes.append((t("tu.route_chain", n=len(chain)),
+                          [(str(c.get("tool", "")), str(c.get("args", "")), "", i + 1)
+                           for i, c in enumerate(chain)]))
+        self._lanes = lanes
+        self._relayout()
+        self.update()
+
+    def _cols(self, width):
+        m, w, g = self.MARGIN, self.NODE_W, self.GAP_X
+        return max(1, (max(width, w + 2 * m) - 2 * m + g) // (w + g))
+
+    def _place(self, width):
+        from PyQt6.QtCore import QRectF
+        cols = self._cols(width)
+        y, out = self.MARGIN, []
+        for title, nodes in self._lanes:
+            ty = y
+            y += self.LANE_H
+            rects = []
+            for i, _n in enumerate(nodes):
+                r, c = divmod(i, cols)
+                rects.append(QRectF(self.MARGIN + c * (self.NODE_W + self.GAP_X),
+                                    y + r * (self.NODE_H + self.GAP_Y),
+                                    self.NODE_W, self.NODE_H))
+            rows = max(1, -(-len(nodes) // cols))
+            y += rows * self.NODE_H + (rows - 1) * self.GAP_Y + self.MARGIN + 8
+            out.append((title, ty, nodes, rects))
+        return out, y
+
+    def _relayout(self):
+        _, h = self._place(self.width() or 520)
+        self.setMinimumHeight(int(h))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._relayout()
+
+    def paintEvent(self, ev):
+        from PyQt6.QtCore import QPointF, QRectF
+        from PyQt6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(BED))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#17223a"))
+        for gx in range(10, self.width(), 18):
+            for gy in range(10, self.height(), 18):
+                p.drawEllipse(QPointF(gx, gy), 0.9, 0.9)
+        placed, _ = self._place(self.width())
+        f_lane = QFont(self.font())
+        f_lane.setPointSizeF(8.5)
+        f_lane.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 112)
+        f_name = QFont(self.font())
+        f_name.setPointSizeF(10)
+        f_name.setWeight(QFont.Weight.DemiBold)
+        f_sub = QFont(self.font())
+        f_sub.setPointSizeF(8.5)
+        f_mono = QFont("monospace")
+        f_mono.setPointSizeF(8.5)
+        f_mono.setWeight(QFont.Weight.Bold)
+        for title, ty, nodes, rects in placed:
+            p.setFont(f_lane)
+            p.setPen(QColor(LABEL))
+            p.drawText(QRectF(self.MARGIN, ty, self.width() - 2 * self.MARGIN, self.LANE_H - 8),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title.upper())
+            pen = QPen(QColor("#3a4a68"))
+            pen.setWidthF(1.6)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for a, b in zip(rects, rects[1:]):
+                s0 = QPointF(a.right(), a.center().y())
+                e0 = QPointF(b.left(), b.center().y())
+                path = QPainterPath(s0)
+                if e0.x() > s0.x():
+                    dx = (e0.x() - s0.x()) * 0.5
+                    path.cubicTo(QPointF(s0.x() + dx, s0.y()), QPointF(e0.x() - dx, e0.y()), e0)
+                else:
+                    mid = (a.bottom() + b.top()) / 2
+                    k = self.TURN
+                    path.cubicTo(QPointF(s0.x() + k, s0.y()), QPointF(s0.x() + k, mid), QPointF(s0.x() - 4, mid))
+                    path.lineTo(QPointF(e0.x() + 4, mid))
+                    path.cubicTo(QPointF(e0.x() - k, mid), QPointF(e0.x() - k, e0.y()), e0)
+                p.drawPath(path)
+            for (name, sub, status, idx), r in zip(nodes, rects):
+                fam = _family(name)
+                tint = QColor(_TINT[fam])
+                p.setPen(QPen(QColor("#2a3754"), 1))
+                p.setBrush(QColor("#131c2e"))
+                p.drawRoundedRect(r, 10, 10)
+                tile = QRectF(r.left() + 11, r.top() + (r.height() - 32) / 2, 32, 32)
+                bg = QColor(tint)
+                bg.setAlpha(34)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(bg)
+                p.drawRoundedRect(tile, 8, 8)
+                self._mark(p, fam, tile, tint, f_mono)
+                tx = tile.right() + 10
+                tw = r.right() - tx - (22 if (status or idx) else 10)
+                p.setFont(f_name)
+                p.setPen(QColor(INK))
+                fm = p.fontMetrics()
+                p.drawText(QRectF(tx, r.top() + 9, tw, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                           fm.elidedText(name, Qt.TextElideMode.ElideRight, int(tw)))
+                if sub:
+                    p.setFont(f_sub)
+                    p.setPen(QColor(LABEL))
+                    fm = p.fontMetrics()
+                    p.drawText(QRectF(tx, r.top() + 29, tw, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                               fm.elidedText(sub, Qt.TextElideMode.ElideRight, int(tw)))
+                if status:
+                    col = {"done": DONE, "failed": FAILED, "doing": DOING}.get(status)
+                    c = QPointF(r.right() - 13, r.top() + 13)
+                    if col:
+                        halo = QColor(col)
+                        halo.setAlpha(50)
+                        p.setBrush(halo)
+                        p.setPen(Qt.PenStyle.NoPen)
+                        p.drawEllipse(c, 6.5, 6.5)
+                        p.setBrush(QColor(col))
+                        p.drawEllipse(c, 3.5, 3.5)
+                    else:
+                        p.setBrush(Qt.BrushStyle.NoBrush)
+                        p.setPen(QPen(QColor(STAMP), 1.2))
+                        p.drawEllipse(c, 3.5, 3.5)
+                elif idx:
+                    p.setFont(f_sub)
+                    p.setPen(QColor(STAMP))
+                    p.drawText(QRectF(r.right() - 26, r.top() + 5, 20, 16),
+                               Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, str(idx))
+                p.setPen(QPen(QColor("#4a5b7c"), 1.2))
+                p.setBrush(QColor(BED))
+                for px in (r.left(), r.right()):
+                    p.drawEllipse(QPointF(px, r.center().y()), 4, 4)
+        p.end()
+
+    @staticmethod
+    def _mark(p, fam, tile, tint, f_mono):
+        from PyQt6.QtCore import QPointF, QRectF
+        from PyQt6.QtGui import QPainterPath, QPen
+        pen = QPen(tint, 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        cx, cy = tile.center().x(), tile.center().y()
+        if fam == "terminal":
+            p.setFont(f_mono)
+            p.drawText(tile, Qt.AlignmentFlag.AlignCenter, ">_")
+        elif fam == "file":
+            path = QPainterPath(QPointF(cx - 6, cy - 8))
+            path.lineTo(QPointF(cx + 2, cy - 8))
+            path.lineTo(QPointF(cx + 6, cy - 4))
+            path.lineTo(QPointF(cx + 6, cy + 8))
+            path.lineTo(QPointF(cx - 6, cy + 8))
+            path.closeSubpath()
+            p.drawPath(path)
+            p.drawLine(QPointF(cx - 3, cy), QPointF(cx + 3, cy))
+            p.drawLine(QPointF(cx - 3, cy + 4), QPointF(cx + 3, cy + 4))
+        elif fam == "search":
+            p.drawEllipse(QPointF(cx - 2, cy - 2), 5.5, 5.5)
+            p.drawLine(QPointF(cx + 2.2, cy + 2.2), QPointF(cx + 7, cy + 7))
+        elif fam == "web":
+            p.drawEllipse(QPointF(cx, cy), 7.5, 7.5)
+            p.drawEllipse(QRectF(cx - 3.2, cy - 7.5, 6.4, 15))
+            p.drawLine(QPointF(cx - 7.5, cy), QPointF(cx + 7.5, cy))
+        else:
+            p.drawEllipse(QPointF(cx, cy), 6, 6)
+            p.setBrush(tint)
+            p.drawEllipse(QPointF(cx, cy), 2, 2)
 
 
 class TurnView(QWidget):
@@ -156,15 +335,12 @@ class TurnView(QWidget):
         rl = QVBoxLayout(self.route)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(4)
-        self.route_text = QLabel("")
-        self.route_text.setTextFormat(Qt.TextFormat.RichText)
-        self.route_text.setWordWrap(True)
-        self.route_text.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.route_canvas = RouteCanvas()
         self.route_scroll = QScrollArea()
-        self.route_scroll.setWidget(self.route_text)
+        self.route_scroll.setWidget(self.route_canvas)
         self.route_scroll.setWidgetResizable(True)
         self.route_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.route_scroll.setStyleSheet("QScrollArea{background:transparent;border:none;}")
+        self.route_scroll.setStyleSheet(f"QScrollArea{{background:{BED};border:1px solid {LINE};border-radius:10px;}}")
         rl.addWidget(self.route_scroll, 1)
         keep = QHBoxLayout()
         keep.setSpacing(6)
@@ -248,7 +424,7 @@ class TurnView(QWidget):
         if not (route or chain):
             self.route_button.setChecked(False)
             return
-        self.route_text.setText(route_html(route, chain))
+        self.route_canvas.set_route(route, chain)
         for b in self.keep_buttons.values():
             b.setVisible(bool(chain))
         if chain and not self.keep_line.property("busy"):
