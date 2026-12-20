@@ -20305,8 +20305,7 @@ enabled = true
 
     @staticmethod
     def _why_title(key):
-        return {"msg.rules_injected": "📏 REGLAS TUYAS",
-                "msg.lessons_injected": "🧠 LECCIONES",
+        return {"msg.lessons_injected": "🧠 LECCIONES",
                 "msg.facts_applied": "📌 HECHOS",
                 "msg.facts_all": "📌 HECHOS",
                 "msg.facts_all_cut": "📌 HECHOS",

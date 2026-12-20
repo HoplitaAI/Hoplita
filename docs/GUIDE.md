@@ -1004,8 +1004,8 @@ on its own or asked, the chat says so.
 
 **Your memory goes with it.** Claude Code runs on its own system prompt, and
 after it the tab hands it what HOPLITA keeps about you, the same picture a
-HOPLITA turn carries: the rules you dictated, the lessons, your facts, and the
-notes of the project open in the tab. The picture is taken on the
+HOPLITA turn carries: your facts and the notes of the project open in the
+tab, and with each message the lessons that bear on it. The picture is taken on the
 conversation's first turn and kept as it is, so Claude Code's prompt cache
 holds; what is learned or changed since, and the facts the message touches,
 come in front of the message. HOPLITA's memory searches (`recall`,
@@ -1544,8 +1544,8 @@ arrives, not by pruning it once a week.
   only into the turns it is for: before each turn the same call that picks
   the skill reads the whole list of lessons and names the ones that bear on
   the task, so there can be a hundred without one more line in a turn they
-  have nothing to say to. The rules you dictated are picked the same way,
-  and when picked they ride as orders, not suggestions. A fact is a note: when the detail
+  have nothing to say to. What you dictate with a thumbs-down is a lesson
+  like the rest, born trusted, and picked the same way. A fact is a note: when the detail
   matters, the agent recalls what was actually said.
 - **What reaches a turn.** Only the permanent facts ride the stable top of the
   prompt. The rest come in when the words of your message touch them, in a

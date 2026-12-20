@@ -15588,21 +15588,11 @@ LESSON_PICK_FLOOR = 0.6
 LESSON_PICK_BUDGET = 16000
 
 
-def _is_rule(lesson):
-    return "user_stated" in (lesson.get("tags") or [])
-
-
 def _picked_blocks(picked):
-    out = []
-    said = [l for l in picked if _is_rule(l)]
-    inf = [l for l in picked if not _is_rule(l)]
-    if said:
-        out.append("\n".join([_tr("inject.rules_header")]
-                             + [f"  • {l.get('text', '')}" for l in said]))
-    if inf:
-        out.append("\n".join([_tr("inject.lessons_header")]
-                             + [f"  • {l.get('text', '')}" for l in inf]))
-    return out
+    if not picked:
+        return []
+    return ["\n".join([_tr("inject.lessons_header")]
+                      + [f"  • {l.get('text', '')}" for l in picked])]
 
 
 def _lessons_to_pick():
@@ -15610,8 +15600,8 @@ def _lessons_to_pick():
     with _lessons_lock:
         live = [l for l in _lessons_data if not l.get("stale")
                 and (l.get("text") or "").strip()
-                and (_is_rule(l) or float(l.get("confidence", 0.5)) >= floor)]
-    live.sort(key=lambda l: (not _is_rule(l), -float(l.get("confidence", 0.5))))
+                and float(l.get("confidence", 0.5)) >= floor]
+    live.sort(key=lambda l: float(l.get("confidence", 0.5)), reverse=True)
     out, used = [], 0
     for l in live:
         n = len(l["text"][:400]) + 8
@@ -16603,15 +16593,9 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
         for _blk in _picked_blocks(_picked_less):
             out = _inject_block(out, _blk, stable=False)
             _given.append(_blk)
-        _said = [l for l in _picked_less if _is_rule(l)]
-        _inf = [l for l in _picked_less if not _is_rule(l)]
-        if _said:
-            note("msg.rules_injected", n=len(_said),
-                 what=_injected_names(l.get("text", "") for l in _said),
-                 _full=[l.get("text", "") for l in _said])
-        if _inf:
-            note("msg.lessons_injected", n=len(_inf),
-                 _full=[l.get("text", "") for l in _inf])
+        if _picked_less:
+            note("msg.lessons_injected", n=len(_picked_less),
+                 _full=[l.get("text", "") for l in _picked_less])
     _idx = skills_index(_pskills, query=query)
     if _idx:
         out = _inject_block(out, _tr("inject.skills_index", titles=_idx))

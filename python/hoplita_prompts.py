@@ -191,13 +191,12 @@ plain lookup answers, however close the topic sounds.
 """
 
 _PICK_LESSONS_PART = """
-These are LESSONS the assistant learned from its past mistakes, and RULES \
-its owner gave it while correcting it, numbered:
+These are LESSONS the assistant learned from its past mistakes, some of them \
+in its owner's words, numbered:
 
 {lessons}
 
-Which of them bear on HOW to do this task? A rule is picked by the same \
-measure as a lesson: when the task is one it speaks to. How to choose:
+Which of them bear on HOW to do this task? Rules:
   - A lesson applies when the task involves what it is about: the kind of \
 action, tool, material or situation it speaks of, whatever words the message \
 uses. A lesson about acting, checking or reporting applies to every task \
