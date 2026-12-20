@@ -156,7 +156,6 @@ inject_on_chat = true
 
 [REVIEW]
 enabled = true
-idle_minutes = 10
 model =
 rehearse_model =
 max_iterations = 12

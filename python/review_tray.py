@@ -191,17 +191,15 @@ def _attempts_html(check):
     return "<br><br>".join(out)
 
 
-class ReviewTray(QDialog):
-    def __init__(self, w):
-        super().__init__(w)
+class ReviewPanel(QWidget):
+    def __init__(self, w, parent=None):
+        super().__init__(parent)
         self.w = w
-        self.setWindowTitle(t("review.tray_title"))
-        self.setStyleSheet(f"QDialog{{background:{_BG};}}")
-        self.resize(640, 720)
+        self.setObjectName("reviewpanel")
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(18, 16, 18, 14)
-        outer.setSpacing(10)
-        outer.addWidget(_label(t("review.tray_title"), _INK, 17, True))
+        outer.setContentsMargins(0, 6, 0, 0)
+        outer.setSpacing(8)
+        outer.addWidget(_label(t("review.tray_title"), _INK, 14, True))
         outer.addWidget(_label(t("review.tray_hint")))
         self.queue_line = _label("", _MUTED, 12)
         qrow = QHBoxLayout()
@@ -221,12 +219,6 @@ class ReviewTray(QDialog):
         self.list.setContentsMargins(0, 0, 6, 0)
         scroll.setWidget(self.inner)
         outer.addWidget(scroll, 1)
-        row = QHBoxLayout()
-        row.addStretch()
-        close = _button(t("btn.close"), ink=_MUTED)
-        close.clicked.connect(self.accept)
-        row.addWidget(close)
-        outer.addLayout(row)
         self.timer = QTimer(self)
         self.timer.setInterval(4000)
         self.timer.timeout.connect(self.refresh)
@@ -243,8 +235,6 @@ class ReviewTray(QDialog):
             st, props, its = got
         except Exception:
             return
-        if not self.isVisible() and self.result():
-            return
         while self.list.count():
             it = self.list.takeAt(0)
             if it.widget():
@@ -256,7 +246,7 @@ class ReviewTray(QDialog):
         if busy:
             parts.append(t(_STAGE_KEY.get(busy.get("stage"), "review.stage_reading")))
         elif isinstance(st, dict) and st.get("enabled"):
-            parts.append(t("review.idle_after", n=st.get("idle_minutes", 10)))
+            parts.append(t("review.idle_after", n=st.get("quiet_minutes", 2)))
         self.queue_line.setText(" · ".join(parts))
         self.now_btn.setEnabled(not busy and counts.get("queued", 0) > 0)
         if busy:
@@ -369,6 +359,9 @@ class ReviewTray(QDialog):
                 self.w.add_message(t("review.decide_fail", err=res.get("error", "?")),
                                    "system")
             self.refresh()
+            _att = getattr(self.w, "_attention_poll", None)
+            if _att:
+                _att()
         self.w._bg(work, fin)
 
     def _remove(self, item_id):
@@ -384,4 +377,4 @@ class ReviewTray(QDialog):
 
 
 def open_tray(w):
-    ReviewTray(w).exec()
+    w.show_memory_proposals()

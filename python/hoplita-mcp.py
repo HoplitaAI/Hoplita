@@ -6252,10 +6252,15 @@ _EXPIRE_EVERY_S = 3600
 _expire_last = [time.time()]
 
 
+_CURATE_FIRST_S = 120
+
+
 def _curate_loop():
+    _first = [True]
     while True:
         try:
-            woken = _CURATE_WAKE.wait(_CURATE_TICK_S)
+            woken = _CURATE_WAKE.wait(_CURATE_FIRST_S if _first[0] else _CURATE_TICK_S)
+            _first[0] = False
             _CURATE_WAKE.clear()
             on, hours, facts = _curate_cfg()
             if on and time.time() - _expire_last[0] >= _EXPIRE_EVERY_S:
@@ -19349,6 +19354,33 @@ def memory_proposals():
     return {"proposals": rows, "pending": len(rows)}
 
 
+def _iso_epoch(s):
+    try:
+        d = datetime.fromisoformat(str(s))
+        return d.timestamp()
+    except Exception:
+        return 0.0
+
+
+@app.get("/attention")
+def attention():
+    mem = [r for r in _proposals_rows() if r.get("status") == "pending"]
+    latest = max([_iso_epoch(r.get("created")) for r in mem] or [0.0])
+    rev, queued = 0, 0
+    try:
+        for it in _review_wire().items():
+            if it.get("state") == "queued":
+                queued += 1
+            n = sum(1 for f in it.get("findings") or [] if f.get("state") == "pending")
+            if n:
+                rev += n
+                latest = max(latest, _iso_epoch(it.get("reviewed_at")))
+    except Exception as e:
+        print(f"[ATTENTION] review: {e}", file=sys.stderr)
+    return {"memory": len(mem), "review": rev, "queued": queued,
+            "total": len(mem) + rev, "latest": latest}
+
+
 class CurateReq(BaseModel):
     limit: int = 0
     kinds: List[str] = []
@@ -21151,6 +21183,7 @@ def feedback(req: FeedbackReq):
 
 
 _REVIEW_BOOT = time.time()
+REVIEW_QUIET_S = 120
 _REVIEW_THREAD = {"t": None}
 
 
@@ -21336,7 +21369,7 @@ def _review_idle_loop():
             if not _review_cfg("enabled", True):
                 continue
             quiet = time.time() - max(_LAST_TURN_LLM, _REVIEW_BOOT)
-            if quiet < 60 * max(1, int(_review_cfg("idle_minutes", 10))):
+            if quiet < REVIEW_QUIET_S:
                 continue
             _rq = _review_wire()
             if not any(r.get("state") == "queued" for r in _rq.items()):
@@ -21425,7 +21458,7 @@ def review_proposals():
 def review_status():
     st = _review_wire().status()
     st["enabled"] = bool(_review_cfg("enabled", True))
-    st["idle_minutes"] = int(_review_cfg("idle_minutes", 10))
+    st["quiet_minutes"] = REVIEW_QUIET_S // 60
     return st
 
 

@@ -5897,6 +5897,7 @@ enabled = true
         _pb.addWidget(_ac)
         _pb.addWidget(_no)
         _pb.addWidget(_all)
+        self._prop_only_with = (self.prop_list, _ac, _no, _all)
         _pb.addStretch()
         pl.addLayout(_pb)
 
@@ -5919,10 +5920,27 @@ enabled = true
             "QPushButton { background:#3f2d1d; color:#fed7aa; border:1px solid "
             "#b45309; border-radius:8px; padding:4px 14px; }")
         self.auto_undo.clicked.connect(self._undo_auto_entry)
+        self.auto_list.setVisible(False)
+        self.auto_undo.setVisible(False)
         _ub.addWidget(self.auto_undo)
         _ub.addStretch()
         pl.addLayout(_ub)
-        sub.addTab(prop_w, t("tabs.proposals"))
+        import review_tray as _rv
+        _prop_page = QWidget()
+        _ppl = QVBoxLayout(_prop_page)
+        _ppl.setContentsMargins(0, 0, 0, 0)
+        _psplit = QSplitter(Qt.Orientation.Vertical)
+        _psplit.addWidget(prop_w)
+        self.review_panel = _rv.ReviewPanel(self)
+        _psplit.addWidget(self.review_panel)
+        _psplit.setChildrenCollapsible(False)
+        _psplit.setStretchFactor(0, 2)
+        _psplit.setStretchFactor(1, 3)
+        self._prop_split = _psplit
+        _ppl.addWidget(_psplit)
+        self._mem_prop_idx = sub.addTab(_prop_page, t("tabs.proposals"))
+        self.mem_sub = sub
+        sub.currentChanged.connect(lambda _i: self._attention_seen_if_shown())
 
         layout.addWidget(sub)
         self.mem_widget = mem_widget
@@ -5930,6 +5948,7 @@ enabled = true
         self._load_memory_facts()
         self._load_memory_lessons()
         self._load_memory_experience()
+        self._attention_start()
 
     def _make_del_keyhandler(self, widget, del_func):
         orig = QListWidget.keyPressEvent
@@ -6364,8 +6383,86 @@ enabled = true
                     and self.tabs.widget(index) is self.mem_widget:
                 self._load_memory_facts()
                 self._load_memory_lessons()
+                self._attention_seen_if_shown()
         except Exception as e:
             print(f"[MEMORY] refresh on tab change failed: {e}", file=sys.stderr)
+
+    _ATTENTION_EVERY_MS = 60000
+
+    def _attention_key(self):
+        return "attention_seen/" + str(getattr(self, "_mcp_url", "") or "")
+
+    def _attention_start(self):
+        if getattr(self, "_attention_timer", None) is not None:
+            return
+        self._attention = {"total": 0, "latest": 0.0}
+        self._attention_timer = QTimer(self)
+        self._attention_timer.setInterval(self._ATTENTION_EVERY_MS)
+        self._attention_timer.timeout.connect(self._attention_poll)
+        self._attention_timer.start()
+        QTimer.singleShot(3000, self._attention_poll)
+
+    def _attention_poll(self):
+        def work():
+            return requests.get(f"{self._mcp_url}/attention", timeout=10).json()
+        self._bg(work, self._attention_paint)
+
+    def _attention_paint(self, got):
+        if not isinstance(got, dict) or "total" not in got:
+            return
+        _new = float(got.get("latest") or 0) > float(
+            (getattr(self, "_attention", None) or {}).get("latest") or 0)
+        self._attention = got
+        if _new:
+            self._attention_seen_if_shown()
+        self._attention_badges()
+
+    def _attention_seen(self):
+        try:
+            return float(QSettings("hoplita", "hoplita").value(self._attention_key()) or 0)
+        except Exception:
+            return 0.0
+
+    def _attention_seen_if_shown(self):
+        try:
+            if self.tabs.currentWidget() is self.mem_widget \
+                    and self.mem_sub.currentIndex() == self._mem_prop_idx:
+                _l = float((getattr(self, "_attention", None) or {}).get("latest") or 0)
+                if _l > self._attention_seen():
+                    QSettings("hoplita", "hoplita").setValue(self._attention_key(), _l)
+                self._load_proposals()
+                self._load_autolog()
+                self.review_panel.refresh()
+                self._attention_badges()
+        except Exception as e:
+            print(f"[ATTENTION] {e}", file=sys.stderr)
+
+    def _attention_badges(self):
+        a = getattr(self, "_attention", None) or {}
+        n = int(a.get("total") or 0)
+        news = n > 0 and float(a.get("latest") or 0) > self._attention_seen()
+        try:
+            _i = self.tabs.indexOf(self.mem_widget)
+            self.tabs.setTabText(_i, t("tabs.memory") + ("  ●" if news else ""))
+            self.tabs.setTabToolTip(_i, t("attention.tip", n=n) if news else "")
+            self.mem_sub.setTabText(self._mem_prop_idx, t("tabs.proposals")
+                                    + (f" ({n})" if n else ""))
+        except Exception:
+            pass
+
+    def show_memory_proposals(self):
+        self.tabs.setCurrentWidget(self.mem_widget)
+        self.mem_sub.setCurrentIndex(self._mem_prop_idx)
+        self._attention_seen_if_shown()
+
+    def _prop_fit(self):
+        sp = getattr(self, "_prop_split", None)
+        if sp is None:
+            return
+        top = sp.widget(0).sizeHint().height()
+        total = sum(sp.sizes()) or sp.height()
+        if total > top:
+            sp.setSizes([top, total - top])
 
     def _load_proposals(self):
         if not hasattr(self, "prop_list"):
@@ -6379,6 +6476,9 @@ enabled = true
             self.prop_count.setText(t("mem.log_err", e=e)); return
         props = r.get("proposals") or []
         self.prop_count.setText(t("prop.count", n=len(props)))
+        for _wd in getattr(self, "_prop_only_with", ()):
+            _wd.setVisible(bool(props))
+        QTimer.singleShot(0, self._prop_fit)
         if not props:
             self.prop_list.addItem(t("prop.none"))
             return
@@ -6416,6 +6516,9 @@ enabled = true
         self.auto_hint.setText(t("prop.auto_hint_run", when=_last) if _last
                                else t("prop.auto_hint"))
         rows = r.get("entries") or []
+        self.auto_list.setVisible(bool(rows))
+        self.auto_undo.setVisible(bool(rows))
+        QTimer.singleShot(0, self._prop_fit)
         if not rows:
             self.auto_list.addItem(t("prop.auto_none"))
             return

@@ -661,7 +661,7 @@ The main window's tabs:
 | **NOTES** | Notes by category, edited as rich text and stored as plain markdown |
 | **CRON** | Scheduled tasks (`fixed`/`interval`/`daily`/`weekly`/`startup`). Agentic execution with its own log. `startup` («When HOPLITA starts») runs once each time the app opens — for a machine that is not on all day |
 | **Tools** | The firewall: enable/disable tools globally |
-| **Memory** | Sub-tabs **Facts**, **Lessons**, **Experience**, **Conversations** and **Proposals**. Facts shows **Live** and **Archive** apart, each with its count, and **Graph**: packages and lines you arrange by hand; the archive with its size and **Empty archive…**. Proposals lists what the memory pass did on its own, each with **↩ Undo**, and **🔎 Curate memory** runs the pass over the whole store. It refreshes when you click the tab |
+| **Memory** | Sub-tabs **Facts**, **Lessons**, **Experience**, **Conversations** and **Proposals**. Facts shows **Live** and **Archive** apart, each with its count, and **Graph**: packages and lines you arrange by hand; the archive with its size and **Empty archive…**. Proposals is the one place for what waits for a click: what the memory pass proposes and did on its own, each with **↩ Undo**, **🔎 Curate memory** to run the pass over the whole store, and below it what **Review and improve** proposes, with its queue. While something newer than what you last saw there waits, the Memory tab shows a dot (●) and Proposals its count. It refreshes when you click the tab |
 | **Canvas** | The agent's free visual surface, one per chat tab, as a curtain that slides over its transcript from the right (**Canvas** on the federation line, the line above the chat tabs, shows or hides it; ⤢ on its bar puts it over the whole page): charts, pages, generated pictures (as figures; **Save as…** writes them to files); `canvas_eval`/`canvas_see` let the model check what it drew |
 | **Terminal** | Terminals in tabs, like Konsole (Linux, macOS and Windows, where cmd or PowerShell run through ConPTY, in UTF-8): each conversation has its own, the page shows the ones of the conversation on screen, **+** beside the tabs or Ctrl+Shift+T opens one, its × or Ctrl+Shift+W closes it, the right button has both, a double click renames it, Ctrl+PgUp/PgDn moves between them; each keeps its number while it lives (closing one never renumbers the others, nor is a number given again), and closing the conversation closes them. Its model reaches only its own: `run_command` by number or name, and the `terminal_*` tools to drive what runs in one (ssh, tmux, an interactive agent) |
 | **Contacts** | Federation: identity, contacts, presence, permissions |
@@ -1614,9 +1614,9 @@ base_url =                 ; the model the distiller, the write gate and the
 api_key =                  ; pass talk to; empty = the base model. A pool
 model =                    ; alias in `model` takes that whole pool model
 auto_review = on
-review_every_hours = 168   ; weekly. It checks the clock every 15 min, so a
-                           ; machine that was off on Monday gets its pass on
-                           ; Tuesday instead of skipping the week
+review_every_hours = 168   ; weekly. It checks the clock two minutes after
+                           ; the app opens and every 15 min after that, so a
+                           ; pass owed while it was closed runs soon after
 review_facts = 0           ; facts per automatic pass; 0 = a third of the
                            ; pending pool (6 to 60), so the whole store is
                            ; seen each window
@@ -1755,8 +1755,9 @@ passed its quality review but took the long way (a third or more of its
 tool calls, and at least three, brought nothing new: failed, empty over
 ground already covered, or repeated) joins on its own, the turn alone: its
 request, what it did and its answer, never the rest of a long conversation.
-All of them wait in one queue on this machine. When the machine has been idle a while (or at once,
-with *Review now*), a reviewer reads the conversation, finds the moments of
+All of them wait in one queue on this machine. After two minutes with no turn
+calling the model, counted from the app opening too (or at once, with *Review
+now*), a reviewer reads the conversation, finds the moments of
 friction (a correction, a request made twice, a stopped turn, a tool that
 kept failing) and says what each one was: a **lesson** for the model, a
 **skill** it lacked, a **bug of HOPLITA**, the **model** reaching its limit,
@@ -1766,8 +1767,8 @@ A lesson or a skill is not proposed on its word: the turn that went wrong is
 run again twice from the same point, without the fix and with it, where
 reads run for real and anything that would change something is recorded
 instead of done. A judge compares the two attempts against what you showed
-was wrong, and only a fix that clearly does better reaches **Review
-proposals**, with both attempts to look at, for you to apply or discard. For
+was wrong, and only a fix that clearly does better reaches **Memory →
+Proposals**, with both attempts to look at, for you to apply or discard. For
 a turn that took the long way, the answer was already right: the fix is a
 lesson or a skill with the shorter route, and it is proposed only when its
 attempt answers clearly better, or as well in at most three quarters of the
