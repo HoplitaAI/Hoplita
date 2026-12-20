@@ -8824,7 +8824,7 @@ enabled = true
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
         ctx = self._chat_ctxs.get(tab)
         seats = self._seats_of(ctx) if ctx is not None else []
-        if len(seats) < 2:
+        if len(seats) < 2 and not re.match(r"@\S", text or ""):
             self.thread_msg(t("council.p_need_one"), "error")
             return
         first = self._opener_of(ctx, seats)
@@ -18115,11 +18115,7 @@ enabled = true
         seg = turn.rsplit("~", 1)[1]
         if "·" not in seg:
             return ""
-        seat = seg.split("·", 1)[0]
-        try:
-            return seat if seat in self._seats_of(ctx) else ""
-        except Exception:
-            return ""
+        return seg.split("·", 1)[0]
 
     def _flush_background(self, tid):
         ctx = self._chat_ctxs.get(tid)
@@ -20901,7 +20897,9 @@ enabled = true
         def _run_delegated(ev):
             self._tls.tab_id = tab
             self._tls.tu_rid = _tu_rid
-            self._tls.turn_id = turn_id
+            _cid = str(ev.get("call_id") or "")
+            self._tls.turn_id = (f"{turn_id}~{_cid.rsplit('~', 1)[0]}"
+                                 if turn_id and "~" in _cid else turn_id)
             name = ev.get("tool", "")
             if _turn_stop.is_set() or _was_stopped["v"]:
                 result = json.dumps({"error": "the user stopped the task; this was not run"},

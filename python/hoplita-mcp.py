@@ -4617,6 +4617,8 @@ def _background_run_tool(name, arguments):
 def _background_deliver(conv, tab, text, turn=""):
     import fed_agent as _fa
     _own = (turn or "").strip()
+    if "~" in _own and "·" in _own.rsplit("~", 1)[1]:
+        return bool(_fa.inject(_own, text, kind="background"))
     while _own:
         if _fa.inject(_own, text, kind="background"):
             return True
@@ -15238,6 +15240,8 @@ def call_tool(req: ToolCallReq):
     t0 = time.time()
     try:
         _prev = {k: getattr(_TURN_SESSION, k, None) for k in _TURN_SNAPSHOT_FIELDS}
+        _call_turn = (getattr(req, "turn_id", "") or "").strip()
+        req.turn_id = _call_turn.split("~", 1)[0]
         _snap = _TURN_SNAPSHOTS.get((getattr(req, "turn_id", "") or "").strip())
         if _snap:
             for k, v in _snap.items():
@@ -15254,7 +15258,7 @@ def call_tool(req: ToolCallReq):
         try:
             with hoplita_kill.enter(_kill_key), _orchestration_ctx(OrchestrationCtx(
                     cancel=_turn_cancel.is_set if _turn_cancel is not None else None,
-                    turn_id=(getattr(req, "turn_id", "") or "").strip())):
+                    turn_id=_call_turn)):
                 import fed_agent as _fa
                 result = (_fa.args_contract_complaint(req.tool, req.arguments,
                                                    TOOL_PARAMS.get(req.tool))
