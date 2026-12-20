@@ -1785,7 +1785,8 @@ reported, never papered over with a lesson. Keys in `docs/CONFIG.md`,
 `[REVIEW]`; from the chat, `/review`.
 
 A turn that went well can be kept too. Its panel (the **view** on the turn's
-tool line) draws its route in boxes: the **planned route**, the intent list
+tool line) keeps its height for the reasoning and the tool usage; **Route** on
+its bar swaps them for the turn's route in boxes, and back: the **planned route**, the intent list
 as the model set it, where each goal names the tool it plans for, and **the
 chain that worked**, the calls that brought something, in order, leaving
 out what failed, came back empty or repeated. **Keep as skill** and **Keep

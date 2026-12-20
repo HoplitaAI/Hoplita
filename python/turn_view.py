@@ -137,6 +137,18 @@ class TurnView(QWidget):
                 f"QToolButton:hover {{ color:{INK}; }}")
             btn.clicked.connect(sig.emit)
         head.addWidget(self.heading, 1)
+        self.route_button = QToolButton()
+        self.route_button.setText(t("tu.route_button"))
+        self.route_button.setCheckable(True)
+        self.route_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.route_button.setToolTip(t("tu.route_tip"))
+        self.route_button.setStyleSheet(
+            f"QToolButton {{ color:{LABEL}; border:1px solid {LINE}; border-radius:6px; "
+            f"font-size:12px; padding:2px 8px; }} QToolButton:hover {{ color:{INK}; }} "
+            f"QToolButton:checked {{ color:{INK}; background:{BOX}; }}")
+        self.route_button.toggled.connect(self._route_view)
+        self.route_button.setVisible(False)
+        head.addWidget(self.route_button)
         head.addWidget(self.full_button)
         head.addWidget(self.close_button)
         lay.addLayout(head)
@@ -147,13 +159,13 @@ class TurnView(QWidget):
         self.route_text = QLabel("")
         self.route_text.setTextFormat(Qt.TextFormat.RichText)
         self.route_text.setWordWrap(True)
+        self.route_text.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.route_scroll = QScrollArea()
         self.route_scroll.setWidget(self.route_text)
         self.route_scroll.setWidgetResizable(True)
         self.route_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.route_scroll.setMaximumHeight(220)
         self.route_scroll.setStyleSheet("QScrollArea{background:transparent;border:none;}")
-        rl.addWidget(self.route_scroll)
+        rl.addWidget(self.route_scroll, 1)
         keep = QHBoxLayout()
         keep.setSpacing(6)
         self.keep_line = QLabel("")
@@ -176,7 +188,7 @@ class TurnView(QWidget):
             self.keep_buttons[kind] = b
         rl.addLayout(keep)
         self.route.setVisible(False)
-        lay.addWidget(self.route)
+        lay.addWidget(self.route, 1)
         self.split = QSplitter(Qt.Orientation.Vertical)
         self.split.setChildrenCollapsible(False)
         self.split.setHandleWidth(8)
@@ -203,6 +215,8 @@ class TurnView(QWidget):
         return self._shown
 
     def show_turn(self, rid, rec, heading):
+        if int(rid) != self._rid:
+            self.route_button.setChecked(False)
         self._rid = int(rid)
         self._shown = 0
         self._tool_lines = 0
@@ -224,15 +238,17 @@ class TurnView(QWidget):
         self._paint_route(rec)
         self.tools.title.setText(t("tu.card_title", n=self._tool_lines).upper())
 
+    def _route_view(self, on):
+        self.route.setVisible(bool(on))
+        self.split.setVisible(not on)
+
     def _paint_route(self, rec):
         route, chain = rec.get("route") or [], rec.get("chain") or []
-        self.route.setVisible(bool(route or chain))
+        self.route_button.setVisible(bool(route or chain))
         if not (route or chain):
+            self.route_button.setChecked(False)
             return
         self.route_text.setText(route_html(route, chain))
-        self.route_text.adjustSize()
-        self.route_scroll.setMinimumHeight(min(self.route_scroll.maximumHeight(),
-                                               self.route_text.sizeHint().height() + 6))
         for b in self.keep_buttons.values():
             b.setVisible(bool(chain))
         if chain and not self.keep_line.property("busy"):

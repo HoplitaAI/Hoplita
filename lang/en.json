@@ -2036,6 +2036,8 @@
   "tu.reasoning_none": "The model did not think aloud in this turn.",
   "tu.tools_none": "No lines yet.",
   "tu.tab": "Turn",
+  "tu.route_button": "Route",
+  "tu.route_tip": "The turn's route in boxes: the plan and the chain that worked, to keep as a skill or a lesson",
   "tu.route_plan": "Planned route",
   "tu.route_chain": "The chain that worked · {n} step(s)",
   "tu.keep_skill": "Keep as skill",

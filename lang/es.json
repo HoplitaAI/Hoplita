@@ -2036,6 +2036,8 @@
   "tu.reasoning_none": "El modelo no razonó en voz alta en este turno.",
   "tu.tools_none": "Todavía sin líneas.",
   "tu.tab": "Turno",
+  "tu.route_button": "Ruta",
+  "tu.route_tip": "La ruta del turno en cajas: el plan y la cadena que funcionó, para guardarla como skill o lección",
   "tu.route_plan": "Ruta prevista",
   "tu.route_chain": "La cadena que funcionó · {n} paso(s)",
   "tu.keep_skill": "Guardar como skill",
