@@ -20,8 +20,6 @@ WINDOW_BEFORE = 6
 WINDOW_AFTER = 8
 
 MARGIN = 0.15
-DETOUR_MIN_STERILE = 3
-DETOUR_MIN_SHARE = 0.3
 DETOUR_CALLS_SHARE = 0.75
 DETOUR_WINDOW_MAX = 80
 
@@ -125,13 +123,10 @@ def add_turn(messages, note="", title="", session_uuid=""):
     return {"ok": True, "id": item["uuid"], "state": "queued"}
 
 
-def is_detour(calls, sterile):
-    calls, sterile = int(calls or 0), int(sterile or 0)
-    return (sterile >= DETOUR_MIN_STERILE and calls > 0
-            and sterile / calls >= DETOUR_MIN_SHARE)
-
-
-def add_detour(messages, calls, sterile, title="", session_uuid=""):
+def add_detour(messages, calls, sterile, why, title="", session_uuid=""):
+    why = (why or "").strip()
+    if not why:
+        return {"ok": False, "error": "the quality review did not say it was improvable"}
     if session_uuid and any(r.get("detour") and r.get("state") == "queued"
                             and r.get("session") == session_uuid for r in _rows()):
         return {"ok": False, "error": "one of this conversation already waits"}
@@ -141,7 +136,7 @@ def add_detour(messages, calls, sterile, title="", session_uuid=""):
     item = {"uuid": uuid.uuid4().hex[:12], "kind": "turn",
             "session": session_uuid or "", "title": (title or "")[:200],
             "note": "", "state": "queued", "created": _created(),
-            "detour": {"calls": int(calls), "sterile": int(sterile)},
+            "detour": {"calls": int(calls), "sterile": int(sterile), "why": why[:1000]},
             "messages": msgs[-120:], "findings": []}
     _save(item)
     return {"ok": True, "id": item["uuid"], "state": "queued"}
@@ -581,10 +576,11 @@ def review(item, cancel=lambda: False):
     if detour:
         at = _user_at_or_before(msgs, len(msgs) - 1)
         moments = [{"at": at, "quote": "", "what": (
-            f"the answer passed its quality review, but the turn took "
-            f"{detour.get('calls', 0)} tool calls, {detour.get('sterile', 0)} of "
-            f"them bringing nothing new (failed, empty or repeated). The fix "
-            f"sought is one that reaches the same answer by a shorter route: "
+            f"the answer passed its quality review, and the reviewer said its "
+            f"work was manifestly improvable: {detour.get('why') or ''} The turn "
+            f"took {detour.get('calls', 0)} tool calls, {detour.get('sterile', 0)} "
+            f"of them bringing nothing new (failed, empty or repeated). The fix "
+            f"sought is one that reaches the same answer by the better route: "
             f"which steps to take, in which order, and which to skip")}] if at >= 0 else []
     elif item.get("kind") == "turn":
         at = _user_at_or_before(msgs, len(msgs) - 1)

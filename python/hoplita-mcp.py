@@ -21334,11 +21334,10 @@ def _review_wire():
 def _queue_detour(res, messages, req):
     try:
         det = (res or {}).get("detour") if isinstance(res, dict) else None
-        if not det or not _review_cfg("enabled", True):
+        if not det or not (det.get("why") or "").strip() \
+                or not _review_cfg("enabled", True):
             return
         _rq = _review_wire()
-        if not det or not _rq.is_detour(det.get("calls"), det.get("sterile")):
-            return
         import fed_agent
         msgs = []
         _src = (messages if messages else
@@ -21358,10 +21357,9 @@ def _queue_detour(res, messages, req):
                      if m.get("role") == "user" and isinstance(m.get("content"), str)
                      and m.get("content").strip()), "")
         title = " ".join(_ask.split())[:90]
-        r = _rq.add_detour(msgs, det.get("calls"), det.get("sterile"),
+        r = _rq.add_detour(msgs, det.get("calls"), det.get("sterile"), det.get("why"),
                            title=title, session_uuid=sid)
-        print(f"[REVIEW] the long way ({det.get('calls')} calls, "
-              f"{det.get('sterile')} with nothing new): "
+        print(f"[REVIEW] improvable by the quality review ({det.get('why')[:120]}): "
               + ("queued" if r.get("ok") else r.get("error", "")), file=sys.stderr)
     except Exception as e:
         print(f"[REVIEW] detour: {e}", file=sys.stderr)

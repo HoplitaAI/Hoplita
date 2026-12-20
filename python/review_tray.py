@@ -285,6 +285,8 @@ class ReviewPanel(QWidget):
                                sterile=str(_det.get("sterile", 0))) if _det
                              else t("review.saved_what", route=" → ".join(_kept)) if _kept
                              else p.get("what", ""), _INK, 14, True))
+        if _det and _det.get("why"):
+            lay.addWidget(_label(t("review.qa_said", w=_det["why"]), _TEXT, 12))
         if p.get("quote"):
             lay.addWidget(_label(t("review.your_words", q=p["quote"]), _TEXT, 12))
         if p.get("cause"):

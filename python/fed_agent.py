@@ -1742,7 +1742,7 @@ def _run_qa(request, tool_trace, reply, chat, goal="", given="", prior=None,
             return (False, str(data.get("why", "")),
                     str(data.get("next", "")), mode)
         return (True, str(data.get("why", "") or ""),
-                str(data.get("next", "") or ""), mode)
+                str(data.get("improvable", "") or "").strip(), mode)
     except Exception as e:
         return (None, f"the reviewer failed: {e}", "",
                 locals().get("mode", "contract"))
@@ -2986,7 +2986,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                       "why": qa_why, "next": qa_next, "mode": qa_level,
                       "reviewed": reply,
                       "said": getattr(_QA_LAST, "said", "")})
-                qa_verdicts.append({"ok": qa_ok, "why": qa_why})
+                qa_verdicts.append({"ok": qa_ok, "why": qa_why,
+                                    **({"improvable": qa_next} if qa_ok and qa_next else {})})
                 if qa_ok is False:
                     if reply and not produced_nothing(reply):
                         qa_candidates.append(reply)
@@ -3012,7 +3013,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                       "round": qa_rounds + 1, "why": qa_why, "next": _qn,
                       "mode": qa_level, "reviewed": reply,
                       "said": getattr(_QA_LAST, "said", "")})
-                qa_verdicts.append({"ok": qa_ok, "why": qa_why})
+                qa_verdicts.append({"ok": qa_ok, "why": qa_why,
+                                    **({"improvable": _qn} if qa_ok and _qn else {})})
                 if qa_ok is False:
                     _best = max(qa_candidates, key=len) if qa_candidates else ""
                     if _best and len(reply) * 2 < len(_best):
@@ -3043,8 +3045,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             out = {"reply": reply, "tool_trace": tool_trace, "chain": _chain,
                    "iterations": iteration, "verified": verified,
                    "turn_record": _rec, "transcript": messages[_turn_base:]}
-            if qa_verdicts and qa_verdicts[-1].get("ok"):
-                out["detour"] = {"calls": len(tool_trace), "sterile": _sterile_total}
+            if qa_verdicts and qa_verdicts[-1].get("ok") and qa_verdicts[-1].get("improvable"):
+                out["detour"] = {"calls": len(tool_trace), "sterile": _sterile_total,
+                                 "why": qa_verdicts[-1]["improvable"]}
             return out
 
         messages.append(_assistant_as_generated(msg, tool_calls,

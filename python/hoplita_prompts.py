@@ -325,7 +325,10 @@ _QA_SYSTEM = (
     "Reply ONLY with JSON, no markdown:\n"
     '{"ok": true}   or   {"ok": false, "why": "<your doubt, one line, '
     'and the step or result that prompts it>", '
-    '"next": "<the improvements you recommend>"}')
+    '"next": "<the improvements you recommend>"}\n'
+    'A passed answer whose WORK was manifestly improvable (steps clearly wasted, '
+    'a clearly shorter or surer route) adds "improvable": "<which steps, and the '
+    'better route>"; otherwise leave it out.')
 
 
 _QA_SYSTEM_FULL = (
@@ -367,7 +370,10 @@ _QA_SYSTEM_FULL = (
     "Reply ONLY with JSON, no markdown:\n"
     '{"ok": true}   or   {"ok": false, "why": "<your doubt, one line, '
     'and the step or result that prompts it>", '
-    '"next": "<the improvements you recommend>"}')
+    '"next": "<the improvements you recommend>"}\n'
+    'A passed answer whose WORK was manifestly improvable (steps clearly wasted, '
+    'a clearly shorter or surer route) adds "improvable": "<which steps, and the '
+    'better route>"; otherwise leave it out.')
 
 
 _FACT_GATE_PROMPT = """An assistant keeps short facts about one person. A new \
