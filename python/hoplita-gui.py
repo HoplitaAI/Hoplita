@@ -6162,6 +6162,7 @@ enabled = true
     _TERM_SETTLE_S = 0.5
     _TERM_LOOK_S = 1.0
     _TERM_LOOKS = 6
+    _TERM_LAST_WORDS_S = 0.6
 
     def _term_settled(self, w):
         seq, at = w.output_state()
@@ -6197,7 +6198,9 @@ enabled = true
                 if not met and text_from is not None \
                         and time.time() - at >= self._TERM_SETTLE_S \
                         and w.spoke_after(text_from) and w.foreground() == "":
-                    ended = True
+                    time.sleep(self._TERM_LAST_WORDS_S)
+                    met = w.has_printed_after(text_from, text)
+                    ended = not met
                     break
             elif speak is not None:
                 met = (w.spoke_since_typed() if speak == "typed"
@@ -6344,6 +6347,8 @@ enabled = true
                                                        speak=speak, text_from=_text_from)
                 if _since is not None:
                     _more["printed"] = e["w"].output_offset()
+                if until_text and met:
+                    _more["met_at"] = e["w"].output_offset()
                 if getattr(self._tls, "term_ended", False):
                     _more["ended"] = True
                 if getattr(self._tls, "term_printing", False):

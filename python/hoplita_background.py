@@ -301,6 +301,17 @@ def new_watch(conv, tab, turn, label, probe, every_s=DEFAULT_EVERY_S,
                              f"({ceiling()}, [CHAT] max_threads) is reached. "
                              "Stop one you no longer need with "
                              "background_stop, or wait for one to end."}
+    if probe.get("kind") == "terminal" and probe.get("text") \
+            and not isinstance(probe.get("text_from"), int):
+        with _LOCK:
+            _at = [int(o["probe"]["fired_at"]) for o in _JOBS.values()
+                   if o.get("kind") == "watch" and (o.get("conv") or "") == (conv or "")
+                   and (o.get("probe") or {}).get("kind") == "terminal"
+                   and str(o["probe"].get("terminal")) == str(probe.get("terminal"))
+                   and o["probe"].get("text") == probe.get("text")
+                   and isinstance(o["probe"].get("fired_at"), int)]
+        if _at:
+            probe = dict(probe, text_from=max(_at))
     h, pv, _full = _probe(probe, where=(conv or "", tab or ""))
     with _LOCK:
         j = {"id": _new_id(), "kind": "watch",
@@ -458,7 +469,8 @@ def _probe_terminal(probe, where, still_s, wait_s, since=None):
     st = ({"shows": bool(r.get("met")), "ended": ended} if text
           else {"spoke": hit} if speaks else {"still": hit})
     tail = "\n".join(ln for ln in screen.split("\n") if ln.strip())[-PREVIEW_CHARS:]
-    return _hash(st), tail, {**st, "hit": hit, "printed": r.get("printed")}
+    return _hash(st), tail, {**st, "hit": hit, "printed": r.get("printed"),
+                             "met_at": r.get("met_at")}
 
 
 def _scheduler():
@@ -506,6 +518,8 @@ def _round(j):
                     _WAKE.set()
             if fire:
                 j["fires"] = int(j.get("fires") or 0) + 1
+                if _term and isinstance(_full.get("met_at"), int):
+                    j["probe"]["fired_at"] = _full["met_at"]
             over = (j.get("until_s") and
                     _now() - float(j.get("created") or 0) >= float(j["until_s"]))
             if over:
