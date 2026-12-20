@@ -1098,7 +1098,10 @@ asked, so the model reads the screen.
 
 To be told when something happens without spending turns on it,
 `background_watch` watches a terminal: it reports when it comes to rest, when
-it prints a given text, or when it prints anything after a silence.
+it prints a given text, or when it prints anything after a silence. A text
+counts from the command that was running when the watch began, whatever is
+typed into the terminal afterwards, and in a local shell the command ending
+reports too, text or not.
 
 The terminals are a permission of their own (family *Terminals* in the
 firewall): blocking `run_command` leaves them open, blocking `terminal_type`
@@ -1139,9 +1142,15 @@ into its running turn, or as its next turn, painted as the job speaking —
 never to another tab. An idle tab with jobs alive wears 👁; `/watch list`
 shows them, `/watch stop <id|all>` ends them, as does closing the tab, and the
 model has `background_stop` for the same, so saying so in words works too,
-mid-turn or not. Stopping the turn (■) does not end its jobs: they belong to
-the conversation, not to the turn, and report when they land. `[CHAT]
-max_threads` caps how many may be alive at once.
+mid-turn or not. Stopping the turn (■) ends them too: a job or a watch left
+alive would come back later and wake the conversation with a turn nobody
+asked for. `[CHAT] max_threads` caps how many may be alive at once.
+
+The calls the model asks for together in one answer run together: five
+builds, five terminals waited on, five pages read take the time of the
+slowest, and their results come back in the order they were asked for. Two
+calls on the same terminal, the desktop hands or the browser still run one
+after the other.
 
 Work in one tab never takes the screen from you. Every chat tab has a canvas
 of its own: a curtain that slides over its transcript from the right edge (**Canvas**
@@ -1181,9 +1190,7 @@ ends what the turn has running, at once. The connection to a model still
 thinking is closed, a page being fetched is dropped, every command and
 browser the turn started is killed with its whole process tree, and its
 sub-agents with them; anything the dead turn tries to start afterwards is
-refused. A background job is not the turn's: it belongs to the conversation
-and goes on until it ends or you stop it (`/watch stop`, the ✕ in **Tabs**,
-or closing the tab).
+refused. The conversation's background jobs and watches end with it.
 
 ## Legibility — the zoom
 

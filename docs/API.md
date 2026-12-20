@@ -79,7 +79,7 @@ Non-terminal, in no guaranteed order except that `turn_start` is first:
 | `engine_compacted` | `trigger`, `pre_tokens` | Claude Code turns only (`engine: "claude_code"`): Claude Code folded its own conversation, asked or on its own when the window filled (`trigger`), and it held `pre_tokens` before. |
 | `tool_call` / `tool_result` | `tool`, `args_preview` / `result_preview`, `delegated` | Ran **here**. |
 | `thought` | `iteration`, `chars`, `text` | The round's reasoning as the model produced it (`reasoning_content`, `reasoning`, or a think block in the content), before its calls or before its answer. For the screen: the `transcript` already carries it for the prefix. |
-| `client_tool_call` | `call_id`, `tool`, `args` | Ran **by you**. Answer on `/agent/tool_result` with **exactly this `call_id`** — a sub-agent's is prefixed (`<sid>~<id>`) because parallel sub-agents would collide, and echoing anything else means the loop waits for an answer that reached nobody. |
+| `client_tool_call` | `call_id`, `tool`, `args` | Ran **by you**. Several may be in flight at once: the calls of one model answer are all handed out before any result is awaited (two on the same terminal, the hands or the browser one after the other), so run each on a thread of its own. Answer on `/agent/tool_result` with **exactly this `call_id`** — a sub-agent's is prefixed (`<sid>~<id>`) because parallel sub-agents would collide, and echoing anything else means the loop waits for an answer that reached nobody. |
 | `client_tool_slow` | `tool`, `call_id`, `waited`, `ceiling` | **The MCP is waiting for you.** `waited` seconds so far, `ceiling` before the wait gives up (`client_tool_timeout`). Sent once, ~20s in. Nothing is cut — a delegated tool may legitimately take an hour — but a deaf or crashed client is otherwise invisible: the stall watchdog checks BETWEEN iterations and a turn blocked on a delegated tool never reaches one, so this is the only clock that can see it. Show it. |
 | `loop_broken` | `tool`, `times` | The same call returned a byte-identical result `times` in a row, so the turn was cut short instead of burning its iteration budget. The reply says which tool it got stuck on. Warned from the second repeat inside the tool result itself. |
 | `tool_progress` | `key`, `args` | Mid-tool truth: a running tool narrates what it is REALLY doing when that differs from its name — e.g. a scrape escalating to the real browser (`scrape.escalating`, minutes ahead). `key` is a lang key the face renders localized. |
@@ -353,14 +353,16 @@ watching (`unattended`), it is not asked at all and the same thing happens:
 one round, and the dissent in writing.
 
 ## `POST /agent/stop`
-`{turn_id}` → `{stopped, turn_id, killed}` (or `{stopped: false, error}`).
+`{turn_id}` → `{stopped, turn_id, killed, jobs_stopped}` (or `{stopped: false, error}`).
 A kill, not a stop at the next checkpoint: the turn's open HTTP connections
 are shut (a model's endpoint still thinking among them), every process it
 started is killed with its whole group (a command, the browser of
 `scrape_url` or `browse_web`), its asyncio tasks are cancelled, and nothing
 new can start inside it. `killed` counts `{sockets, processes, tasks}`. A
-`/call` that carries the `turn_id` of a live turn is part of it; a background
-job is not. `/agent/turn` takes the `turn_id` from the client, so a Stop can
+`/call` that carries the `turn_id` of a live turn is part of it. The
+background jobs and watches of the turn's conversation are stopped too, and
+`jobs_stopped` lists them: left alive, one would wake the conversation later
+with a turn nobody asked for. `/agent/turn` takes the `turn_id` from the client, so a Stop can
 reach the turn before its first event. A client that cuts the stream kills
 the turn the same way.
 

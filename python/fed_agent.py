@@ -32,6 +32,63 @@ _GATE_WORK_TOOLS = frozenset(("add_note", "update_note", "add_task", "task_depen
 
 
 
+def _delegated_timeout(name, args, e, emit):
+    result = json.dumps(
+        {"error": f"'{name}' timed out on the client: {e}",
+         "message": "That single call overran its clock and was unfinished. "
+                    "Retry it (maybe with narrower arguments), route around "
+                    "it, or drop that path — the task is still yours."},
+        ensure_ascii=False)
+    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
+          "result_preview": result[:200], "duration_s": 0.0, "delegated": True})
+    return result
+
+
+def _shared_resource(name, args):
+    real = _real_name(name, args)
+    a = (args.get("arguments") if name == "use_tool" else args) if isinstance(args, dict) else {}
+    a = a if isinstance(a, dict) else {}
+    if real == "terminal_open":
+        return "terminal:open"
+    if real == "run_command" or (real.startswith("terminal_") and real != "terminal_tabs"):
+        return "terminal:" + str(a.get("tab") or "")
+    if real.startswith("hands_") or real.startswith("desktop_"):
+        return "hands"
+    if real.startswith("browse") or real.startswith("browser_"):
+        return "browser"
+    return None
+
+
+def _start_delegated(delegate, emit, call_id, name, args, after=None):
+    import concurrent.futures as _cf
+    fut = _cf.Future()
+
+    def _go():
+        if after is not None:
+            try:
+                after.result()
+            except BaseException:
+                pass
+        try:
+            emit({"event": "client_tool_call", "call_id": call_id,
+                  "tool": name, "args": args})
+            fut.set_result(delegate(call_id, name, args))
+        except BaseException as e:
+            fut.set_exception(e)
+    threading.Thread(target=_go, daemon=True, name=f"call-{call_id}").start()
+    return fut
+
+
+def _join_delegated(fut, name, args, emit):
+    try:
+        return fut.result()
+    except TimeoutError as e:
+        return _delegated_timeout(name, args, e, emit)
+    except Exception as e:
+        return json.dumps({"error": f"'{name}' failed on the client: {e}"},
+                          ensure_ascii=False)
+
+
 def _real_name(name, args):
     if name == "use_tool" and isinstance(args, dict):
         return str(args.get("name") or "").strip() or name
@@ -2993,51 +3050,173 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         messages.append(_assistant_as_generated(msg, tool_calls,
                                                 keep_content=not _tc_rescued))
 
-        for tc in tool_calls:
-            if is_cancelled():
-                emit({"event": "cancelled", "iterations": iteration,
-                  "turn_record": render_turn_record(tool_trace, qa_verdicts,
-                                                    failed="cancelled")})
-                return {"cancelled": True, "tool_trace": tool_trace,
-                        "iterations": iteration}
-            fn = tc.get("function", {})
-            name = fn.get("name", "")
-            raw_args = fn.get("arguments", "{}")
-            args, _bad_args = call_args_or_complaint(raw_args, name,
-                                                     cut=finish_reason == "length")
-            call_id = tc.get("id") or f"call_{iteration}_{name}"
-            if not _bad_args and name == "use_tool" and "arguments" in args:
-                _ureal = str(args.get("name", "") or "").strip()
-                _ui, _bad_args = call_args_or_complaint(
-                    args["arguments"], _ureal or name, cut=finish_reason == "length")
-                if not _bad_args:
-                    args = dict(args, arguments=_ui)
-            if _bad_args:
-                result = json.dumps(_bad_args, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
-                      "result_preview": result[:200], "duration_s": 0.0})
-                tool_trace.append({"tool": name, "args": {"raw": str(raw_args)[:500]},
-                                   "result": result})
-                messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                _sterile_one()
-                continue
+        _deferred, _chains = [], {}
+        _parallel = len(tool_calls) > 1
+        _open_slot = []
 
-            if name == "use_tool":
-                _real = (str((args or {}).get("name", "")).strip()
-                         if isinstance(args, dict) else "")
-                _inner = ((args or {}).get("arguments", {})
-                          if isinstance(args, dict) else {})
-                if not _real or _real == "use_tool":
-                    result = json.dumps(bad_arguments(
-                        "use_tool", "`name` must be the exact name of the tool "
-                                    "to run, and `arguments` its arguments",
-                        args if isinstance(args, dict) else None,
-                        it_came_as=json.dumps(args, ensure_ascii=False)[:200]),
-                        ensure_ascii=False)
+        def _settle_slot():
+            if not _open_slot:
+                return
+            st = _open_slot.pop()
+            cid = st["tc"].get("id", st["name"])
+            for i in range(len(messages) - 1, st["slot"], -1):
+                m = messages[i]
+                if m.get("role") == "tool" and m.get("tool_call_id") == cid:
+                    messages[st["slot"]] = messages.pop(i)
+                    return
+            messages[st["slot"]]["content"] = json.dumps(
+                {"error": "this call ended without a result"}, ensure_ascii=False)
+
+        def _rounds():
+            for _tc in tool_calls:
+                yield _tc, None
+            for _st in _deferred:
+                yield _st["tc"], _st
+
+        for tc, _resumed in _rounds():
+            if _resumed is None:
+                if is_cancelled():
+                    emit({"event": "cancelled", "iterations": iteration,
+                      "turn_record": render_turn_record(tool_trace, qa_verdicts,
+                                                        failed="cancelled")})
+                    return {"cancelled": True, "tool_trace": tool_trace,
+                            "iterations": iteration}
+                fn = tc.get("function", {})
+                name = fn.get("name", "")
+                raw_args = fn.get("arguments", "{}")
+                args, _bad_args = call_args_or_complaint(raw_args, name,
+                                                         cut=finish_reason == "length")
+                call_id = tc.get("id") or f"call_{iteration}_{name}"
+                if not _bad_args and name == "use_tool" and "arguments" in args:
+                    _ureal = str(args.get("name", "") or "").strip()
+                    _ui, _bad_args = call_args_or_complaint(
+                        args["arguments"], _ureal or name, cut=finish_reason == "length")
+                    if not _bad_args:
+                        args = dict(args, arguments=_ui)
+                if _bad_args:
+                    result = json.dumps(_bad_args, ensure_ascii=False)
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
+                          "result_preview": result[:200], "duration_s": 0.0})
+                    tool_trace.append({"tool": name, "args": {"raw": str(raw_args)[:500]},
+                                       "result": result})
+                    messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
+                                     "content": result})
+                    _sterile_one()
+                    continue
+
+                if name == "use_tool":
+                    _real = (str((args or {}).get("name", "")).strip()
+                             if isinstance(args, dict) else "")
+                    _inner = ((args or {}).get("arguments", {})
+                              if isinstance(args, dict) else {})
+                    if not _real or _real == "use_tool":
+                        result = json.dumps(bad_arguments(
+                            "use_tool", "`name` must be the exact name of the tool "
+                                        "to run, and `arguments` its arguments",
+                            args if isinstance(args, dict) else None,
+                            it_came_as=json.dumps(args, ensure_ascii=False)[:200]),
+                            ensure_ascii=False)
+                        emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
+                              "delegated": False, "result_preview": result[:200],
+                              "duration_s": 0.0})
+                        tool_trace.append({"tool": name, "args": args,
+                                           "result": result})
+                        messages.append({"role": "tool",
+                                         "tool_call_id": tc.get("id", name),
+                                         "content": result})
+                        _sterile_one()
+                        continue
+                    name = _real
+                    args = _inner if isinstance(_inner, dict) else {}
+                _bg = None
+                if name == "background_run":
+                    _real, _inner, _label, _err = _unwrap_background(args)
+                    if not _err and _background is None:
+                        _err = "background work is not available here."
+                    if _err:
+                        result = json.dumps(_err if isinstance(_err, dict) else {"error": _err},
+                                            ensure_ascii=False)
+                        emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
+                              "delegated": False, "result_preview": result[:200],
+                              "duration_s": 0.0})
+                        tool_trace.append({"tool": name, "args": args,
+                                           "result": result})
+                        messages.append({"role": "tool",
+                                         "tool_call_id": tc.get("id", name),
+                                         "content": result})
+                        _sterile_one()
+                        continue
+                    name, args = _real, _inner
+                    _bg = {"label": _label}
+
+                if name == "intent":
+                    emit({"event": "tool_call", "tool": name,
+                          "args_preview": args_preview(args)})
+                    _changed, result = _apply_intent(intent_items, args)
+                    if _changed:
+                        _progress()
+                    else:
+                        _sterile_one()
+                    emit({"event": "intent",
+                          "items": [dict(it) for it in intent_items]})
                     emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
-                          "delegated": False, "result_preview": result[:200],
-                          "duration_s": 0.0})
+                          "result_preview": result[:200], "duration_s": 0.0,
+                          "delegated": False})
+                    tool_trace.append({"tool": name, "args": args,
+                                       "result": result})
+                    messages.append({"role": "tool",
+                                     "tool_call_id": tc.get("id", name),
+                                     "content": result})
+                    continue
+
+                delegated = _is_delegated(name)
+                _shape = _delegated_shape(name, args) if delegated else None
+                if _shape:
+                    result = json.dumps(_shape, ensure_ascii=False)
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": True,
+                          "result_preview": result[:200], "duration_s": 0.0})
+                    tool_trace.append({"tool": name, "args": args, "result": result})
+                    messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
+                                     "content": result})
+                    _sterile_one()
+                    continue
+                t0 = time.time()
+                if name in _heavy_tools and preflight_rejects < 2:
+                    _pf_ok, _pf_why, _pf_fix = _preflight_expensive(
+                        name, args, messages, qa_chat or chat)
+                    if not _pf_ok:
+                        preflight_rejects += 1
+                        _rej = json.dumps(
+                            {"error": "preflight_rejected",
+                             "why": _pf_why, "fix": _pf_fix,
+                             "message": "This call contradicts a referent the "
+                                        "conversation already settled. Correct "
+                                        "the arguments and call again."},
+                            ensure_ascii=False)
+                        emit({"event": "tool_progress",
+                              "key": "preflight.reject",
+                              "args": {"tool": name, "why": _pf_why[:140]}})
+                        emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
+                              "delegated": False, "result_preview": _rej[:200],
+                              "duration_s": 0.0})
+                        tool_trace.append({"tool": name, "args": args,
+                                           "result": _rej})
+                        messages.append({"role": "tool",
+                                         "tool_call_id": tc.get("id", name),
+                                         "content": _rej})
+                        _sterile_one()
+                        continue
+                if name in _heavy_cut:
+                    result = json.dumps(
+                        {"error": f"'{name}' is OFF for the rest of this turn",
+                         "message": f"{name} came back sterile "
+                                    f"{_heavy_streaks.get(name, 0)} times in a "
+                                    "row this turn; this source is not yielding "
+                                    "the data this way. Work with what you have "
+                                    "or take a different path — do not call it "
+                                    "again."}, ensure_ascii=False)
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
+                          "result_preview": result[:200], "duration_s": 0.0})
                     tool_trace.append({"tool": name, "args": args,
                                        "result": result})
                     messages.append({"role": "tool",
@@ -3045,19 +3224,22 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                      "content": result})
                     _sterile_one()
                     continue
-                name = _real
-                args = _inner if isinstance(_inner, dict) else {}
-            _bg = None
-            if name == "background_run":
-                _real, _inner, _label, _err = _unwrap_background(args)
-                if not _err and _background is None:
-                    _err = "background work is not available here."
-                if _err:
-                    result = json.dumps(_err if isinstance(_err, dict) else {"error": _err},
-                                        ensure_ascii=False)
-                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
-                          "delegated": False, "result_preview": result[:200],
-                          "duration_s": 0.0})
+                if not _is_allowed(name):
+                    if callable(is_blocked) and is_blocked(name):
+                        result = json.dumps(
+                            {"error": f"🛡 FIREWALL: '{name}' is blocked",
+                             "message": "The user's firewall refuses this tool. Do "
+                                        "not retry it; work another way or say what "
+                                        "you could not do."}, ensure_ascii=False)
+                    else:
+                        result = json.dumps(
+                            {"error": f"'{name}' is not available to this agent",
+                             "message": "It is not among the tools of this agent's "
+                                        "role. Do not retry it; work with the tools "
+                                        "you have or say what you could not do."},
+                            ensure_ascii=False)
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
+                          "result_preview": result, "duration_s": 0.0})
                     tool_trace.append({"tool": name, "args": args,
                                        "result": result})
                     messages.append({"role": "tool",
@@ -3065,236 +3247,150 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                      "content": result})
                     _sterile_one()
                     continue
-                name, args = _real, _inner
-                _bg = {"label": _label}
-
-            if name == "intent":
-                emit({"event": "tool_call", "tool": name,
-                      "args_preview": args_preview(args)})
-                _changed, result = _apply_intent(intent_items, args)
-                if _changed:
-                    _progress()
-                else:
-                    _sterile_one()
-                emit({"event": "intent",
-                      "items": [dict(it) for it in intent_items]})
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
-                      "result_preview": result[:200], "duration_s": 0.0,
-                      "delegated": False})
-                tool_trace.append({"tool": name, "args": args,
-                                   "result": result})
-                messages.append({"role": "tool",
-                                 "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                continue
-
-            delegated = _is_delegated(name)
-            _shape = _delegated_shape(name, args) if delegated else None
-            if _shape:
-                result = json.dumps(_shape, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": True,
-                      "result_preview": result[:200], "duration_s": 0.0})
-                tool_trace.append({"tool": name, "args": args, "result": result})
-                messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                _sterile_one()
-                continue
-            t0 = time.time()
-            if name in _heavy_tools and preflight_rejects < 2:
-                _pf_ok, _pf_why, _pf_fix = _preflight_expensive(
-                    name, args, messages, qa_chat or chat)
-                if not _pf_ok:
-                    preflight_rejects += 1
-                    _rej = json.dumps(
-                        {"error": "preflight_rejected",
-                         "why": _pf_why, "fix": _pf_fix,
-                         "message": "This call contradicts a referent the "
-                                    "conversation already settled. Correct "
-                                    "the arguments and call again."},
-                        ensure_ascii=False)
-                    emit({"event": "tool_progress",
-                          "key": "preflight.reject",
-                          "args": {"tool": name, "why": _pf_why[:140]}})
-                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
-                          "delegated": False, "result_preview": _rej[:200],
-                          "duration_s": 0.0})
-                    tool_trace.append({"tool": name, "args": args,
-                                       "result": _rej})
-                    messages.append({"role": "tool",
-                                     "tool_call_id": tc.get("id", name),
-                                     "content": _rej})
-                    _sterile_one()
-                    continue
-            if name in _heavy_cut:
-                result = json.dumps(
-                    {"error": f"'{name}' is OFF for the rest of this turn",
-                     "message": f"{name} came back sterile "
-                                f"{_heavy_streaks.get(name, 0)} times in a "
-                                "row this turn; this source is not yielding "
-                                "the data this way. Work with what you have "
-                                "or take a different path — do not call it "
-                                "again."}, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
-                      "result_preview": result[:200], "duration_s": 0.0})
-                tool_trace.append({"tool": name, "args": args,
-                                   "result": result})
-                messages.append({"role": "tool",
-                                 "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                _sterile_one()
-                continue
-            if not _is_allowed(name):
-                if callable(is_blocked) and is_blocked(name):
+                if delegated and callable(is_blocked) and is_blocked(name):
                     result = json.dumps(
                         {"error": f"🛡 FIREWALL: '{name}' is blocked",
                          "message": "The user's firewall refuses this tool. Do "
                                     "not retry it; work another way or say what "
                                     "you could not do."}, ensure_ascii=False)
-                else:
-                    result = json.dumps(
-                        {"error": f"'{name}' is not available to this agent",
-                         "message": "It is not among the tools of this agent's "
-                                    "role. Do not retry it; work with the tools "
-                                    "you have or say what you could not do."},
-                        ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
-                      "result_preview": result, "duration_s": 0.0})
-                tool_trace.append({"tool": name, "args": args,
-                                   "result": result})
-                messages.append({"role": "tool",
-                                 "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                _sterile_one()
-                continue
-            if delegated and callable(is_blocked) and is_blocked(name):
-                result = json.dumps(
-                    {"error": f"🛡 FIREWALL: '{name}' is blocked",
-                     "message": "The user's firewall refuses this tool. Do "
-                                "not retry it; work another way or say what "
-                                "you could not do."}, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
-                      "result_preview": result, "duration_s": 0.0})
-                tool_trace.append({"tool": name, "args": args,
-                                   "result": result})
-                messages.append({"role": "tool",
-                                 "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                _sterile_one()
-                continue
-            _refusal = None
-            if _consent is not None:
-                try:
-                    _refusal = _consent(name, args)
-                except Exception as e:
-                    _refusal = {"error": f"the person's consent could not be asked: {e}"}
-            if _refusal:
-                result = json.dumps(_refusal, ensure_ascii=False)
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
-                      "result_preview": result, "duration_s": 0.0})
-                tool_trace.append({"tool": name, "args": args,
-                                   "result": result})
-                messages.append({"role": "tool",
-                                 "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                _sterile_one()
-                continue
-            _fw_shut, _role_shut = [], []
-            if name == "load_tools" and isinstance(args, dict):
-                _asked = args.get("names")
-                _asked = ([_asked] if isinstance(_asked, str)
-                          else list(_asked or []))
-                _asked = [str(n).strip() for n in _asked if str(n).strip()]
-                _known = _get_tools() or {}
-                _fw_shut = [n for n in _asked
-                            if callable(is_blocked) and is_blocked(n)]
-                _role_shut = [n for n in _asked if n not in _fw_shut
-                              and n in _known and not _is_allowed(n)]
-                if _fw_shut or _role_shut:
-                    args = dict(args, names=[n for n in _asked
-                                             if n not in _fw_shut
-                                             and n not in _role_shut])
-            if _bg is not None:
-                _work = None if delegated else (
-                    lambda _n=name, _a=args: _execute_tool(_n, _a, consented=True))
-                try:
-                    _job = _background.start(name, args, _bg["label"], turn_id,
-                                             delegated=delegated, work=_work)
-                except Exception as _e:
-                    _job = {"error": f"could not start it: {_e}"}
-                if not isinstance(_job, dict) or _job.get("error"):
-                    result = json.dumps(_job if isinstance(_job, dict)
-                                        else {"error": "could not start it"},
-                                        ensure_ascii=False)
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
+                          "result_preview": result, "duration_s": 0.0})
+                    tool_trace.append({"tool": name, "args": args,
+                                       "result": result})
+                    messages.append({"role": "tool",
+                                     "tool_call_id": tc.get("id", name),
+                                     "content": result})
                     _sterile_one()
-                else:
-                    if delegated:
-                        emit({"event": "client_tool_call", "call_id": call_id,
-                              "tool": name, "args": args,
-                              "background": _job["id"]})
+                    continue
+                _refusal = None
+                if _consent is not None:
+                    try:
+                        _refusal = _consent(name, args)
+                    except Exception as e:
+                        _refusal = {"error": f"the person's consent could not be asked: {e}"}
+                if _refusal:
+                    result = json.dumps(_refusal, ensure_ascii=False)
+                    emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
+                          "result_preview": result, "duration_s": 0.0})
+                    tool_trace.append({"tool": name, "args": args,
+                                       "result": result})
+                    messages.append({"role": "tool",
+                                     "tool_call_id": tc.get("id", name),
+                                     "content": result})
+                    _sterile_one()
+                    continue
+                _fw_shut, _role_shut = [], []
+                if name == "load_tools" and isinstance(args, dict):
+                    _asked = args.get("names")
+                    _asked = ([_asked] if isinstance(_asked, str)
+                              else list(_asked or []))
+                    _asked = [str(n).strip() for n in _asked if str(n).strip()]
+                    _known = _get_tools() or {}
+                    _fw_shut = [n for n in _asked
+                                if callable(is_blocked) and is_blocked(n)]
+                    _role_shut = [n for n in _asked if n not in _fw_shut
+                                  and n in _known and not _is_allowed(n)]
+                    if _fw_shut or _role_shut:
+                        args = dict(args, names=[n for n in _asked
+                                                 if n not in _fw_shut
+                                                 and n not in _role_shut])
+                if _bg is not None:
+                    _work = None if delegated else (
+                        lambda _n=name, _a=args: _execute_tool(_n, _a, consented=True))
+                    try:
+                        _job = _background.start(name, args, _bg["label"], turn_id,
+                                                 delegated=delegated, work=_work)
+                    except Exception as _e:
+                        _job = {"error": f"could not start it: {_e}"}
+                    if not isinstance(_job, dict) or _job.get("error"):
+                        result = json.dumps(_job if isinstance(_job, dict)
+                                            else {"error": "could not start it"},
+                                            ensure_ascii=False)
+                        _sterile_one()
                     else:
-                        emit({"event": "tool_call", "tool": name,
-                              "args_preview": args_preview(args),
-                              "background": _job["id"]})
-                    result = json.dumps(
-                        {"started": True, "job_id": _job["id"], "tool": name,
-                         "label": _job.get("label", ""),
-                         "note": "It runs on its own. Its result reaches you "
-                                 "as a message when it lands: in this turn "
-                                 "if you are still working, or as this "
-                                 "conversation's next turn if you ended it. "
-                                 "Do not poll for it; background_stop(job_id) "
-                                 "cancels it."}, ensure_ascii=False)
-                    _progress()
-                emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
-                      "delegated": delegated, "result_preview": result[:200],
-                      "duration_s": 0.0, "background": True})
-                tool_trace.append({"tool": name, "args": args,
-                                   "result": result, "background": True})
-                messages.append({"role": "tool",
-                                 "tool_call_id": tc.get("id", name),
-                                 "content": result})
-                continue
-            if delegated:
-                emit({"event": "client_tool_call", "call_id": call_id,
-                      "tool": name, "args": args})
-                try:
-                    result = delegate(call_id, name, args)
-                except TimeoutError as e:
-                    result = json.dumps(
-                        {"error": f"'{name}' timed out on the client: {e}",
-                         "message": "That single call overran its clock and "
-                                    "was unfinished. Retry it (maybe with "
-                                    "narrower arguments), route around it, "
-                                    "or drop that path — the task is still "
-                                    "yours."},
-                        ensure_ascii=False)
+                        if delegated:
+                            emit({"event": "client_tool_call", "call_id": call_id,
+                                  "tool": name, "args": args,
+                                  "background": _job["id"]})
+                        else:
+                            emit({"event": "tool_call", "tool": name,
+                                  "args_preview": args_preview(args),
+                                  "background": _job["id"]})
+                        result = json.dumps(
+                            {"started": True, "job_id": _job["id"], "tool": name,
+                             "label": _job.get("label", ""),
+                             "note": "It runs on its own. Its result reaches you "
+                                     "as a message when it lands: in this turn "
+                                     "if you are still working, or as this "
+                                     "conversation's next turn if you ended it. "
+                                     "Do not poll for it; background_stop(job_id) "
+                                     "cancels it."}, ensure_ascii=False)
+                        _progress()
                     emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args),
-                          "result_preview": result[:200], "duration_s": 0.0,
-                          "delegated": True})
+                          "delegated": delegated, "result_preview": result[:200],
+                          "duration_s": 0.0, "background": True})
+                    tool_trace.append({"tool": name, "args": args,
+                                       "result": result, "background": True})
+                    messages.append({"role": "tool",
+                                     "tool_call_id": tc.get("id", name),
+                                     "content": result})
+                    continue
+                if delegated and _parallel:
+                    _key = _shared_resource(name, args)
+                    _prev = _chains.get(_key) if _key else None
+                    _slot = len(messages)
+                    messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
+                                     "content": ""})
+                    _fut = _start_delegated(delegate, emit, call_id, name, args, _prev)
+                    if _key:
+                        _chains[_key] = _fut
+                    _deferred.append({"tc": tc, "name": name, "args": args,
+                                      "delegated": True, "t0": t0, "fut": _fut,
+                                      "slot": _slot, "fw": _fw_shut, "role": _role_shut})
+                    continue
+                if delegated:
+                    emit({"event": "client_tool_call", "call_id": call_id,
+                          "tool": name, "args": args})
+                    try:
+                        result = delegate(call_id, name, args)
+                    except TimeoutError as e:
+                        result = _delegated_timeout(name, args, e, emit)
+                    if result is None:
+                        emit({"event": "cancelled", "iterations": iteration,
+                      "turn_record": render_turn_record(tool_trace, qa_verdicts,
+                                                        failed="cancelled")})
+                        return {"cancelled": True, "tool_trace": tool_trace,
+                                "iterations": iteration}
+                else:
+                    emit({"event": "tool_call", "tool": name,
+                          "args_preview": args_preview(args)})
+                    _tool_emit.fn = emit
+                    _tool_emit.tail = _conversation_tail(messages)[-8:]
+                    _tool_emit.messages = messages
+                    _tool_emit.line_cap = line_cap(_window)
+                    _tool_emit.turn = turn_id
+                    _tool_emit.may = _may_here
+                    try:
+                        result = _execute_tool(name, args, consented=True)
+                    finally:
+                        _tool_emit.fn = None
+                        _tool_emit.tail = []
+                        _tool_emit.messages = []
+                        _tool_emit.line_cap = 0
+                        _tool_emit.turn = ""
+                        _tool_emit.may = None
+            else:
+                _settle_slot()
+                _open_slot[:] = [_resumed]
+                name, args, delegated = _resumed["name"], _resumed["args"], True
+                t0, _fw_shut, _role_shut = _resumed["t0"], _resumed["fw"], _resumed["role"]
+                result = _join_delegated(_resumed["fut"], name, args, emit)
                 if result is None:
                     emit({"event": "cancelled", "iterations": iteration,
-                  "turn_record": render_turn_record(tool_trace, qa_verdicts,
-                                                    failed="cancelled")})
+                          "turn_record": render_turn_record(tool_trace, qa_verdicts,
+                                                            failed="cancelled")})
                     return {"cancelled": True, "tool_trace": tool_trace,
                             "iterations": iteration}
-            else:
-                emit({"event": "tool_call", "tool": name,
-                      "args_preview": args_preview(args)})
-                _tool_emit.fn = emit
-                _tool_emit.tail = _conversation_tail(messages)[-8:]
-                _tool_emit.messages = messages
-                _tool_emit.line_cap = line_cap(_window)
-                _tool_emit.turn = turn_id
-                _tool_emit.may = _may_here
-                try:
-                    result = _execute_tool(name, args, consented=True)
-                finally:
-                    _tool_emit.fn = None
-                    _tool_emit.tail = []
-                    _tool_emit.messages = []
-                    _tool_emit.line_cap = 0
-                    _tool_emit.turn = ""
-                    _tool_emit.may = None
             if name == "load_tools" and (_fw_shut or _role_shut):
                 if _fw_shut:
                     result += ("\n[HOPLITA] 🛡 FIREWALL: " + ", ".join(_fw_shut)
@@ -3595,6 +3691,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 "content": result,
             })
 
+        _settle_slot()
         if _pending_shots:
             _content = [{"type": "text", "text": HARNESS_TAG + "\n" + _t("canvas.shot")}]
             for _mime, _b64 in _pending_shots:

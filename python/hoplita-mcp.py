@@ -12673,7 +12673,7 @@ def register_tool_params():
         "run_command":            {"properties": {"command": {"type": "string"}, "tab": {"type": "string", "description": "Which terminal of this conversation: its number or name (terminal_tabs). The first when omitted."}, "cwd": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds to wait. Raise it well above the default for installs, builds, migrations and test suites — 300 or more."}}, "required": ["command"]},
         "exec_command":           {"properties": {"command": {"type": "string"}, "cwd": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds to wait (default 600). A cut returns exit_code -1 with the partial output and the file that holds it."}}, "required": ["command"]},
         "background_run":         {"properties": {"tool": {"type": "string", "description": "the tool's exact name (any tool you have, including the shelved ones)"}, "arguments": {"type": "object", "description": "its arguments", "additionalProperties": True}, "label": {"type": "string", "description": "a few words that say what this job is for; they come back with its result"}}, "required": ["tool"]},
-        "background_watch":       {"properties": {"label": {"type": "string", "description": "what this watch is for"}, "every_s": {"type": "integer", "description": "seconds between probes (minimum 5, default 30); for a terminal with no `text`, the seconds of silence that count as rest"}, "file": {"type": "string", "description": "a path: fires when it appears, disappears or changes"}, "command": {"type": "string", "description": "a shell command: fires when its exit code or output changes"}, "cwd": {"type": "string", "description": "the directory the command runs in"}, "tool": {"type": "string", "description": "a tool to call each round: fires when its result changes"}, "arguments": {"type": "object", "description": "the tool's arguments", "additionalProperties": True}, "terminal": {"type": "string", "description": "a terminal's number or name (terminal_tabs): fires when it has printed nothing for every_s seconds, or, with `text`, when it prints it"}, "text": {"type": "string", "description": "with `terminal`: the text that fires it when the terminal prints it. Only what the terminal has printed since the last typing into it counts, and not the echo of the typed line: text printed before that, or present in the command you typed, does not fire it"}, "output": {"type": "boolean", "description": "with `terminal` and no `text`: fires when the terminal prints anything after being silent, in place of when it comes to rest. For a program that works in silence and prints only when it is done"}, "wake": {"type": "string", "enum": ["change", "always"], "description": "change (default) = only when the probe's answer differs from the last round; always = every round"}, "until_s": {"type": "integer", "description": "life limit in seconds (0 = none)"}, "job_id": {"type": "string", "description": "an existing watch to re-pace or re-label instead of starting one"}}, "required": []},
+        "background_watch":       {"properties": {"label": {"type": "string", "description": "what this watch is for"}, "every_s": {"type": "integer", "description": "seconds between probes (minimum 5, default 30); for a terminal with no `text`, the seconds of silence that count as rest"}, "file": {"type": "string", "description": "a path: fires when it appears, disappears or changes"}, "command": {"type": "string", "description": "a shell command: fires when its exit code or output changes"}, "cwd": {"type": "string", "description": "the directory the command runs in"}, "tool": {"type": "string", "description": "a tool to call each round: fires when its result changes"}, "arguments": {"type": "object", "description": "the tool's arguments", "additionalProperties": True}, "terminal": {"type": "string", "description": "a terminal's number or name (terminal_tabs): fires when it has printed nothing for every_s seconds, or, with `text`, when it prints it"}, "text": {"type": "string", "description": "with `terminal`: the text that fires it when the terminal prints it, counted from the command running when the watch began (not its echo); in a local shell the command ending fires it too, text or not"}, "output": {"type": "boolean", "description": "with `terminal` and no `text`: fires when the terminal prints anything after being silent, in place of when it comes to rest. For a program that works in silence and prints only when it is done"}, "wake": {"type": "string", "enum": ["change", "always"], "description": "change (default) = only when the probe's answer differs from the last round; always = every round"}, "until_s": {"type": "integer", "description": "life limit in seconds (0 = none)"}, "job_id": {"type": "string", "description": "an existing watch to re-pace or re-label instead of starting one"}}, "required": []},
         "background_stop":        {"properties": {"job_id": {"type": "string", "description": "the job to end (from background_run, background_watch or background_list)"}}, "required": ["job_id"]},
         "background_list":        {"properties": {"all": {"type": "boolean", "description": "true = every conversation's jobs, not only this one's"}}, "required": []},
         "render_html":            {"properties": {"html": {"type": "string", "description": "HTML/CSS/JS/SVG to render. Chart.js 4 available; D3/Plotly/three.js via CDN. <body> fragment or complete document."}, "append": {"type": "boolean", "description": "true = ADD this chunk to what is already on the canvas. Use it to build a LARGE document in 2-4 calls: a single huge call gets truncated by the output token cap and the server rejects it."}}, "required": ["html"]},
@@ -20074,14 +20074,37 @@ class AgentStopReq(BaseModel):
 def agent_stop(req: AgentStopReq):
     with _AGENT_TURNS_LOCK:
         ev = _AGENT_TURNS.get(req.turn_id)
+    jobs = _stop_jobs_of(req.turn_id)
     if ev is None:
         killed = hoplita_kill.kill(req.turn_id)
         hoplita_kill.release(req.turn_id)
-        return {"stopped": any((killed or {}).values()), "killed": killed,
+        return {"stopped": any((killed or {}).values()) or bool(jobs),
+                "killed": killed, "jobs_stopped": jobs,
                 "error": f"turn '{req.turn_id}' does not exist or already finished"}
     ev.set()
     killed = hoplita_kill.kill(req.turn_id)
-    return {"stopped": True, "turn_id": req.turn_id, "killed": killed}
+    return {"stopped": True, "turn_id": req.turn_id, "killed": killed,
+            "jobs_stopped": jobs}
+
+
+def _stop_jobs_of(turn_id):
+    tid = (turn_id or "").strip()
+    if not tid:
+        return []
+    try:
+        conv, tab = _turn_conv_tab(tid)
+    except Exception:
+        conv, tab = "", ""
+    out = []
+    try:
+        if conv or tab:
+            out = list(hoplita_background.stop_conv(conv, tab, why="stopped") or [])
+        for j in list(hoplita_background.live_for_turn(tid) or []):
+            if hoplita_background.stop(j.get("id"), "stopped") is not None:
+                out.append(j.get("id"))
+    except Exception as e:
+        print(f"[STOP] background jobs of {tid}: {e}", file=sys.stderr)
+    return sorted(set(x for x in out if x))
 
 
 

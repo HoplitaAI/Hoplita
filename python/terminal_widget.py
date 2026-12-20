@@ -781,6 +781,18 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         raw = ANSI_RE.sub('', OSC_RE.sub('', raw))
         return re.sub(r'[\x00-\x1f\x7f]', ' ', raw)
 
+    def typed_mark(self):
+        with self._out_cond:
+            return self._out["mark"]
+
+    def has_printed_after(self, offset, text):
+        with self._out_cond:
+            o = self._out
+            raw = o["log"][max(0, offset - o["base"]):]
+            typed = o["typed"] if o["mark"] >= offset else ""
+        raw = CURSOR_FWD_RE.sub(lambda m: " " * min(200, int(m.group(1) or 1)), raw)
+        return self._answered(ANSI_RE.sub('', OSC_RE.sub('', raw)), typed, text)
+
     def spoke_after(self, offset):
         return bool(self._clean_from(offset).strip())
 

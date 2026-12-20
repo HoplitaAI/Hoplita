@@ -6164,7 +6164,7 @@ enabled = true
             return False
         return w.foreground() == ""
 
-    def _term_until(self, e, text, still, most, speak=None, quiet=False):
+    def _term_until(self, e, text, still, most, speak=None, quiet=False, text_from=None):
         w = e["w"]
         t0 = time.time()
         app = QApplication.instance()
@@ -6186,8 +6186,14 @@ enabled = true
                     shown, moved = _now, time.time()
                 at = moved
             if text:
-                met = w.has_printed(text) or (
+                met = (w.has_printed(text) if text_from is None
+                       else w.has_printed_after(text_from, text)) or (
                     w.alt_screen() and w.screen_shows(text))
+                if not met and text_from is not None \
+                        and time.time() - at >= self._TERM_SETTLE_S \
+                        and w.spoke_after(text_from) and w.foreground() == "":
+                    ended = True
+                    break
             elif speak is not None:
                 met = (w.spoke_since_typed() if speak == "typed"
                        else w.spoke_after(speak))
@@ -6315,6 +6321,13 @@ enabled = true
                 until_still = 0.0
             _since = a.get("_since")
             _more = {}
+            _text_from = a.get("_text_from")
+            if until_text and isinstance(_text_from, int):
+                if _text_from < 0:
+                    _text_from = e["w"].typed_mark()
+                _more["text_from"] = _text_from
+            else:
+                _text_from = None
             speak = None
             if a.get("until_output"):
                 speak = ("typed" if tool_name == "terminal_type" else
@@ -6323,7 +6336,7 @@ enabled = true
             if until_text or until_still or speak is not None:
                 met, waited, screen = self._term_until(e, until_text, until_still,
                                                        self._term_most(a.get("wait")),
-                                                       speak=speak)
+                                                       speak=speak, text_from=_text_from)
                 if _since is not None:
                     _more["printed"] = e["w"].output_offset()
                 if getattr(self._tls, "term_ended", False):

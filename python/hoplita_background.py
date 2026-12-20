@@ -435,6 +435,9 @@ def _probe_terminal(probe, where, still_s, wait_s, since=None):
     args = {"tab": str(probe.get("terminal") or "")}
     if speaks:
         args["_since"] = since if isinstance(since, int) else -1
+    if text:
+        args["_text_from"] = probe.get("text_from") if isinstance(
+            probe.get("text_from"), int) else -1
     if wait_s:
         args["wait"] = wait_s
         if text:
@@ -453,8 +456,14 @@ def _probe_terminal(probe, where, still_s, wait_s, since=None):
         st = {"error": str((r or {}).get("error") if isinstance(r, dict) else r)}
         return _hash(st), f"error: {st['error']}"[:PREVIEW_CHARS], st
     screen = str(r.get("screen") or "")
-    hit = bool(r.get("met"))
-    st = {"shows": hit} if text else {"spoke": hit} if speaks else {"still": hit}
+    if text and isinstance(r.get("text_from"), int):
+        probe["text_from"] = r["text_from"]
+    ended = bool(text and r.get("ended") and not r.get("met"))
+    if text:
+        probe["ended"] = ended
+    hit = bool(r.get("met")) or ended
+    st = ({"shows": bool(r.get("met")), "ended": ended} if text
+          else {"spoke": hit} if speaks else {"still": hit})
     tail = "\n".join(ln for ln in screen.split("\n") if ln.strip())[-PREVIEW_CHARS:]
     return _hash(st), tail, {**st, "hit": hit, "printed": r.get("printed")}
 
@@ -538,13 +547,13 @@ def stop(job_id, why="stopped"):
     return j
 
 
-def stop_conv(conv="", tab=""):
+def stop_conv(conv="", tab="", why="conversation closed"):
     out = []
     with _LOCK:
         ids = [j["id"] for j in _live()
                if (conv and j.get("conv") == conv) or (tab and j.get("tab") == tab)]
     for i in ids:
-        j = stop(i, "conversation closed")
+        j = stop(i, why)
         if j is not None:
             out.append(j["id"])
     return out
@@ -683,7 +692,9 @@ def _text_finished(j, text):
 def _text_fired(j, before, now, changed):
     probe = j.get("probe") or {}
     if probe.get("kind") == "terminal":
-        what = (f"it printed {probe['text']!r}" if probe.get("text")
+        what = ("the command running in it ended (its shell holds it again) "
+                f"without printing {probe['text']!r}" if probe.get("text") and probe.get("ended")
+                else f"it printed {probe['text']!r}" if probe.get("text")
                 else "it spoke: it printed something after being silent" if probe.get("output")
                 else f"it has come to rest (it printed nothing for {j.get('every_s')} s)")
         return (f"[BACKGROUND WATCH] '{j.get('label')}' (job {j['id']}) fired: {what}."
