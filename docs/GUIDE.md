@@ -1540,8 +1540,11 @@ arrives, not by pruning it once a week.
 - **A fact is printer ink.** Every word said is kept in the conversation log
   and recall finds it, so the extractor writes a fact only for who you are or
   something ongoing; a moment of a conversation (a search, a troubleshooting
-  step, the parts of the device being fixed) stays in the log. Lessons ride
-  every turn and are written as sparingly. A fact is a note: when the detail
+  step, the parts of the device being fixed) stays in the log. A lesson rides
+  only into the turns it is for: before each turn the same call that picks
+  the skill reads the whole list of lessons and names the ones that bear on
+  the task, so there can be a hundred without one more line in a turn they
+  have nothing to say to. The rules you dictated ride every turn. A fact is a note: when the detail
   matters, the agent recalls what was actually said.
 - **What reaches a turn.** Only the permanent facts ride the stable top of the
   prompt. The rest come in when the words of your message touch them, in a

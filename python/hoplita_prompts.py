@@ -162,16 +162,17 @@ Judge the task the conversation is on, not the last sentence alone. A short \
 follow-up — a correction, a missing detail, a complaint that something was \
 not done — belongs to the task already under way, and switching skill there \
 is how an assistant loses the thread halfway through a job.
+{skills}{lessons}
+{answer}
+Only the JSON."""
 
+_PICK_SKILLS_PART = """
 These are the assistant's saved SKILLS — recipes its owner wrote for tasks \
 where the generic answer was not good enough:
 
 {index}
 
-Which ONE is FOR this task? Reply with JSON:
-  {{"skill": "<exact title>"}}   or   {{"skill": "NONE"}}
-
-Rules:
+Which ONE is FOR this task? Rules:
   - Match what the task IS, not the words used to ask it. The verbs someone \
 uses to make a request describe the ASKING, not the subject; the subject is \
 what they want to end up knowing or having done. A skill that shares a verb \
@@ -187,7 +188,32 @@ not the assistant.
   - A skill is FOR the task only if its steps could actually be carried out \
 for it: a recipe for driving a browser page is not FOR a question that a \
 plain lookup answers, however close the topic sounds.
-Only the JSON."""
+"""
+
+_PICK_LESSONS_PART = """
+These are LESSONS the assistant learned from its past mistakes, numbered:
+
+{lessons}
+
+Which of them bear on HOW to do this task? Rules:
+  - A lesson applies when the task involves what it is about: the kind of \
+action, tool, material or situation it speaks of, whatever words the message \
+uses. A lesson about acting, checking or reporting applies to every task \
+that acts, checks or reports.
+  - A lesson about a different kind of task does not apply, however general \
+its wording sounds.
+  - Pick every one that applies, and none when none does: a lesson that does \
+not apply is noise in front of the assistant.
+"""
+
+_PICK_ANSWER = {
+    (True, False): """Reply with JSON:
+  {{"skill": "<exact title>"}}   or   {{"skill": "NONE"}}""",
+    (False, True): """Reply with JSON, the numbers of the lessons that apply:
+  {{"lessons": [<numbers>]}}   or   {{"lessons": []}}""",
+    (True, True): """Reply with JSON:
+  {{"skill": "<exact title>" or "NONE", "lessons": [<numbers of the lessons that apply>]}}""",
+}
 
 
 _QA_DELIVERED_ELSEWHERE = (

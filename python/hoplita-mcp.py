@@ -34,7 +34,8 @@ from hoplita_search import (rank_by_words, _norm_words,
                             _SEARCH_STOPS)
 from hoplita_prompts import (_BROWSE_SYSTEM_HINTS, _CURATE_PROMPT,
                              _FACT_DEDUP_PROMPT, _LESSON_MERGE_PROMPT,
-                             _PICK_SKILL_PROMPT, _PRUNE_PROMPT,
+                             _PICK_SKILL_PROMPT, _PICK_SKILLS_PART,
+                             _PICK_LESSONS_PART, _PICK_ANSWER, _PRUNE_PROMPT,
                              _FACT_GATE_PROMPT)
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -2707,7 +2708,7 @@ def _extract_json_block(text, last=False):
     return hits[-1] if hits else None
 
 
-_JSON_CALLERS = {"pick_skill_for": "SKILL-PICK", "_pick": "ESCALATE",
+_JSON_CALLERS = {"pick_skill_for": "SKILL-PICK", "pick_for_turn": "SKILL-PICK", "_pick": "ESCALATE",
                  "_extract_lessons_from_experience": "LESSONS",
                  "_decide_lesson_action": "LESSONS", "curate_memory": "MEMORY-CURATE",
                  "curate_lessons": "LESSONS-MERGE", "curate_fact_dups": "FACTS-DEDUP"}
@@ -15560,9 +15561,41 @@ def _skills_categories():
 
 
 def pick_skill_for(query, tail=None, extra=None):
-    idx = skills_index(extra, query=query)
-    if not idx or not (query or "").strip():
-        return None
+    return pick_for_turn(query, tail, extra, lessons=False)[0]
+
+
+LESSON_PICK_FLOOR = 0.6
+LESSON_PICK_BUDGET = 16000
+
+
+def _lessons_to_pick():
+    floor, budget = LESSON_PICK_FLOOR, LESSON_PICK_BUDGET
+    with _lessons_lock:
+        live = [l for l in _lessons_data if not l.get("stale")
+                and "user_stated" not in (l.get("tags") or [])
+                and (l.get("text") or "").strip()
+                and float(l.get("confidence", 0.5)) >= floor]
+    live.sort(key=lambda l: float(l.get("confidence", 0.5)), reverse=True)
+    out, used = [], 0
+    for l in live:
+        n = len(l["text"][:400]) + 8
+        if used + n > budget and out:
+            break
+        out.append(l)
+        used += n
+    if len(out) < len(live):
+        print(f"[LESSONS] {len(live) - len(out)} lesson(s) past pick_budget_chars "
+              f"were not offered to the picker this turn", file=sys.stderr)
+    return out
+
+
+def pick_for_turn(query, tail=None, extra=None, skill=True, lessons=True):
+    if not (query or "").strip():
+        return None, []
+    idx = skills_index(extra, query=query) if skill else ""
+    pool = _lessons_to_pick() if lessons else []
+    if not idx and not pool:
+        return None, []
     _lines = []
     for m in (tail or [])[-6:]:
         _c = m.get("content", "")
@@ -15573,9 +15606,25 @@ def pick_skill_for(query, tail=None, extra=None):
         if _c and m.get("role") in ("user", "assistant"):
             _lines.append(f"  {m['role']}: {_c[:240]}")
     r = _llm_call_json(_PICK_SKILL_PROMPT.format(
-        query=query[:600], index=idx,
+        query=query[:600],
+        skills=_PICK_SKILLS_PART.format(index=idx) if idx else "",
+        lessons=_PICK_LESSONS_PART.format(lessons="\n".join(
+            f"  {n}. {l['text'][:400]}" for n, l in enumerate(pool, 1))) if pool else "",
+        answer=_PICK_ANSWER[(bool(idx), bool(pool))].replace("{{", "{").replace("}}", "}"),
         tail="\n".join(_lines) or "  (nothing yet: this is the first message)"),
         max_tokens=400, timeout=30, breaker=False, quiet=True)
+    picked = []
+    for v in ((r or {}).get("lessons") or []) if pool else []:
+        try:
+            k = int(v)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= k <= len(pool) and pool[k - 1] not in picked:
+            picked.append(pool[k - 1])
+    return (_resolve_picked_skill(r, extra) if idx else None), picked
+
+
+def _resolve_picked_skill(r, extra):
     title_ = str((r or {}).get("skill", "") or "").strip()
     if not title_ or title_.upper() == "NONE":
         return None
@@ -16467,25 +16516,6 @@ def _code_project_note(path):
 
 def _lessons_blocks():
     lessons = []
-    try:
-        with _lessons_lock:
-            _vivas = [l for l in _lessons_data if not l.get("stale")
-                      and "user_stated" not in (l.get("tags") or [])]
-        _vivas.sort(key=lambda l: float(l.get("confidence", 0.5)),
-                    reverse=True)
-        _budget, _spent = 1400, 0
-        for l in _vivas:
-            if float(l.get("confidence", 0.5)) < 0.6:
-                break
-            _spent += len(l.get("text", "")) + 12
-            if _spent > _budget and lessons:
-                lessons.append({"text": _tr("inject.lessons_truncated",
-                                            n=len(_vivas) - len(lessons)),
-                                "confidence": 1.0})
-                break
-            lessons.append(l)
-    except Exception:
-        lessons = []
     dictated = []
     try:
         _ya = {l.get("id") for l in lessons}
@@ -16509,10 +16539,7 @@ def _lessons_blocks():
                                + ([_tr("inject.rules_truncated", n=_off_rules)]
                                   if _off_rules else []))
                     if dictated else "")
-    _less_block = ("\n".join([_tr("inject.lessons_header")] +
-                              [f"  • ({float(l.get('confidence', 0.5)):.0%}) {l.get('text','')}"
-                               for l in lessons])
-                   if lessons else "")
+    _less_block = ""
     _now_ids = [l.get("id") for l in dictated + lessons if l.get("id")]
     return lessons, dictated, _rules_block, _less_block, _now_ids
 
@@ -16568,11 +16595,6 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
             note("msg.rules_injected", n=len(dictated),
                  what=_injected_names(l.get("text", "") for l in dictated),
                  _full=[l.get("text", "") for l in dictated])
-        if _less_block:
-            out = _inject_block(out, _less_block, stable=True)
-            note("msg.lessons_injected", n=len(lessons),
-                 _full=[f"({float(l.get('confidence', 0.5)):.0%}) {l.get('text','')}"
-                        for l in lessons])
         if _fresh:
             _fb = "\n".join([_tr("inject.lessons_since")] +
                              [f"  • {l.get('text','')}" for l in _fresh])
@@ -16582,14 +16604,24 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
     skills = [dict(s) for s in (pinned_skills or []) if s.get("content")]
     pinned_titles = {s.get("title", "") for s in skills}
     _pskills = _project_skills(code_project)
-    if CONFIG is None or CONFIG.getboolean("SKILLS", "ask_which", fallback=True):
+    _ask_skill = CONFIG is None or CONFIG.getboolean("SKILLS", "ask_which", fallback=True)
+    _ask_less = not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True)
+    if _ask_skill or _ask_less:
         try:
-            _chosen = pick_skill_for(query, messages, extra=_pskills)
+            _chosen, _picked_less = pick_for_turn(query, messages, extra=_pskills,
+                                                  skill=_ask_skill, lessons=_ask_less)
         except Exception as _e:
-            print(f"[SKILLS] could not pick one: {_e}", file=sys.stderr)
-            _chosen = None
+            print(f"[SKILLS] could not pick: {_e}", file=sys.stderr)
+            _chosen, _picked_less = None, []
         if _chosen and _chosen["title"] not in pinned_titles:
             skills.append(_chosen)
+        if _picked_less:
+            _lb = "\n".join([_tr("inject.lessons_header")]
+                             + [f"  • {l.get('text','')}" for l in _picked_less])
+            out = _inject_block(out, _lb, stable=False)
+            _given.append(_lb)
+            note("msg.lessons_injected", n=len(_picked_less),
+                 _full=[l.get("text", "") for l in _picked_less])
     _idx = skills_index(_pskills, query=query)
     if _idx:
         out = _inject_block(out, _tr("inject.skills_index", titles=_idx))
@@ -18387,9 +18419,17 @@ def _engine_memory(query, code_project=""):
                                       + [f"  • {l.get('text', '')}" for l in fresh]))
         elif new is not None:
             new["lessons"] = (rules_b, less_b, ids)
-        top += [b for b in (rules_b, less_b) if b]
+        top += [b for b in (rules_b,) if b]
     except Exception as e:
         print(f"[ENGINE] lessons: {e}", file=sys.stderr)
+    try:
+        if not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True):
+            _picked = pick_for_turn(query, None, skill=False)[1]
+            if _picked:
+                tail.append("\n".join([_tr("inject.lessons_header")]
+                                       + [f"  • {l.get('text', '')}" for l in _picked]))
+    except Exception as e:
+        print(f"[ENGINE] lessons picked: {e}", file=sys.stderr)
     cat = ""
     try:
         if snap is not None and "facts" in snap:
