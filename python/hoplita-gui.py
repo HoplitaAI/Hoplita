@@ -6170,7 +6170,8 @@ enabled = true
             return False
         return w.foreground() == ""
 
-    def _term_until(self, e, text, still, most, speak=None, quiet=False, text_from=None):
+    def _term_until(self, e, text, still, most, speak=None, quiet=False, text_from=None,
+                    seen_sig=None):
         w = e["w"]
         t0 = time.time()
         app = QApplication.instance()
@@ -6178,6 +6179,12 @@ enabled = true
         met = False
         ended = False
         settle_ok = not (text or still or speak is not None) or not self._term_settled(w)
+        if isinstance(speak, int) and not text and not still \
+                and w.foreground() == "" and not w.alt_screen() \
+                and not w.spoke_after(speak):
+            self._tls.term_ended = True
+            self._tls.term_printing = False
+            return False, 0.0, self._term_screen(w)
         looks, last_look, last_seq, printing = 0, t0, w.output_state()[0], False
         full = bool(still) and w.alt_screen()
         _sig = lambda: "\n".join(w.read_screen().split("\n")[:-1])
@@ -6203,8 +6210,11 @@ enabled = true
                     ended = not met
                     break
             elif speak is not None:
-                met = (w.spoke_since_typed() if speak == "typed"
-                       else w.spoke_after(speak))
+                if speak != "typed" and seen_sig is not None and w.alt_screen():
+                    met = self._term_sig(w) != seen_sig
+                else:
+                    met = (w.spoke_since_typed() if speak == "typed"
+                           else w.spoke_after(speak))
                 if met and quiet and time.time() - at < self._TERM_SETTLE_S:
                     met = False
             elif still:
@@ -6265,6 +6275,14 @@ enabled = true
             except Exception as ex:
                 print(f"[WINDOW] {tool}: {ex}", file=sys.stderr)
         threading.Thread(target=work, daemon=True, name="window-call").start()
+
+    @staticmethod
+    def _term_sig(w):
+        return "\n".join(w.read_screen().split("\n")[:-1])
+
+    def _term_handed(self, e):
+        e["seen"] = e["w"].output_offset()
+        e["seen_sig"] = self._term_sig(e["w"]) if e["w"].alt_screen() else None
 
     def _term_state(self, e):
         fg = e["w"].foreground()
@@ -6340,11 +6358,13 @@ enabled = true
             if a.get("until_output"):
                 speak = ("typed" if tool_name == "terminal_type" else
                          _since if isinstance(_since, int) and _since >= 0
-                         else e["w"].output_offset())
+                         else int(e.get("seen") or 0))
             if until_text or until_still or speak is not None:
-                met, waited, screen = self._term_until(e, until_text, until_still,
-                                                       self._term_most(a.get("wait")),
-                                                       speak=speak, text_from=_text_from)
+                met, waited, screen = self._term_until(
+                    e, until_text, until_still, self._term_most(a.get("wait")),
+                    speak=speak, text_from=_text_from,
+                    seen_sig=(e.get("seen_sig") if speak != "typed" and not
+                              (isinstance(_since, int) and _since >= 0) else None))
                 if _since is not None:
                     _more["printed"] = e["w"].output_offset()
                 if until_text and met:
@@ -6353,7 +6373,7 @@ enabled = true
                     _more["ended"] = True
                 if getattr(self._tls, "term_printing", False):
                     _more["still_printing"] = True
-                e["seen"] = e["w"].output_offset()
+                self._term_handed(e)
                 return {"tab": e["n"], "name": self.terminal.label(e),
                         **self._term_state(e), "met": met, "waited_s": waited,
                         "screen": screen, **_more}
@@ -6373,10 +6393,10 @@ enabled = true
                     _more["ended"] = True
                 if getattr(self._tls, "term_printing", False):
                     _more["still_printing"] = True
-                e["seen"] = e["w"].output_offset()
+                self._term_handed(e)
                 return {"tab": e["n"], "name": self.terminal.label(e),
                         **self._term_state(e), "screen": screen, **_more}
-            e["seen"] = e["w"].output_offset()
+            self._term_handed(e)
             return {"tab": e["n"], "name": self.terminal.label(e), **self._term_state(e),
                     "screen": self._term_screen(e["w"]), **_more}
         if tool_name == "run_command":
