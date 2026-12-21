@@ -288,7 +288,7 @@ through it, so there is one meter. Counted at the funnels every call goes throug
 the server says answered. A local server answers with the path of the weights
 file, so the id it was SENT is kept beside it (`sent`, persisted), and `name`
 is the alias of the config's `[MODEL:x]` whose model is that sent id (empty
-when no section names it). Shown by the **📊 Usage** header button.
+when no section names it). Shown by **More → Token usage** on the line above the chat.
 
 ## `GET /memory/autolog` · `POST /memory/autolog/{entry_id}/undo`
 
@@ -519,7 +519,7 @@ The facts as packages and lines, for the memory page's Graph view. A package is 
 - `POST /memory/graph/op` one edit, answered with the graph as above (or `error`): `{op: "move", id, group}` (`""` takes it out of every package) · `{op: "rename", group, to}` (a package and everything in it; moving it inside itself is refused) · `{op: "unpack", group}` (its facts and sub-packages go up one level) · `{op: "link", from, to, label}` (adds, or relabels an existing line) · `{op: "unlink", from, to}` · `{op: "text", id, text}`.
 - `POST /memory/graph/view {positions, folded}` keeps how this machine left the view: `positions` maps `pin:f:<fact id>` or `pin:p:<package path>`, a node put somewhere by hand, to `[x, y]`; `folded` lists the packages shown as their hub alone, as `c:<path>`. Everything else is laid out by the page each time, the same way for the same memory and window.
 - `POST /memory/graph/organize {}` a model proposes packages and lines for the facts that sit in no package yet, and nothing is written: → `{proposal, preview: {path: [texts]}, links_preview: [[text, text, label]]}` (or `message` when there is nothing to arrange). `POST /memory/graph/organize {apply: proposal}` writes it and keeps what it changed so that `POST /memory/graph/undo` can put every fact back as it was.
-- `GET /memory/graph/app` the page; `GET /memory/graph/static/{name}` its files; `GET /memory/graph/i18n` its words (keys `mg.*`).
+- `GET /memory/graph/app` the page (`?still=1` draws it with no moving light); `GET /memory/graph/static/{name}` its files; `GET /memory/graph/i18n` its words (keys `mg.*`).
 
 The prompt's catalogue of facts shows packages as headings with their facts indented under them and a line as `→ label [id]` after its fact; the block of facts for this message is laid out the same way, and holds what the message's words found, then for each find (strongest first) the facts linked to it either way and the rest of its package, then the facts of a package the message names.
 

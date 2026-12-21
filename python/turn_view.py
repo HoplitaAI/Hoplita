@@ -9,11 +9,11 @@ from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
 from hoplita_i18n import t
 
 INK = "#e6edf7"
-LABEL = "#8296b1"
-STAMP = "#64748b"
+LABEL = "#a9b6b5"
+STAMP = "#8a9898"
 BED = "#0b1214"
-PANEL = "#111a2b"
-LINE = "#1f2a44"
+PANEL = "#0b1214"
+LINE = "#1d2f36"
 ERROR = "#f87171"
 
 
@@ -25,7 +25,7 @@ class _Pane(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
         self.title = QLabel(title.upper())
-        self.title.setStyleSheet(f"color:{LABEL}; font-size:11px; font-weight:600; "
+        self.title.setStyleSheet(f"color:{LABEL}; font-size:12px; font-weight:600; "
                                  "letter-spacing:1px;")
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
@@ -34,7 +34,7 @@ class _Pane(QWidget):
         self.text.setPlaceholderText(empty)
         self.text.setStyleSheet(
             f"QPlainTextEdit {{ background:{BED}; color:{INK}; border:1px solid {LINE}; "
-            "border-radius:6px; padding:6px; }")
+            "border-radius:8px; padding:6px; }")
         f = QFont()
         if mono:
             f.setFamilies(["DejaVu Sans Mono", "Menlo", "Consolas", "monospace"])
@@ -65,7 +65,7 @@ class _Pane(QWidget):
 DONE = "#34d399"
 FAILED = "#f87171"
 DOING = "#fbbf24"
-BOX = "#1a2438"
+BOX = "#131f23"
 
 
 def _family(tool):
@@ -82,7 +82,7 @@ def _family(tool):
 
 
 _TINT = {"terminal": "#a78bfa", "search": "#7dd3fc", "web": "#f9a8d4",
-         "file": "#5eead4", "step": "#cbd5e1"}
+         "file": "#5eead4", "step": "#d3dcdb"}
 
 
 class RouteCanvas(QWidget):
@@ -151,7 +151,7 @@ class RouteCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(BED))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#17223a"))
+        p.setBrush(QColor("#131f23"))
         for gx in range(10, self.width(), 18):
             for gy in range(10, self.height(), 18):
                 p.drawEllipse(QPointF(gx, gy), 0.9, 0.9)
@@ -172,7 +172,7 @@ class RouteCanvas(QWidget):
             p.setPen(QColor(LABEL))
             p.drawText(QRectF(self.MARGIN, ty, self.width() - 2 * self.MARGIN, self.LANE_H - 8),
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title.upper())
-            pen = QPen(QColor("#3a4a68"))
+            pen = QPen(QColor("#3f4e4f"))
             pen.setWidthF(1.6)
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -193,8 +193,8 @@ class RouteCanvas(QWidget):
             for (name, sub, status, idx), r in zip(nodes, rects):
                 fam = _family(name)
                 tint = QColor(_TINT[fam])
-                p.setPen(QPen(QColor("#2a3754"), 1))
-                p.setBrush(QColor("#131c2e"))
+                p.setPen(QPen(QColor("#2a4049"), 1))
+                p.setBrush(QColor("#0e171a"))
                 p.drawRoundedRect(r, 10, 10)
                 tile = QRectF(r.left() + 11, r.top() + (r.height() - 32) / 2, 32, 32)
                 bg = QColor(tint)
@@ -236,7 +236,7 @@ class RouteCanvas(QWidget):
                     p.setPen(QColor(STAMP))
                     p.drawText(QRectF(r.right() - 26, r.top() + 5, 20, 16),
                                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, str(idx))
-                p.setPen(QPen(QColor("#4a5b7c"), 1.2))
+                p.setPen(QPen(QColor("#3f4e4f"), 1.2))
                 p.setBrush(QColor(BED))
                 for px in (r.left(), r.right()):
                     p.drawEllipse(QPointF(px, r.center().y()), 4, 4)
@@ -322,7 +322,7 @@ class TurnView(QWidget):
         self.route_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.route_button.setToolTip(t("tu.route_tip"))
         self.route_button.setStyleSheet(
-            f"QToolButton {{ color:{LABEL}; border:1px solid {LINE}; border-radius:6px; "
+            f"QToolButton {{ color:{LABEL}; border:1px solid {LINE}; border-radius:8px; "
             f"font-size:12px; padding:2px 8px; }} QToolButton:hover {{ color:{INK}; }} "
             f"QToolButton:checked {{ color:{INK}; background:{BOX}; }}")
         self.route_button.toggled.connect(self._route_view)
@@ -340,12 +340,12 @@ class TurnView(QWidget):
         self.route_scroll.setWidget(self.route_canvas)
         self.route_scroll.setWidgetResizable(True)
         self.route_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.route_scroll.setStyleSheet(f"QScrollArea{{background:{BED};border:1px solid {LINE};border-radius:10px;}}")
+        self.route_scroll.setStyleSheet(f"QScrollArea{{background:{BED};border:1px solid {LINE};border-radius:8px;}}")
         rl.addWidget(self.route_scroll, 1)
         keep = QHBoxLayout()
         keep.setSpacing(6)
         self.keep_line = QLabel("")
-        self.keep_line.setStyleSheet(f"color:{LABEL}; font-size:11px;")
+        self.keep_line.setStyleSheet(f"color:{LABEL}; font-size:12px;")
         self.keep_line.setWordWrap(True)
         keep.addWidget(self.keep_line, 1)
         self.keep_buttons = {}
@@ -356,7 +356,7 @@ class TurnView(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(
                 f"QToolButton {{ color:{INK}; background:{BOX}; border:1px solid {LINE}; "
-                f"border-radius:6px; padding:3px 10px; font-size:12px; }} "
+                f"border-radius:8px; padding:3px 10px; font-size:12px; }} "
                 f"QToolButton:hover {{ border-color:{LABEL}; }} "
                 f"QToolButton:disabled {{ color:{STAMP}; }}")
             b.clicked.connect(lambda _=False, k=kind: self.save_chain.emit(k))

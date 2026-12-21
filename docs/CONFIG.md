@@ -10,13 +10,13 @@ The file lives in the install's home (see `HOPLITA_HOME` below). Start from `con
   - **The base** is the pool model elected with `[MODELS] base = <alias>`; its empty fields fill from the literal `[API]`. With nothing elected, `[API]` alone is the base.
   - **A role** (`[BROWSER] model`, `[MEMORY] model`, `[CHAT] planner_model`…) that names a pool **alias** runs on that whole pool model (its own `base_url`/`api_key` are then ignored). A raw model id still works: that id, on the base's server.
   - **Any other section's** empty `base_url`/`api_key`/`model` fill from the base.
-- **Visual editor**: the «Configuration» button in the header. See «The dialog» right below.
+- **Visual editor**: **Configuration**, at the foot of the left column. See «The dialog» right below.
 
 ## The dialog: the basic path and the fine one
 
 **Basic — what anyone who has used an agent fills in, and can live on for good.** The dialog opens on **Models**:
 
-1. **Your models** — one line per model: its name, the model id, the server, whether it sees images, whether it is on, and a blue **BASE** badge on the base. ✎ opens its details with plain labels (Model, Server (URL), Key, Context, What it is good at, Does it see images?, Extra options), 🔌 checks it answers, 🗑 removes it. **＋ Add model**, fill model + URL + key: done. **There is always a base while any model is on**: the first model you add IS the base with no other click, and a base you switch off moves to the first active model, in sight. With no model at all, saving says so in one sentence.
+1. **Your models** — one line per model: its name, the model id, the server, whether it sees images, whether it is on, and a blue **BASE** badge on the base. The pencil opens its details with plain labels (Model, Server (URL), Key, Context, What it is good at, Does it see images?, Extra options), the plug checks it answers, the bin removes it. **＋ Add model**, fill model + URL + key: done. **There is always a base while any model is on**: the first model you add IS the base with no other click, and a base you switch off moves to the first active model, in sight. With no model at all, saving says so in one sentence.
 2. **Who uses which model** — every decision about models in one place: the base; «Pick by itself» (the router); Browser and Backup browser; Background work; Planner; Answer reviewer; Takes over when stuck; Vision (describes pictures). Each is a picker over your models whose first entry names its default in words («= the base model (my-model)», «= the conversation's»). The desktop hands run on the conversation's model, as the dialog states.
 3. **Pictures** — the picture model on its own server (Server, Model, Key, Size, Max wait).
 
@@ -36,6 +36,7 @@ Everything else follows the base on its own; the other tabs carry sane defaults.
 |---|---|---|---|
 | `language` | text | `en` | UI language: `es` · `en` |
 | `motd_seen` | text | — | Internal: last server notice already shown |
+| `effects` | bool | `true` | What moves in the window: the hoplite of an empty conversation, the short light at the top edge while something works out of sight and when it ends, and the light that runs through the Machine, the Tabs page and the memory graph. `false` leaves them still, drawn whole |
 | `log_tools_to_notes` | bool | `true` | Auto-log every action tool into the `cmd_log` note category (audit trail, ring-buffered at 300, never semantically indexed) |
 | `quit_stops_mcp` | bool | `true` | Quitting from the tray also shuts the MCP down, cleanly (it closes the vault and exits — never killed mid-write). On Windows the shortcut starts it with no console, so without this there is no way to stop it short of the task manager. Set to `false` only if you share one MCP between several faces at once |
 

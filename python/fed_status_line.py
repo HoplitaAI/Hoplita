@@ -6,7 +6,7 @@ from federation_widget import _size, plan_summary
 from hoplita_i18n import t
 
 _LEVEL_COL = ("#38bdf8", "#f5b800", "#ef4444")
-_LEVEL_EDGE = ("#1f2a3d", "#f5b800", "#ef4444")
+_LEVEL_EDGE = ("#131f23", "#f5b800", "#ef4444")
 
 
 def meters(data):
@@ -54,7 +54,7 @@ class _Bar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#243047"))
+        p.setBrush(QColor("#1d2f36"))
         p.drawRoundedRect(QRectF(0, 0, self.width(), 6), 3, 3)
         if self.frac > 0:
             p.setBrush(self.col)
@@ -98,7 +98,7 @@ class _Meter(QWidget):
         self.name.setText(t(key))
         self.val.setText(f"{fmt(used)} / {fmt(limit) if limit else '∞'}")
         col = _LEVEL_COL[level]
-        self.val.setStyleSheet(f"color:{col if level else '#cbd5e1'}; "
+        self.val.setStyleSheet(f"color:{col if level else '#d3dcdb'}; "
                                f"font-weight:{700 if level else 400};")
         self.bar.setVisible(bool(limit))
         if limit:
@@ -121,7 +121,7 @@ class FedStatusLine(QWidget):
         h.addWidget(self.who)
         self.tier = _ElideLabel()
         self.tier.setObjectName("fed_tier")
-        h.addWidget(self.tier)
+        h.addWidget(self.tier, 0, Qt.AlignmentFlag.AlignVCenter)
         self.lend = _ElideLabel()
         self.lend.setObjectName("fed_lend")
         self.lend.setVisible(False)
@@ -145,16 +145,51 @@ class FedStatusLine(QWidget):
             self.clicked.emit()
         super().mouseReleaseEvent(ev)
 
+    def _fit(self):
+        tail = [self.tail.itemAt(i).widget() for i in range(self.tail.count())]
+        for b in tail:
+            b.ensurePolished()
+            b.setVisible(True)
+        shown = [m for m in self.meter_w if getattr(m, "level", -1) >= 0]
+        for m in shown:
+            m.setVisible(True)
+        gap = self.layout().spacing()
+        room = (self.width() - 24 - sum(b.sizeHint().width() + self.tail.spacing() for b in tail)
+                - sum(w.sizeHint().width() + gap for w in (self.who, self.tier, self.lend,
+                                                           self.note) if not w.isHidden()))
+        need = sum(m.sizeHint().width() + gap for m in shown)
+        for m in reversed(shown):
+            if need <= room:
+                break
+            if m.level == 0:
+                need -= m.sizeHint().width() + gap
+                m.setVisible(False)
+        room -= need
+        spare = sorted((b for b in tail if b.property("spare")),
+                       key=lambda b: (bool(b.property("keep")), -b.property("spare")))
+        for b in spare:
+            if room >= 0:
+                break
+            room += b.sizeHint().width() + self.tail.spacing()
+            b.setVisible(False)
+
+    def refit(self):
+        self._fit()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._fit()
+
     def _style(self, edge):
         self.setStyleSheet(
-            f"#fed_status {{ background:#0f1626; border-bottom:1px solid {edge}; }} "
-            f"#fed_status QLabel {{ color:#94a3b8; background:transparent; "
+            f"#fed_status {{ background:#0b1214; border-bottom:1px solid {edge}; }} "
+            f"#fed_status QLabel {{ color:#a9b6b5; background:transparent; "
             f"font-size:13px; }} "
-            f"#fed_who {{ color:#cbd5e1; }} "
+            f"#fed_who {{ color:#d3dcdb; }} "
             f"#fed_status #fed_tier {{ color:#e9d5ff; background:#31184d; "
             f"border-radius:8px; "
             f"padding:1px 9px; font-weight:700; font-size:12px; }} "
-            f"#fed_status #fed_lend {{ color:#e6edf7; background:#14324a; "
+            f"#fed_status #fed_lend {{ color:#e6edf7; background:#1d2f36; "
             f"border-radius:8px; padding:1px 9px; font-size:12px; }}")
 
     def set_quota(self, data, handle="", server=""):
@@ -182,11 +217,11 @@ class FedStatusLine(QWidget):
             lay.insertWidget(self._meters_at + len(self.meter_w), m)
             self.meter_w.append(m)
         for i, m in enumerate(self.meter_w):
+            m.level = rows[i][4] if i < len(rows) else -1
             if i < len(rows):
                 m.paint(*rows[i])
-                m.setVisible(True)
-            else:
-                m.setVisible(False)
+            m.setVisible(i < len(rows))
+        self._fit()
         self._style(_LEVEL_EDGE[self.level])
         tip = {"unfederated": t("fedline.unfederated_tip"),
                "unreachable": t("fedline.unreachable_tip",

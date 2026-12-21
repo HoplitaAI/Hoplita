@@ -24,7 +24,7 @@ class FenceDialog(QDialog):
         self.setStyleSheet("QDialog { background:#0b1214; } "
                            "QCheckBox { color:#e6edf7; } "
                            "QListWidget { background:#0f1a1e; color:#e6edf7; "
-                           "border:1px solid #22313a; border-radius:6px; }")
+                           "border:1px solid #1d2f36; border-radius:8px; }")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 12)
         lay.setSpacing(10)
@@ -33,7 +33,7 @@ class FenceDialog(QDialog):
         lay.addWidget(head)
         hint = QLabel(t("fence.hint"))
         hint.setWordWrap(True)
-        hint.setStyleSheet(f"color:#8b99b0; font-size:{_FS_DESC}px;")
+        hint.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         lay.addWidget(hint)
         if not self._state.get("ok"):
             warn = QLabel("⚠ " + t("fence.unavailable", why=self._state.get("why") or "?"))
@@ -44,7 +44,7 @@ class FenceDialog(QDialog):
         self.on.setChecked(bool(fence))
         lay.addWidget(self.on)
         lbl = QLabel(t("fence.folders"))
-        lbl.setStyleSheet(f"color:#cbd5e1; font-size:{_FS_DESC}px;")
+        lbl.setStyleSheet(f"color:#d3dcdb; font-size:{_FS_DESC}px;")
         lay.addWidget(lbl)
         self.folders = QListWidget()
         for p in fence.get("write") or []:
@@ -52,7 +52,7 @@ class FenceDialog(QDialog):
         lay.addWidget(self.folders, 1)
         always = QLabel(t("fence.always", project=project or t("fence.no_project")))
         always.setWordWrap(True)
-        always.setStyleSheet(f"color:#8b99b0; font-size:{_FS_DESC}px;")
+        always.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         lay.addWidget(always)
         frow = QHBoxLayout()
         b_add = QPushButton(t("fence.add"))
@@ -77,7 +77,7 @@ class FenceDialog(QDialog):
         lay.addWidget(self.net)
         note = QLabel(t("fence.restart_note"))
         note.setWordWrap(True)
-        note.setStyleSheet(f"color:#8b99b0; font-size:{_FS_DESC}px;")
+        note.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         lay.addWidget(note)
         row = QHBoxLayout()
         row.addStretch()

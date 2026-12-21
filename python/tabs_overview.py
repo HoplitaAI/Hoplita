@@ -1,25 +1,30 @@
+import math
 import time
 
-from PyQt6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
+from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QLinearGradient, QPainter,
+                         QPainterPath, QPen, QRadialGradient, QRegion)
 from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QScrollArea,
                              QSizePolicy, QSplitter, QToolTip, QVBoxLayout,
                              QWidget)
 
+import living
 from hoplita_i18n import t
 
 _INK = "#e6edf7"
 _RAIL = "#2a4049"
-_CROSS = "#8796ad"
+_CROSS = "#a9b6b5"
 _CROSS_HOT = "#f87171"
 _CROSS_BED = "#3a1d24"
 _STATE_COL = {"working": "#38bdf8", "waiting": "#f5b800",
-              "ended": "#64748b", "idle": "#64748b"}
+              "ended": "#8a9898", "idle": "#8a9898"}
 _MAX_LINES = 24
 _FRAME_MS = 33
 _TURN_S = 1.1
 _LAND_S = 0.6
-_SETTLE_S = 0.45
+_SETTLE_S = 0.7
+_BEATS_S = 18.0
+_WAVE_S = 0.9
 _SLIDE_PX = 10
 _PLAIN_SPIN = "◐"
 
@@ -67,6 +72,17 @@ def draw_arc(p, cx, cy, r, colour, now, width=1.6):
                   Qt.PenCapStyle.RoundCap))
     start = -int(((now % _TURN_S) / _TURN_S) * 360 * 16)
     p.drawArc(rect, start, -270 * 16)
+
+
+def draw_spot(p, x, y, r, colour, alpha):
+    g = QRadialGradient(QPointF(x, y), r)
+    g.setColorAt(0.0, _tint("#ffffff", alpha))
+    g.setColorAt(0.22, _tint(colour, alpha))
+    g.setColorAt(0.5, _tint(colour, alpha * 0.28))
+    g.setColorAt(1.0, _tint(colour, 0.0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(g)
+    p.drawEllipse(QPointF(x, y), r, r)
 
 
 def line_key(line):
@@ -170,9 +186,49 @@ class _Tree(QWidget):
     def frame(self, now):
         self._now = now
         for i, r in enumerate(self._recs):
-            if r["spin"] or now - r["born"] < _LAND_S or \
-                    (r["settled"] and now - r["settled"] < _SETTLE_S):
-                self.update(self._line_rect(i))
+            settling = r["settled"] and now - r["settled"] < _SETTLE_S
+            if r["spin"] or now - r["born"] < _LAND_S or settling:
+                rect = self._line_rect(i)
+                if settling and living.ENABLED:
+                    rect = rect.adjusted(0, -self._lh, 0, self._lh)
+                self.update(rect)
+            if r["spin"] and living.ENABLED:
+                way = self._way(i)
+                if way:
+                    x, y0, y1, _gx = way
+                    self.update(QRect(int(x) - 9, int(y0) - 9, 18, int(y1 - y0) + 18))
+
+    def _way(self, i):
+        prefix = str(self._recs[i].get("prefix") or "")
+        col = len(prefix) - 3
+        if col < 0:
+            return None
+        j = next((j for j in range(i - 1, -1, -1)
+                  if len(str(self._recs[j].get("prefix") or "")) <= col), None)
+        if j is None:
+            return None
+        x = self._fm.horizontalAdvance(prefix[:col]) + self._cell / 2.0
+        gx = self._fm.horizontalAdvance(prefix) + self._cell / 2.0
+        return x, (j + 0.8) * self._lh, (i + 0.5) * self._lh, gx
+
+    def _paint_ways(self, p, now):
+        for i, r in enumerate(self._recs):
+            way = self._way(i) if r["spin"] else None
+            if way is None:
+                continue
+            x, y0, y1, gx = way
+            down, across = y1 - y0, max(0.0, gx - 5.0 - x)
+            whole = down + across
+            colour = r.get("color") or "#38bdf8"
+            lap = max(0.9, whole / 170.0)
+            for k in range(2):
+                head = ((now / lap + k / 2.0 + i * 0.37) % 1.0) * whole
+                for j in range(9):
+                    at = head - j * 3.4
+                    if at < 0:
+                        break
+                    px, py = (x, y0 + at) if at <= down else (x + at - down, y1)
+                    draw_spot(p, px, py, 7.0 - 0.45 * j, colour, 0.95 * (1.0 - j / 9.0) ** 1.5)
 
     def _split(self, r, avail):
         text = str(r.get("text") or "")
@@ -221,13 +277,20 @@ class _Tree(QWidget):
             y = i * lh
             if not region.intersects(QRect(0, y, w, lh)):
                 continue
-            colour = r.get("color") or "#cbd5e1"
+            colour = r.get("color") or "#d3dcdb"
             land = _ease_out((now - r["born"]) / _LAND_S)
             settle = _ease_out((now - r["settled"]) / _SETTLE_S) if r["settled"] else 1.0
             if land < 1.0:
                 p.fillRect(QRectF(0, y, w, lh), _tint(colour, 0.20 * (1.0 - land)))
             elif settle < 1.0:
                 p.fillRect(QRectF(0, y, w, lh), _tint(colour, 0.14 * (1.0 - settle)))
+            elif r["spin"] and living.ENABLED:
+                at = ((now * 0.42 + i * 0.13) % 1.0) * (w + 260) - 130
+                g = QLinearGradient(at - 130, 0, at + 130, 0)
+                g.setColorAt(0.0, _tint(colour, 0.0))
+                g.setColorAt(0.5, _tint(colour, 0.20))
+                g.setColorAt(1.0, _tint(colour, 0.0))
+                p.fillRect(QRectF(0, y, w, lh), g)
             x = _SLIDE_PX * (1.0 - land)
             prefix = str(r.get("prefix") or "")
             if prefix:
@@ -272,6 +335,17 @@ class _Tree(QWidget):
                     p.drawEllipse(d)
                 p.setPen(QColor(_CROSS_HOT if hot else _CROSS))
                 p.drawText(QRectF(cr), Qt.AlignmentFlag.AlignCenter, "✕")
+        if living.ENABLED:
+            self._paint_ways(p, now)
+            for i, r in enumerate(self._recs):
+                f = (now - r["settled"]) / _SETTLE_S if r["settled"] else 1.0
+                if f < 1.0:
+                    x = fm.horizontalAdvance(str(r.get("prefix") or "")) + self._cell / 2.0
+                    y, colour = (i + 0.5) * lh, r.get("color") or "#d3dcdb"
+                    draw_spot(p, x, y, 16.0, colour, 0.8 * (1.0 - f) ** 2)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.setPen(QPen(_tint(colour, 0.9 * (1.0 - f)), 2.0 * (1.0 - f) + 0.3))
+                    p.drawEllipse(QPointF(x, y), 4 + 20 * _ease_out(f), 4 + 20 * _ease_out(f))
         p.end()
 
     def _hit(self, pos):
@@ -373,6 +447,7 @@ class _Card(QFrame):
         self._skin = None
         self._state = "idle"
         self._texts = {}
+        self.light = living.EdgeLight(self, 1.5, 8)
 
     def _set(self, label, text):
         if self._texts.get(label) != text:
@@ -386,6 +461,16 @@ class _Card(QFrame):
         if self._state == "working":
             self.spin.frame(now)
         self.tree.frame(now)
+        if self.light.on and living.ENABLED:
+            self.light.step()
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        if self.light.on and living.ENABLED:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self.light.paint(p)
+            p.end()
 
     def mouseReleaseEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton:
@@ -395,23 +480,24 @@ class _Card(QFrame):
     def paint(self, row, now):
         st = row.get("state", "idle")
         col = row.get("color") or "#3b82f6"
-        scol = _STATE_COL.get(st, "#64748b")
+        scol = _STATE_COL.get(st, "#8a9898")
         skin = (st, col, bool(row.get("active")))
         if skin != self._skin:
             self._skin = skin
             self.setStyleSheet(
-                f"#ovwCard {{ background:#111a2b; border:1px solid "
-                f"{_INK if row.get('active') else '#1f2a3d'}; "
+                f"#ovwCard {{ background:#0b1214; border:1px solid "
+                f"{_INK if row.get('active') else '#131f23'}; "
                 f"border-left:3px solid {col}; border-radius:8px; }} "
-                f"#ovwCard:hover {{ background:#16223a; }} "
+                f"#ovwCard:hover {{ background:#131f23; }} "
                 f"#ovwCard QLabel {{ background:transparent; border:none; }} "
                 f"#ovwTitle {{ color:{_INK}; font-size:14px; font-weight:600; }} "
                 f"#ovwState {{ color:{scol}; font-size:13px; font-weight:600; }} "
                 f"#ovwWhen {{ color:{scol}; font-size:12px; }} "
-                f"#ovw_job, #ovw_goal {{ color:#cbd5e1; font-size:12px; }} "
+                f"#ovw_job, #ovw_goal {{ color:#d3dcdb; font-size:12px; }} "
                 f"#ovw_last {{ color:{_INK}; font-size:12px; }} "
-                f"#ovw_foot {{ color:#7c8ba1; font-size:12px; }}")
+                f"#ovw_foot {{ color:#a9b6b5; font-size:12px; }}")
         self._state = st
+        self.light.on = st == "working"
         self.spin.setVisible(st == "working")
         glyph = {"waiting": "⏸ ", "ended": "⏹ ", "idle": "· "}.get(st, "")
         self._set(self.state, f"{glyph}{t('ovw.state_' + st)}")
@@ -459,7 +545,7 @@ class _Row(QFrame):
         self.spin = _Spin()
         self.mark = QLabel()
         self.mark.setObjectName("ovwRowMark")
-        self.mark.setFixedWidth(16)
+        self.mark.setFixedSize(16, 16)
         self.title = QLabel()
         self.title.setObjectName("ovwRowTitle")
         self.title.setTextFormat(Qt.TextFormat.PlainText)
@@ -475,6 +561,11 @@ class _Row(QFrame):
         self._state = "idle"
         self._texts = {}
         self._title = ""
+        self._colour = "#3b82f6"
+        self._beats = []
+        self._calls = None
+        self._ended = 0.0
+        self._now = 0.0
 
     def _set(self, label, text):
         if self._texts.get(label) != text:
@@ -484,20 +575,23 @@ class _Row(QFrame):
     def paint(self, row, picked, now):
         st = row.get("state", "idle")
         col = row.get("color") or "#3b82f6"
-        scol = _STATE_COL.get(st, "#64748b")
+        scol = _STATE_COL.get(st, "#8a9898")
         skin = (st, col, picked)
         if skin != self._skin:
             self._skin = skin
             self.setStyleSheet(
-                f"#ovwRow {{ background:{'#16223a' if picked else '#111a2b'}; border:1px solid "
-                f"{_INK if picked else '#1f2a3d'}; border-left:3px solid {col}; "
+                f"#ovwRow {{ background:{'#131f23' if picked else '#0b1214'}; border:1px solid "
+                f"{_INK if picked else '#131f23'}; border-left:3px solid {col}; "
                 f"border-radius:8px; }} "
-                f"#ovwRow:hover {{ background:#16223a; }} "
+                f"#ovwRow:hover {{ background:#131f23; }} "
                 f"#ovwRow QLabel {{ background:transparent; border:none; }} "
                 f"#ovwRowTitle {{ color:{_INK}; font-size:13px; font-weight:600; }} "
                 f"#ovwRowMark {{ color:{scol}; font-size:13px; }} "
-                f"#ovwRowWhen {{ color:{scol}; font-size:11px; }}")
-        self._state = st
+                f"#ovwRowWhen {{ color:{scol}; font-size:12px; }}")
+        if self._state == "working" and st != "working" and living.ENABLED:
+            self._ended = now
+        self._state, self._colour = st, col
+        self._feel(row.get("tree") or [], now)
         self.spin.setVisible(st == "working")
         self.mark.setVisible(st != "working")
         self._set(self.mark, {"waiting": "⏸", "ended": "⏹"}.get(st, "·"))
@@ -518,12 +612,89 @@ class _Row(QFrame):
         super().resizeEvent(ev)
         self._fit_title()
 
+    def _feel(self, lines, now):
+        seen = {line_key(x): (x.get("glyph") == "spin", x.get("color") or "#d3dcdb",
+                              x.get("glyph") == "✗")
+                for x in lines if isinstance(x, dict) and x.get("kind") in ("step", "agent_step")}
+        was, self._calls = self._calls, seen
+        if was is None:
+            return
+        for k, (runs, colour, failed) in seen.items():
+            if k not in was:
+                self._beats.append((now, "#ff7a45" if failed else colour, 1.0))
+            elif was[k][0] and not runs:
+                self._beats.append((now, "#ff7a45" if failed else "#9fe08a", 0.7))
+        self._beats = [b for b in self._beats if now - b[0] < _BEATS_S][-60:]
+
     def moving(self, now):
-        return self._state == "working"
+        return self._state == "working" or now - self._ended < _WAVE_S
 
     def frame(self, now):
+        self._now = now
         if self._state == "working":
             self.spin.frame(now)
+        if living.ENABLED:
+            self.update()
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        if not living.ENABLED:
+            return
+        now, w, h = self._now, self.width(), self.height()
+        since = now - self._ended
+        if self._state != "working" and not 0 <= since < _WAVE_S:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self._state == "working":
+            g = QLinearGradient(0, 0, 46, 0)
+            g.setColorAt(0.0, _tint(self._colour, 0.30 + 0.10 * math.sin(now * 2.6)))
+            g.setColorAt(1.0, _tint(self._colour, 0.0))
+            p.fillRect(QRectF(1, 1, 46, h - 2), g)
+            draw_spot(p, 2, h - (now * 0.7 % 1.0) * h, 13, self._colour, 0.95)
+            self._paint_pulse(p, now)
+        else:
+            f = since / _WAVE_S
+            at = _ease_out(f) * (w + 120) - 60
+            g = QLinearGradient(at - 90, 0, at + 26, 0)
+            g.setColorAt(0.0, _tint("#beffec", 0.0))
+            g.setColorAt(0.8, _tint("#beffec", 0.42 * (1.0 - f)))
+            g.setColorAt(1.0, _tint("#beffec", 0.0))
+            p.fillRect(QRectF(1, 1, w - 2, h - 2), g)
+        p.end()
+
+    def _paint_pulse(self, p, now):
+        words = QFontMetricsF(self.when.font()).horizontalAdvance(self.when.text())
+        x0 = self.when.x() + 24 + words + 14
+        x1 = self.width() - 14.0
+        if x1 - x0 < 24:
+            return
+        y = self.when.geometry().center().y() + 1.0
+        speed = (x1 - x0) / _BEATS_S
+        beats = [(x1 - (now - at) * speed, c, tall) for at, c, tall in self._beats
+                 if now - at < _BEATS_S]
+        path = QPainterPath()
+        n = int((x1 - x0) / 1.5)
+        for i in range(n + 1):
+            x = x0 + i * (x1 - x0) / n
+            when = now - (x1 - x) / speed
+            v = 1.3 * math.sin(when * 5.1) * math.sin(when * 1.7)
+            for bx, _c, tall in beats:
+                d = (x - bx) / 2.2
+                if abs(d) < 4:
+                    v += tall * 9.0 * (math.exp(-d * d) - 0.45 * math.exp(-(d - 1.9) ** 2))
+            (path.lineTo if i else path.moveTo)(x, y - v)
+        g = QLinearGradient(x0, 0, x1, 0)
+        g.setColorAt(0.0, _tint(self._colour, 0.0))
+        g.setColorAt(0.5, _tint(self._colour, 0.55))
+        g.setColorAt(1.0, _tint(_INK, 1.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(g, 1.4))
+        p.drawPath(path)
+        for bx, c, tall in beats:
+            a = (bx - x0) / (x1 - x0)
+            draw_spot(p, bx, y - tall * 8.0, 8.0, c, 0.95 * max(0.0, a) ** 0.6)
+        draw_spot(p, x1, y - 1.3 * math.sin(now * 5.1) * math.sin(now * 1.7), 9.0, self._colour, 1.0)
 
     def mouseReleaseEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton:
@@ -550,7 +721,7 @@ class TabsOverview(QWidget):
         outer.setSpacing(10)
         self.head = QLabel()
         self.head.setObjectName("ovwHead")
-        self.head.setStyleSheet(f"QLabel {{ color:{_INK}; font-size:15px; "
+        self.head.setStyleSheet(f"QLabel {{ color:{_INK}; font-size:16px; "
                                 "font-weight:600; background:transparent; }")
         outer.addWidget(self.head)
         self.sub = QLabel(t("ovw.sub"))
@@ -669,7 +840,7 @@ class TabsOverview(QWidget):
         for r in rows:
             self.rows_w[r["id"]].paint(r, r["id"] == self.picked, now)
             self.cards[r["id"]].paint(r, now)
-        if any(c.moving(now) for c in self.cards.values()):
+        if any(w.moving(now) for d in (self.cards, self.rows_w) for w in d.values()):
             if not self._pulse.isActive():
                 self._pulse.start()
         else:

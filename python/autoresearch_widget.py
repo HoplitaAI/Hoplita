@@ -23,47 +23,47 @@ MEMBERS_EVERY = 4
 
 _BG = "#0b1214"
 _PANEL = "#070c0d"
-_RAISED = "#111c2e"
+_RAISED = "#0b1214"
 _LINE = "#0e171a"
 _LINE_STRONG = "#1d2f36"
-_INK = "#e2e8f0"
+_INK = "#e9efee"
 _INK_STRONG = "#f8fafc"
-_INK_SOFT = "#cbd5e1"
+_INK_SOFT = "#d3dcdb"
 _OK = "#10b981"
 _OK_SOFT = "#6ee7b7"
 _WARN = "#f59e0b"
 _BAD = "#f87171"
-_DIM = "#64748b"
+_DIM = "#8a9898"
 _MONO = "'JetBrains Mono','DejaVu Sans Mono','Menlo','Consolas',monospace"
 
-_CHIP = ("QPushButton { background:#0e171a; color:#e2e8f0; "
+_CHIP = ("QPushButton { background:#0e171a; color:#e9efee; "
          "border:1px solid #1d2f36; border-radius:8px; padding:6px 14px; "
          "font-size:12px; font-weight:600; }"
          "QPushButton:hover { background:#1d2f36; color:#f8fafc; }"
-         "QPushButton:disabled { background:#070c0d; color:#64748b; }")
+         "QPushButton:disabled { background:#070c0d; color:#8a9898; }")
 _CHIP_GO = ("QPushButton { background:#064e3b; color:#d1fae5; "
             "border:1px solid #047857; border-radius:8px; padding:6px 16px; "
             "font-size:12px; font-weight:700; }"
             "QPushButton:hover { background:#047857; color:#ecfdf5; }"
-            "QPushButton:disabled { background:#070c0d; color:#64748b; border-color:#0e171a; }")
+            "QPushButton:disabled { background:#070c0d; color:#8a9898; border-color:#0e171a; }")
 _CHIP_DANGER = ("QPushButton { background:#3f1d1d; color:#fecaca; "
                 "border:1px solid #7f1d1d; border-radius:8px; padding:6px 14px; "
                 "font-size:12px; font-weight:600; }"
                 "QPushButton:hover { background:#7f1d1d; color:#fee2e2; }"
-                "QPushButton:disabled { background:#070c0d; color:#64748b; }")
-_LINK = ("QPushButton { background:transparent; color:#94a3b8; border:none; "
+                "QPushButton:disabled { background:#070c0d; color:#8a9898; }")
+_LINK = ("QPushButton { background:transparent; color:#a9b6b5; border:none; "
          "padding:4px 2px; font-size:12px; font-weight:600; text-align:left; }"
          "QPushButton:hover { color:#f8fafc; }")
 _TABS = ("QTabWidget::pane { border:none; background:transparent; top:0px; }"
-         "QTabBar::tab { background:transparent; color:#94a3b8; "
-         "padding:10px 16px; font-weight:600; font-size:12.5px; "
+         "QTabBar::tab { background:transparent; color:#a9b6b5; "
+         "padding:10px 16px; font-weight:600; font-size:13px; "
          "border:none; border-bottom:2px solid transparent; }"
          "QTabBar::tab:selected { color:#f8fafc; border-bottom:2px solid #eecb88; }"
          "QTabBar::tab:hover { color:#f1f5f9; }")
 _SUBTABS = ("QTabWidget::pane { border:1px solid #0e171a; border-radius:8px; "
             "background:#070c0d; top:-1px; }"
-            "QTabBar::tab { background:transparent; color:#94a3b8; padding:6px 12px; "
-            "font-size:11.5px; font-weight:600; border:none; "
+            "QTabBar::tab { background:transparent; color:#a9b6b5; padding:6px 12px; "
+            "font-size:12px; font-weight:600; border:none; "
             "border-bottom:2px solid transparent; }"
             "QTabBar::tab:selected { color:#f8fafc; border-bottom:2px solid #eecb88; }"
             "QTabBar::tab:hover { color:#f1f5f9; }")
@@ -76,25 +76,25 @@ _SCROLL = ("QScrollBar:vertical { background:transparent; width:8px; margin:0; }
            "QScrollBar::handle:horizontal { background:#1d2f36; border-radius:4px; min-width:28px; }"
            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; border:none; }")
 _LIST = ("QListWidget { background:#070c0d; border:1px solid #0e171a; border-radius:8px; "
-         "outline:none; color:#e2e8f0; font-size:12.5px; }"
-         "QListWidget::item { padding:7px 9px; border-bottom:1px solid #16213a; }"
-         "QListWidget::item:selected { background:#14324f; color:#f8fafc; }"
-         "QListWidget::item:hover:!selected { background:#131f35; }" + _SCROLL)
+         "outline:none; color:#e9efee; font-size:13px; }"
+         "QListWidget::item { padding:7px 9px; border-bottom:1px solid #131f23; }"
+         "QListWidget::item:selected { background:#1d2f36; color:#f8fafc; }"
+         "QListWidget::item:hover:!selected { background:#0e171a; }" + _SCROLL)
 _FIELD = ("QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit { "
           "background:#070c0d; color:#f1f5f9; border:1px solid #1d2f36; "
-          "border-radius:6px; padding:5px 8px; font-size:12.5px; }"
+          "border-radius:8px; padding:5px 8px; font-size:13px; }"
           "QLineEdit:focus, QPlainTextEdit:focus { border-color:#10b981; }"
           "QComboBox { combobox-popup:0; }"
           "QComboBox QAbstractItemView { background:#0e171a; color:#f1f5f9; "
           "border:1px solid #1d2f36; outline:none; "
-          "selection-background-color:#14324f; selection-color:#f8fafc; padding:3px; }"
+          "selection-background-color:#1d2f36; selection-color:#f8fafc; padding:3px; }"
           "QComboBox QAbstractItemView::item { min-height:26px; padding:0 8px; }"
-          "QCheckBox { color:#f1f5f9; font-size:12.5px; }"
+          "QCheckBox { color:#f1f5f9; font-size:13px; }"
           "QCheckBox::indicator { width:15px; height:15px; border:1px solid #2a4049; "
           "border-radius:4px; background:#070c0d; }"
           "QCheckBox::indicator:checked { background:#10b981; border-color:#10b981; }")
 _CARD = ("QFrame#{name} {{ background:#070c0d; border:1px solid #0e171a; "
-         "border-radius:10px; }}")
+         "border-radius:8px; }}")
 
 
 def _list():
@@ -228,7 +228,7 @@ def _status_word(s):
 
 
 _MARK = {"keep": "✓", "discard": "·", "refused": "⊘", "crash": "✕", "verify": "↻"}
-_MARK_COLOR = {"keep": _OK, "discard": "#94a3b8", "refused": _WARN, "crash": _BAD,
+_MARK_COLOR = {"keep": _OK, "discard": "#a9b6b5", "refused": _WARN, "crash": _BAD,
                "verify": "#93c5fd"}
 
 
@@ -339,7 +339,7 @@ class _Curve(QWidget):
         def Y(v):
             return bottom - (bottom - top) * (v - lo) / (hi - lo)
 
-        p.setPen(QPen(QColor("#16213a"), 1))
+        p.setPen(QPen(QColor("#131f23"), 1))
         for k in range(3):
             v = lo + (hi - lo) * (0.1 + 0.4 * k)
             y = Y(v)
@@ -384,7 +384,7 @@ class _Curve(QWidget):
             if isinstance(v, (int, float)):
                 y = Y(v)
                 rad = 5.0 if st == "keep" else 3.2
-                col = QColor(_OK if st == "keep" else "#64748b")
+                col = QColor(_OK if st == "keep" else "#8a9898")
                 p.setPen(QPen(QColor(_PANEL), 1.5))
                 p.setBrush(col)
                 p.drawEllipse(QPointF(x, y), rad, rad)
@@ -458,7 +458,7 @@ class _Samples(QWidget):
 
         def X(v):
             return left + (right - left) * (v - lo) / (hi - lo)
-        for row, (name, xs, col) in enumerate(((t("ar.side_before"), self._s, "#94a3b8"),
+        for row, (name, xs, col) in enumerate(((t("ar.side_before"), self._s, "#a9b6b5"),
                                                (t("ar.side_after"), self._c, _OK))):
             y = r.top() + 26 + row * 40
             p.setPen(QColor(_INK_SOFT))
@@ -567,8 +567,8 @@ class _Door(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         col = _DOOR_COLOR[door]
         self.setStyleSheet(f"QFrame#arDoor {{ background:{_PANEL}; border:1px solid {_LINE_STRONG}; "
-                           f"border-radius:14px; }}"
-                           f"QFrame#arDoor:hover {{ border-color:{col}; background:#111c30; }}"
+                           f"border-radius:12px; }}"
+                           f"QFrame#arDoor:hover {{ border-color:{col}; background:#0e171a; }}"
                            f"QFrame#arDoor:disabled {{ border-color:{_LINE}; }}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 16, 20, 18)
@@ -607,7 +607,7 @@ class _StoryDelegate(QStyledItemDelegate):
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         door = "mine" if c.get("solo") else "network"
         p.setPen(QPen(QColor(_DOOR_COLOR[door] if sel else _LINE), 1.2))
-        p.setBrush(QColor("#14233b" if sel else ("#111c30" if hover else _PANEL)))
+        p.setBrush(QColor("#131f23" if sel else ("#0e171a" if hover else _PANEL)))
         p.drawRoundedRect(r, 10, 10)
         dot = QRectF(r.left() + 12, r.top() + 14, 30, 30)
         p.setPen(Qt.PenStyle.NoPen)
@@ -755,12 +755,12 @@ class _Chat(QScrollArea):
         room = max(160, int(self.viewport().width() * 0.86))
         lb.setMinimumWidth(min(max(want, 60), 480, room))
         lb.setMaximumWidth(min(620, room))
-        css = {"person": (f"background:#14324f; color:{_INK_STRONG}; border-radius:12px; "
+        css = {"person": (f"background:#1d2f36; color:{_INK_STRONG}; border-radius:12px; "
                           "padding:9px 13px;"),
                "model": (f"background:{_RAISED}; color:{_INK_STRONG}; border:1px solid {_LINE}; "
                          "border-radius:12px; padding:9px 13px;"),
                "note": (f"background:transparent; color:{_INK_SOFT}; border:1px dashed "
-                        f"{_LINE_STRONG}; border-radius:10px; padding:7px 11px;")}[role]
+                        f"{_LINE_STRONG}; border-radius:8px; padding:7px 11px;")}[role]
         lb.setStyleSheet(f"QLabel {{ {css} font-size:13px; }}")
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -859,7 +859,7 @@ class AutoresearchWidget(QWidget):
     @staticmethod
     def _say(lb, text, kind="ok"):
         color = {"ok": _OK, "warn": _WARN, "bad": _BAD, "plain": _INK}[kind]
-        lb.setStyleSheet(f"QLabel {{ color:{color}; font-size:12.5px; background:transparent; }}")
+        lb.setStyleSheet(f"QLabel {{ color:{color}; font-size:13px; background:transparent; }}")
         lb.setText(text)
 
     def _tick(self):
@@ -885,12 +885,12 @@ class AutoresearchWidget(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 12)
         root.setSpacing(6)
-        head = QLabel(f"<span style='font-size:15px; font-weight:700; color:{_INK_STRONG}'>"
+        head = QLabel(f"<span style='font-size:16px; font-weight:700; color:{_INK_STRONG}'>"
                       f"{t('ar.title')}</span>&nbsp;&nbsp;<span style='color:{_INK_SOFT}'>"
                       f"{t('ar.subtitle')}</span>")
         head.setWordWrap(True)
         head.setStyleSheet("QLabel { background:transparent; padding:2px 2px 4px 2px; "
-                           "font-size:12.5px; }")
+                           "font-size:13px; }")
         bar = QHBoxLayout()
         bar.setSpacing(8)
         bar.addWidget(head, 1)
@@ -1041,7 +1041,7 @@ class AutoresearchWidget(QWidget):
         self.d_warn = _label("", color=_WARN)
         d.addWidget(self.d_warn)
         self.d_live = _label("", 12.5, color=_OK_SOFT)
-        self.d_live.setStyleSheet(f"QLabel {{ color:{_OK_SOFT}; font-size:12.5px; "
+        self.d_live.setStyleSheet(f"QLabel {{ color:{_OK_SOFT}; font-size:13px; "
                                   f"background:#0c2a22; border:1px solid #065f46; "
                                   f"border-radius:8px; padding:7px 11px; }}")
         d.addWidget(self.d_live)
@@ -1204,7 +1204,7 @@ class AutoresearchWidget(QWidget):
         self.owner_box = QFrame()
         self.owner_box.setObjectName("ownerBox")
         self.owner_box.setStyleSheet("QFrame#ownerBox { background:#070c0d; border:1px solid #0e171a; "
-                                     "border-radius:10px; }")
+                                     "border-radius:8px; }")
         ob = QVBoxLayout(self.owner_box)
         ob.setContentsMargins(14, 12, 14, 12)
         ob.setSpacing(8)
@@ -1365,11 +1365,11 @@ class AutoresearchWidget(QWidget):
         if running:
             self.d_state.setText("● " + t("ar.running", model=lp.get("model") or "base",
                                           since=_when(lp.get("since"))))
-            self.d_state.setStyleSheet(f"QLabel {{ color:{_OK}; font-size:12.5px; font-weight:700; "
+            self.d_state.setStyleSheet(f"QLabel {{ color:{_OK}; font-size:13px; font-weight:700; "
                                        f"background:transparent; }}")
         else:
             self.d_state.setText("○ " + t("ar.stopped"))
-            self.d_state.setStyleSheet(f"QLabel {{ color:{_INK_SOFT}; font-size:12.5px; "
+            self.d_state.setStyleSheet(f"QLabel {{ color:{_INK_SOFT}; font-size:13px; "
                                        f"font-weight:700; background:transparent; }}")
         self._live = lp.get("live") if running else None
         self._paint_live()
@@ -1484,15 +1484,15 @@ class AutoresearchWidget(QWidget):
         now = keeps[-1]["value"] if keeps else start
         measured = [a for a in series if isinstance(a.get("value"), (int, float))]
         if start is None:
-            self.h_value.setText(f"<span style='font-size:30px; font-weight:700; "
+            self.h_value.setText(f"<span style='font-size:28px; font-weight:700; "
                                  f"color:{_INK_SOFT}'>—</span>")
             self.h_gain.setText("")
         else:
             col = _OK if keeps else _INK_STRONG
             self.h_value.setText(
-                f"<span style='font-size:22px; font-weight:600; color:{_INK_SOFT}'>{_num(start)}</span>"
+                f"<span style='font-size:20px; font-weight:600; color:{_INK_SOFT}'>{_num(start)}</span>"
                 f"<span style='font-size:20px; color:{_DIM}'>&nbsp;→&nbsp;</span>"
-                f"<span style='font-size:34px; font-weight:800; color:{col}'>{_num(now)}</span>")
+                f"<span style='font-size:28px; font-weight:800; color:{col}'>{_num(now)}</span>")
             j = c.get("judge") or {}
             scale = (1.0 if j and j.get("use", "metric") == "metric" else
                      next((a["scale"] for a in series if a.get("scale")), None) or abs(start))
@@ -1503,7 +1503,7 @@ class AutoresearchWidget(QWidget):
                 self.h_gain.setText("")
             else:
                 self.h_gain.setText(t("ar.hero_nothing_yet"))
-        self.h_gain.setStyleSheet(f"QLabel {{ color:{_OK if keeps else _INK_SOFT}; font-size:13.5px; "
+        self.h_gain.setStyleSheet(f"QLabel {{ color:{_OK if keeps else _INK_SOFT}; font-size:14px; "
                                   f"font-weight:700; background:transparent; }}")
         self.h_unit.setText(f"{m.get('name') or ''}" + (f" ({m['unit']})" if m.get("unit") else "")
                             + f" · {t('ar.dir_' + (m.get('direction') or 'max'))}")
@@ -1587,7 +1587,7 @@ class AutoresearchWidget(QWidget):
         self.a_head.setText(head)
         self.a_desc.setText(a.get("description") or "")
         self.a_desc.setVisible(bool(a.get("description")))
-        self.a_head.setStyleSheet(f"QLabel {{ color:{_MARK_COLOR.get(st, _INK)}; font-size:13.5px; "
+        self.a_head.setStyleSheet(f"QLabel {{ color:{_MARK_COLOR.get(st, _INK)}; font-size:14px; "
                                   f"font-weight:700; background:transparent; }}")
         facts = []
         if a.get("value") is not None:
@@ -2058,7 +2058,7 @@ class AutoresearchWidget(QWidget):
         self.n_goal = QPlainTextEdit()
         self.n_goal.setPlaceholderText(t("ar.ask_goal_ph"))
         self.n_goal.setFixedHeight(64)
-        self.n_goal.setStyleSheet("QPlainTextEdit { font-size:13.5px; padding:6px 10px; }")
+        self.n_goal.setStyleSheet("QPlainTextEdit { font-size:14px; padding:6px 10px; }")
         ir.addWidget(self.n_goal, 1)
         self.b_design = _button(t("ar.send"), self._design, _CHIP_GO)
         self.b_design.setMinimumHeight(40)
@@ -2082,7 +2082,7 @@ class AutoresearchWidget(QWidget):
         self.dr_summary.setTextFormat(Qt.TextFormat.RichText)
         self.dr_summary.setWordWrap(True)
         self.dr_summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.dr_summary.setStyleSheet(f"QLabel {{ color:{_INK}; font-size:12.5px; background:transparent; }}")
+        self.dr_summary.setStyleSheet(f"QLabel {{ color:{_INK}; font-size:13px; background:transparent; }}")
         dl.addWidget(self.dr_summary)
         self.b_eval_show = _button("▸  " + t("ar.draft_eval_show"), self._toggle_eval, _LINK)
         dl.addWidget(self.b_eval_show)
@@ -2301,10 +2301,10 @@ class AutoresearchWidget(QWidget):
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         col = _DOOR_COLOR[door]
         b.setStyleSheet(f"QPushButton {{ background:{_PANEL}; color:{_INK_SOFT}; "
-                        f"border:1px solid {_LINE_STRONG}; border-radius:16px; padding:6px 14px; "
-                        f"font-size:12.5px; font-weight:600; }}"
+                        f"border:1px solid {_LINE_STRONG}; border-radius:12px; padding:6px 14px; "
+                        f"font-size:13px; font-weight:600; }}"
                         f"QPushButton:checked {{ color:{_INK_STRONG}; border-color:{col}; "
-                        f"background:#13233a; }}"
+                        f"background:#0e171a; }}"
                         f"QPushButton:disabled {{ color:{_DIM}; border-color:{_LINE}; }}")
         b.clicked.connect(lambda: self._set_door(door))
         return b

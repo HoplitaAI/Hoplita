@@ -10,6 +10,8 @@ import threading
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QKeySequence, QShortcut
+
+from side_nav import line_icon
 from PyQt6.QtWidgets import (QMessageBox, QCheckBox, QComboBox, QDialog,
                              QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPlainTextEdit, QPushButton, QRadioButton,
@@ -87,6 +89,7 @@ MEMORY_TAB = [
 
 APP_TAB = [
     ("APP", "language", "choice", ["en", "es"]),
+    ("APP", "effects", "bool", None),
     ("APP", "log_tools_to_notes", "bool", None),
     ("MCP", "url", "str", None),
     ("MCP", "enabled", "bool", None),
@@ -310,13 +313,13 @@ def usage_html(d, t):
     total = int(d.get("total") or 0)
     since = (d.get("since") or "")[:16].replace("T", " ")
     css = """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-  html,body{margin:0;padding:14px;background:#070c0d;color:#e2e8f0;
+  html,body{margin:0;padding:14px;background:#070c0d;color:#e9efee;
     font-family:-apple-system,'Segoe UI',Roboto,sans-serif;}
   *{box-sizing:border-box;}
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px;}
   .tile{background:#0e171a;border:1px solid #1d2f36;border-radius:12px;
     padding:10px 14px;}
-  .tile .v{font-size:24px;font-weight:700;color:#f1f5f9;}
+  .tile .v{font-size:20px;font-weight:700;color:#f1f5f9;}
   .tile .k{font-size:12px;color:#e6edf7;margin-top:2px;}
   .grid{display:grid;grid-template-columns:280px 1fr;gap:10px;}
   .card{background:#0e171a;border:1px solid #1d2f36;border-radius:12px;padding:14px;}
@@ -326,29 +329,29 @@ def usage_html(d, t):
   .donut{width:170px;height:170px;border-radius:50%;position:relative;}
   .donut::after{content:attr(data-total);position:absolute;inset:26px;
     background:#0e171a;border-radius:50%;display:flex;align-items:center;
-    justify-content:center;font-size:17px;font-weight:700;color:#f1f5f9;}
+    justify-content:center;font-size:16px;font-weight:700;color:#f1f5f9;}
   .leg{width:100%;font-size:12px;}
   .leg div{display:flex;align-items:center;gap:7px;margin:3px 0;}
-  .dot{width:10px;height:10px;border-radius:3px;flex:none;}
-  .leg .pc{margin-left:auto;color:#94a3b8;}
+  .dot{width:10px;height:10px;border-radius:4px;flex:none;}
+  .leg .pc{margin-left:auto;color:#a9b6b5;}
   .bar-row{display:grid;grid-template-columns:150px 1fr 90px;gap:8px;
     align-items:center;margin:7px 0;font-size:12px;}
-  .bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#cbd5e1;}
-  .bar{height:16px;border-radius:5px;background:#070c0d;overflow:hidden;
+  .bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d3dcdb;}
+  .bar{height:16px;border-radius:4px;background:#070c0d;overflow:hidden;
     display:flex;}
   .bar .in{height:100%;}
   .bar .out{height:100%;opacity:.45;}
-  .bar-tot{text-align:right;color:#94a3b8;font-variant-numeric:tabular-nums;}
+  .bar-tot{text-align:right;color:#a9b6b5;font-variant-numeric:tabular-nums;}
   table{width:100%;border-collapse:collapse;margin-top:2px;font-size:12px;}
   th,td{padding:6px 10px;text-align:right;border-bottom:1px solid #1d2f36;
     font-variant-numeric:tabular-nums;}
   th:first-child,td:first-child{text-align:left;}
-  th{color:#94a3b8;font-weight:600;}
+  th{color:#a9b6b5;font-weight:600;}
   .tl-head{display:flex;align-items:center;gap:6px;margin-bottom:10px;}
   .tl-head h3{margin:0;flex:1;}
-  .tl-btn{background:#070c0d;color:#94a3b8;border:1px solid #1d2f36;
-    border-radius:7px;padding:3px 12px;font-size:12px;cursor:pointer;}
-  .tl-btn.on{background:#1d3a5f;color:#e2e8f0;border-color:#3b82f6;}
+  .tl-btn{background:#070c0d;color:#a9b6b5;border:1px solid #1d2f36;
+    border-radius:8px;padding:3px 12px;font-size:12px;cursor:pointer;}
+  .tl-btn.on{background:#2a4049;color:#e9efee;border-color:#eecb88;}
   .tl{display:flex;align-items:flex-end;gap:4px;height:170px;
     padding-top:16px;}
   .tl .col{flex:1;display:flex;flex-direction:column-reverse;min-width:6px;
@@ -360,7 +363,7 @@ def usage_html(d, t):
   .tl-top{position:absolute;top:-15px;width:100%;text-align:center;
     font-size:12px;color:#e6edf7;}
   .empty{display:flex;flex-direction:column;align-items:center;
-    justify-content:center;height:60vh;color:#64748b;text-align:center;}
+    justify-content:center;height:60vh;color:#8a9898;text-align:center;}
   .empty .big{font-size:44px;margin-bottom:10px;}
   .note{font-size:12px;color:#e6edf7;margin-top:10px;}
   .inkey{display:inline-block;width:9px;height:9px;border-radius:2px;
@@ -377,7 +380,7 @@ def usage_html(d, t):
   <div class="tile"><div class="v">{_fmt(total)}</div><div class="k">{t('cfg.usage_total')} (tokens)</div></div>
   <div class="tile"><div class="v">{_fmt(calls)}</div><div class="k">{t('cfg.usage_calls')}</div></div>
   <div class="tile"><div class="v">{len(rows)}</div><div class="k">{t('cfg.usage_models')}</div></div>
-  <div class="tile"><div class="v" style="font-size:15px;">{since or "—"}</div><div class="k">{t('cfg.usage_since_k')}</div></div>
+  <div class="tile"><div class="v" style="font-size:16px;">{since or "—"}</div><div class="k">{t('cfg.usage_since_k')}</div></div>
 </div>"""
 
     stops, legend, acc = [], [], 0.0
@@ -464,7 +467,7 @@ function draw(g) {{
     for (const [m, v] of Object.entries(buckets[k])) {{
       const seg = document.createElement("div"); seg.className = "seg";
       seg.style.height = (100 * v / top) + "%";
-      seg.style.background = DATA.colors[m] || "#64748b";
+      seg.style.background = DATA.colors[m] || "#8a9898";
       seg.title = (DATA.names[m] || m) + ": " + fmt(v);
       col.appendChild(seg); tot += v;
     }}
@@ -719,35 +722,35 @@ class ConfigEditorDialog(QDialog):
         self.setStyleSheet("""
             QDialog { background:#0b1214; }
             QLabel { color:#e6edf7; font-size:12px; }
-            QLabel#cfgsection { color:#38bdf8; font-weight:800; font-size:12px;
+            QLabel#cfgsection { color:#eecb88; font-weight:800; font-size:12px;
                                 letter-spacing:1px; }
             QLabel#cfgkey { color:#e6edf7; font-family:monospace; font-size:12px; }
             QWidget#cfgcard { background:#070c0d; border:1px solid #0e171a;
-                              border-radius:10px; }
+                              border-radius:8px; }
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {
-                background:#131c2e; color:#e6edf7; border:1px solid #2a3547;
-                border-radius:7px; padding:6px 9px; selection-background-color:#1d4ed8; }
+                background:#0e171a; color:#e6edf7; border:1px solid #1d2f36;
+                border-radius:8px; padding:6px 9px; selection-background-color:#2a4049; }
             QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
-                border-color:#38bdf8; }
+                border-color:#eecb88; }
             QCheckBox { color:#e6edf7; }
             QPushButton { background:#0e171a; color:#e6edf7; border:1px solid #1d2f36;
                           border-radius:8px; padding:7px 16px; font-weight:600; }
             QPushButton:hover { background:#1d2f36; }
-            QPushButton:default { background:#2563eb; border-color:#2563eb; }
-            QPushButton:default:hover { background:#1d4ed8; }
+            QPushButton:default { background:#3a3322; border-color:#eecb88; }
+            QPushButton:default:hover { background:#3a3322; }
             QTabWidget::pane { border:1px solid #0e171a; border-radius:8px; top:-1px; }
-            QTabBar::tab { background:#070c0d; color:#94a3b8; border:1px solid #0e171a;
+            QTabBar::tab { background:#070c0d; color:#a9b6b5; border:1px solid #0e171a;
                            padding:7px 14px; margin-right:2px;
                            border-top-left-radius:8px; border-top-right-radius:8px; }
-            QTabBar::tab:selected { background:#131c2e; color:#e6edf7;
-                                    border-bottom:2px solid #38bdf8; }
+            QTabBar::tab:selected { background:#0e171a; color:#e6edf7;
+                                    border-bottom:2px solid #eecb88; }
             QScrollArea { border:none; background:transparent; }
             QWidget#cfgpage { background:#0b1214; }
         """)
         v = QVBoxLayout(self)
         v.setContentsMargins(12, 12, 12, 12)
 
-        head = QLabel(f"📁 <b>{config_path}</b><br><span style='color:#94a3b8'>"
+        head = QLabel(f"<b>{config_path}</b><br><span style='color:#a9b6b5'>"
                       f"{t('cfg.header_note')}</span>")
         head.setTextFormat(Qt.TextFormat.RichText)
         head.setWordWrap(True)
@@ -932,7 +935,8 @@ class ConfigEditorDialog(QDialog):
             lay.addWidget(card)
         if endpoint:
             sec, ku, kk, km = endpoint
-            btn = QPushButton("🔌 " + self._t("cfg.test_conn"))
+            btn = QPushButton(self._t("cfg.test_conn"))
+            btn.setIcon(line_icon("plug", "#d3dcdb", 16, self.devicePixelRatioF()))
             btn.clicked.connect(lambda _=False, s=sec, a=ku, b=kk, c=km:
                                 self._test_conn(s, a, b, c))
             lay.addWidget(btn)
@@ -1029,11 +1033,11 @@ class ConfigEditorDialog(QDialog):
             form.addRow(_l, _c)
         _hands = QLabel(self._t("cfg.role_hands_value"))
         _hands.setWordWrap(True)
-        _hands.setStyleSheet("color:#94a3b8;")
+        _hands.setStyleSheet("color:#a9b6b5;")
         form.addRow(QLabel(self._t("cfg.role_hands")), _hands)
         _imgs = QLabel(self._t("cfg.role_images_value"))
         _imgs.setWordWrap(True)
-        _imgs.setStyleSheet("color:#94a3b8;")
+        _imgs.setStyleSheet("color:#a9b6b5;")
         form.addRow(QLabel(self._t("cfg.role_images")), _imgs)
         self._pool_layout.addWidget(card)
         icard, iv = self._card("cfg.images_title", "cfg.images_note")
@@ -1320,7 +1324,7 @@ class ConfigEditorDialog(QDialog):
     def _add_model_row(self, name, enabled, data, section=None, expanded=False):
         box = QWidget()
         box.setObjectName("poolrow")
-        box.setStyleSheet("QWidget#poolrow { background:#131c2e; border:1px solid #2a3547; "
+        box.setStyleSheet("QWidget#poolrow { background:#0e171a; border:1px solid #1d2f36; "
                           "border-radius:8px; }")
         bl = QVBoxLayout(box)
         bl.setContentsMargins(10, 6, 10, 6)
@@ -1334,30 +1338,33 @@ class ConfigEditorDialog(QDialog):
         badge.setToolTip(self._t("cfg.model_is_base_hint"))
         badge.setStyleSheet(
             "QRadioButton { color:#e6edf7; font-weight:800; } "
-            "QRadioButton:disabled { color:#64748b; } "
-            "QRadioButton::indicator { width:14px; height:14px; border-radius:9px; "
-            "border:2px solid #64748b; background:#0b1214; } "
-            "QRadioButton::indicator:checked { border:2px solid #93c5fd; background:#2563eb; } "
+            "QRadioButton:disabled { color:#8a9898; } "
+            "QRadioButton::indicator { width:14px; height:14px; border-radius:8px; "
+            "border:2px solid #8a9898; background:#0b1214; } "
+            "QRadioButton::indicator:checked { border:2px solid #93c5fd; background:#3a3322; } "
             "QRadioButton::indicator:disabled { border-color:#1d2f36; }")
         summary = QLabel("")
-        summary.setStyleSheet("color:#cbd5e1;")
+        summary.setStyleSheet("color:#d3dcdb;")
         chk = QCheckBox(self._t("cfg.enabled"))
         chk.setChecked(enabled)
         chk.setToolTip(self._t("cfg.row_enabled_tip"))
         chk.toggled.connect(lambda _=None: self._refresh_base_combo())
         nm.textChanged.connect(lambda _=None: self._refresh_base_combo())
         _icon_css = ("QPushButton { padding:0; font-size:14px; } "
-                     "QPushButton:checked { background:#1d4ed8; border-color:#3b82f6; }")
-        ed = QPushButton("✎")
+                     "QPushButton:checked { background:#3a3322; border-color:#eecb88; }")
+        ed = QPushButton()
+        ed.setIcon(line_icon("edit", "#d3dcdb", 16, self.devicePixelRatioF()))
         ed.setFixedSize(34, 30)
         ed.setStyleSheet(_icon_css)
         ed.setCheckable(True)
         ed.setToolTip(self._t("cfg.row_edit"))
-        tst = QPushButton("🔌")
+        tst = QPushButton()
+        tst.setIcon(line_icon("plug", "#d3dcdb", 16, self.devicePixelRatioF()))
         tst.setFixedSize(34, 30)
         tst.setStyleSheet(_icon_css)
         tst.setToolTip(self._t("cfg.test_conn"))
-        rm = QPushButton("🗑")
+        rm = QPushButton()
+        rm.setIcon(line_icon("trash", "#f87171", 16, self.devicePixelRatioF()))
         rm.setFixedSize(34, 30)
         rm.setStyleSheet(_icon_css)
         rm.setToolTip(self._t("cfg.row_remove"))
@@ -1477,7 +1484,8 @@ class ConfigEditorDialog(QDialog):
             ke.setMaximumWidth(220)
             ve = QLineEdit(val)
             ve.setPlaceholderText(self._t("cfg.kv_value"))
-            rm = QPushButton("🗑")
+            rm = QPushButton()
+            rm.setIcon(line_icon("trash", "#f87171", 16, self.devicePixelRatioF()))
             rm.setFixedWidth(36)
             h.addWidget(ke)
             h.addWidget(ve, 1)

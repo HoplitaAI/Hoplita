@@ -54,7 +54,8 @@ h1{margin:6px 0 2px;font:600 22px/1.2 var(--sans);letter-spacing:-.015em;max-wid
 .chart .key{display:flex;gap:12px;flex-wrap:wrap;font:10.5px var(--mono);color:var(--dim);margin-top:4px}
 .chart .key i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:0}
 @media (max-width:1250px){.charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
-#cv{position:absolute;inset:0;width:100%;height:100%}
+#cv,#fx{position:absolute;inset:0;width:100%;height:100%}
+#fx{pointer-events:none}
 .legend{position:absolute;left:16px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px 14px;font:10.5px var(--mono);color:var(--ink2);background:rgba(4,7,7,.86);border:1px solid var(--line);border-radius:10px;padding:7px 12px;max-width:calc(100% - 140px)}
 .legend i{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
 .legend b{color:var(--dim);font-weight:400;margin-left:4px}
@@ -130,6 +131,7 @@ h1{margin:6px 0 2px;font:600 22px/1.2 var(--sans);letter-spacing:-.015em;max-wid
     <div class="content" id="content">
     <div class="stage" id="stage">
       <canvas id="cv"></canvas>
+      <canvas id="fx"></canvas>
       <div class="legend" id="legend"></div>
       <div class="zoom"><button class="btn" id="zout" type="button">−</button><button class="btn" id="zfit" type="button">⤢</button><button class="btn" id="zin" type="button">+</button></div>
       <div class="tip" id="tip"></div>
@@ -154,10 +156,10 @@ h1{margin:6px 0 2px;font:600 22px/1.2 var(--sans);letter-spacing:-.015em;max-wid
 "use strict";
 let L = {}, M = null, D = null;          // labels, machine snapshot, derived model
 let mode = "live", cursor = 0, speed = 1, playLast = 0, tab = "hi", sel = null, scope = null, hover = null;
-let zoom = 1, pan = 0, drag = null, dirty = true, lastFrame = 0;
+let zoom = 1, pan = 0, drag = null, dirty = true;
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const cv = $("cv"), cx = cv.getContext("2d"), lk = $("link"), lx = lk.getContext("2d");
+const cv = $("cv"), cx = cv.getContext("2d"), fx = $("fx"), fc = fx.getContext("2d"), lk = $("link"), lx = lk.getContext("2d");
 
 // ── colours: one per family of tool, glow sprites prerendered ───────────
 const FAM = [["read", /read|grep|glob|list|search_code|code_|tree|diff|stat/i, "#7fb6ff"],
@@ -261,24 +263,25 @@ function X(t){
 
 // ── painting ───────────────────────────────────────────────────────────
 const DUST = Array.from({length: 170}, (_, i) => ({x: (Math.sin(i * 91.7) * .5 + .5), y: (Math.sin(i * 47.3 + 1) * .5 + .5), p: i * 1.37, s: .6 + (i % 7) / 9}));
-let laneY = [], laneH = 0, W = 0, H = 0, posCache = new Map();
+let laneY = [], laneH = 0, W = 0, H = 0, posCache = new Map(), posKey = new Map();
+const keyOf = n => n.kind + "|" + n.t + "|" + n.label + "|" + (n.args || "");
 function resize(){
   const r = $("stage").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   W = r.width; H = r.height;
   cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fx.width = W * dpr; fx.height = H * dpr; fc.setTransform(dpr, 0, 0, dpr, 0, 0);
   const m = $("main").getBoundingClientRect();
   lk.width = m.width * dpr; lk.height = m.height * dpr; lk.style.width = m.width + "px"; lk.style.height = m.height + "px"; lx.setTransform(dpr, 0, 0, dpr, 0, 0);
   dirty = true;
 }
 function curT(){ if (!D) return 0; return mode === "live" ? D.tEnd : Math.min(D.tEnd, D.t0 + cursor); }
-function paint(ts){
+function paint(){
   if (!D) return;
-  const T = curT(), tsec = ts / 1000;
+  const T = curT();
   cx.clearRect(0, 0, W, H);
-  // ground: a faint vertical wash and a field of dust that breathes
+  // ground: a faint vertical wash
   const g = cx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#061010"); g.addColorStop(1, "#030505");
   cx.fillStyle = g; cx.fillRect(0, 0, W, H);
-  for (const d of DUST) { const a = .05 + .05 * Math.sin(tsec * .7 + d.p); cx.fillStyle = `rgba(160,220,210,${a})`; cx.fillRect(d.x * W, d.y * H, d.s, d.s); }
   layoutX(W);
   const lanes = [L.lane_turns || "Turns", L.lane_model || "Model", L.lane_agents || "Agents", L.lane_tools || "Tools", L.lane_results || "Results"];
   const top = 34, bottom = 56;
@@ -298,8 +301,8 @@ function paint(ts){
     cx.strokeStyle = "rgba(120,170,170,.10)"; cx.setLineDash([2, 6]); cx.beginPath(); cx.moveTo(140, y); cx.lineTo(W - 20, y); cx.stroke(); cx.setLineDash([]);
   });
   const vis = D.nodes.filter(n => n.t <= T);
-  posCache = new Map();
-  const P = n => { let p = posCache.get(n); if (!p) { p = {x: X(n.t), y: laneY[n.lane] + jitter(n)}; posCache.set(n, p); } return p; };
+  posCache = new Map(); posKey = new Map();
+  const P = n => { let p = posCache.get(n); if (!p) { p = {x: X(n.t), y: laneY[n.lane] + jitter(n)}; posCache.set(n, p); posKey.set(keyOf(n), p); } return p; };
   // edges
   cx.globalCompositeOperation = "lighter";
   const chain = new Set(); let h = hover || sel; while (h) { chain.add(h); h = h.parent; }
@@ -313,14 +316,6 @@ function paint(ts){
     cx.lineWidth = lit ? 1.8 : hot ? 1.5 : 1;
     const my = (a.y + b.y) / 2;
     cx.beginPath(); cx.moveTo(a.x, a.y); cx.bezierCurveTo(a.x, my, b.x, my, b.x, b.y); cx.stroke();
-    // comets along a branch whose end is still running
-    const running = (n.kind === "call" && !(n.done && n.done.t <= T)) || (n.kind === "model" && D.alive && mode === "live" && n === lastModelOf(n.turn) && !n.tok && n.turn === D.turns[D.turns.length - 1]);
-    if (running && mode === "live") {
-      for (let j = 0; j < 3; j++) {
-        const u = ((tsec * .55) + j / 3) % 1, q = bez(a, b, my, u);
-        cx.drawImage(sprite(col), q.x - 9, q.y - 9, 18, 18);
-      }
-    }
   }
   // nodes
   for (const n of vis) {
@@ -340,10 +335,6 @@ function paint(ts){
     if (n.kind === "fail") {
       cx.save(); cx.globalCompositeOperation = "source-over"; cx.translate(p.x, p.y); cx.rotate(Math.PI / 4);
       cx.strokeStyle = COL.fail; cx.lineWidth = 1.4; cx.fillStyle = "rgba(255,122,69,.25)"; cx.fillRect(-5, -5, 10, 10); cx.strokeRect(-5, -5, 10, 10); cx.restore();
-    }
-    if (n.kind === "call" && !(n.done && n.done.t <= T) && mode === "live") {
-      const ph = (tsec % 1.4) / 1.4; cx.strokeStyle = hexA(col, .8 * (1 - ph)); cx.lineWidth = 1.2;
-      cx.beginPath(); cx.arc(p.x, p.y, 6 + ph * 16, 0, Math.PI * 2); cx.stroke();
     }
     if ((sel === n) || (n.kind === "fail" && n === focusNode())) {
       cx.strokeStyle = "rgba(255,122,69,.55)"; cx.lineWidth = 1; cx.beginPath(); cx.arc(p.x, p.y, 17, 0, Math.PI * 2); cx.stroke();
@@ -372,6 +363,119 @@ function paint(ts){
     cx.fillStyle = "#7f8f8f"; cx.fillText(now + " / " + tot, 16, y + 13);
   });
   drawLink();
+}
+
+// ── what moves: on its own canvas over the drawing, which stays put ─────
+// A thing that happens travels: its light leaves what caused it and arrives
+// as a flash; what fails breaks. A model at work gathers light and lets it
+// go. At rest the last turn's story runs through its own lines now and then.
+let still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let lit = -1, runs = [], bursts = [], sparks = [], drift = 0, storyAt = 0, fxT = 0;
+const colOf = n => n.kind === "fail" ? COL.fail : n.kind === "call" || n.kind === "ok" ? n.col : COL[n.kind] || "#cfe0ff";
+function spot(col, x, y, size, a){ if (a <= 0.01) return; fc.globalAlpha = Math.min(1, a); fc.drawImage(sprite(col), x - size / 2, y - size / 2, size, size); }
+function spray(p, col, n, v, life){ for (let i = 0; i < n && sparks.length < 700; i++) { const a = Math.random() * 6.283, s = v * (.3 + .7 * Math.random()); sparks.push({x: p.x, y: p.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: life * (.5 + .5 * Math.random()), col}); } }
+function arrive(n, soft){
+  const p = posCache.get(n) || posKey.get(keyOf(n)); if (!p) return;
+  bursts.push({key: keyOf(n), kind: n.kind, col: colOf(n), t: 0, f: soft ? .45 : 1});
+  if (soft) return;
+  if (n.kind === "fail") spray(p, COL.fail, 46, 190, 1.1);
+  else if (n.kind === "turn") spray(p, "#ffffff", 26, 120, .9);
+  else if (n.kind !== "model") spray(p, colOf(n), 12, 85, .7);
+}
+// the nodes that appeared since the last drawing
+function news(){
+  const T = curT(); let n = 0; while (n < D.nodes.length && D.nodes[n].t <= T) n++;
+  if (lit >= 0 && n > lit && mode !== "scrub" && !still)
+    for (const nd of D.nodes.slice(Math.max(lit, n - 40), n)) {
+      if (nd.parent) runs.push({a: keyOf(nd.parent), n: nd, b: keyOf(nd), t: 0, d: .42, soft: false}); else arrive(nd);
+    }
+  lit = n;
+}
+// the last turn again, in its own order and pace
+function story(){
+  const tr = D.turns[D.turns.length - 1]; if (!tr) return;
+  const own = D.nodes.filter(n => n.turn === tr && n.parent).slice(-140), span = Math.max(.001, tr.end - tr.start);
+  for (const n of own) runs.push({a: keyOf(n.parent), n, b: keyOf(n), t: -2.6 * (n.t - tr.start) / span - .25, d: .5, soft: true});
+  arrive(tr, true);
+}
+function living(ts){
+  const dt = Math.min(.1, (ts - fxT) / 1000); fxT = ts;
+  fc.globalAlpha = 1; fc.clearRect(0, 0, W, H);
+  if (still || !D) return;
+  const T = curT(), s = ts / 1000, live = D.alive && mode === "live", going = live || mode === "play";
+  fc.save(); fc.beginPath(); fc.rect(139, 0, W - 139, H); fc.clip();
+  fc.globalCompositeOperation = "lighter";
+  // the dust is carried the way time goes, faster while it runs
+  drift += dt * (going ? 34 : 5);
+  fc.fillStyle = "#a0dcd2";
+  for (const d of DUST) {
+    const x = ((d.x * W - drift * (.4 + d.s)) % W + W) % W, len = going ? 2 + d.s * 5 : d.s;
+    fc.globalAlpha = .10 + .08 * Math.sin(s * .7 + d.p); fc.fillRect(x, d.y * H, len, d.s);
+  }
+  // now: a curtain of light where time stands
+  if (going && D.turns.length) {
+    const x = X(T), g = fc.createLinearGradient(x - 110, 0, x + 3, 0);
+    g.addColorStop(0, "rgba(95,212,196,0)"); g.addColorStop(.85, "rgba(95,212,196,.09)"); g.addColorStop(1, "rgba(190,255,240,.42)");
+    fc.globalAlpha = .8 + .2 * Math.sin(s * 3); fc.fillStyle = g; fc.fillRect(x - 110, 14, 113, H - 62);
+    const y = 14 + ((s * .32) % 1) * (H - 62); spot("#5fd4c4", x, y, 46, .9);
+  }
+  // what is running now
+  const last = D.turns[D.turns.length - 1];
+  if (going) for (const n of D.nodes) {
+    if (n.t > T) break;
+    const p = posCache.get(n), par = n.parent && posCache.get(n.parent); if (!p) continue;
+    const busy = n.kind === "call" ? !n.done || n.done.t > T
+      : n.kind === "model" ? (mode === "play" ? n.dur != null && n.t + n.dur > T : n.turn === last && !n.tok && n === lastModelOf(n.turn))
+      : (n.kind === "agent" || n.kind === "seat") && (!n.done || n.done.t > T) && n.turn === last;
+    if (!busy || n.dangling) continue;
+    const col = colOf(n), my = par ? (par.y + p.y) / 2 : 0;
+    if (par) for (let j = 0; j < 3; j++) for (let k2 = 0; k2 < 7; k2++) {
+      const u = (s * .6 + j / 3) % 1 - k2 * .02; if (u < 0) break;
+      const q = bez(par, p, my, u); spot(col, q.x, q.y, k2 ? 13 - k2 : 20, .95 * (1 - k2 / 7));
+    }
+    if (n.kind === "model") {
+      for (let i = 0; i < 26; i++) {
+        const u = (s * (.55 + (i % 5) * .05) + i * .618) % 1, a = i * 2.4 + s * 1.7 + u * 2.2, r = 46 * (1 - u) + 5;
+        spot(i % 4 ? "#dfe9ff" : "#5fd4c4", p.x + Math.cos(a) * r, p.y + Math.sin(a) * r * .8, 6 + 5 * u, u);
+      }
+      spot("#dfe9ff", p.x, p.y, 58 + 14 * Math.sin(s * 5), .55);
+      if (Math.random() < dt * 26) sparks.push({x: p.x, y: p.y, vx: 30 + Math.random() * 60, vy: -30 - Math.random() * 70, t: 0, life: .9, col: "#eecb88"});
+    } else for (const o of [0, .5]) {
+      const ph = (s / 1.4 + o) % 1; fc.globalAlpha = .8 * (1 - ph); fc.strokeStyle = col; fc.lineWidth = 1.3;
+      fc.beginPath(); fc.arc(p.x, p.y, 6 + ph * 20, 0, 6.283); fc.stroke();
+    }
+  }
+  // the way that led to the node under the pointer
+  let h = hover || sel, hops = 0;
+  while (h && h.parent && hops++ < 6) {
+    const a = posCache.get(h.parent), b = posCache.get(h);
+    if (a && b) for (let j = 0; j < 2; j++) { const q = bez(a, b, (a.y + b.y) / 2, (s * .8 + j / 2) % 1); spot(colOf(h), q.x, q.y, 18, .95); }
+    h = h.parent;
+  }
+  // lights on their way
+  if (!going && mode === "live" && D.nodes.length && ts > storyAt) { if (storyAt) story(); storyAt = ts + (storyAt ? 7000 : 1200); }
+  runs = runs.filter(r => {
+    r.t += dt; if (r.t < 0) return true;
+    const a = posKey.get(r.a), b = posKey.get(r.b), u = r.t / r.d; if (!a || !b) return u < 1;
+    for (let i = 0; i < 10; i++) { const v = Math.min(1, u) - i * .045; if (v < 0) break; const q = bez(a, b, (a.y + b.y) / 2, v); spot(colOf(r.n), q.x, q.y, (i ? 15 - i : 24) * (r.soft ? .8 : 1), (1 - i / 10) * (r.soft ? .75 : 1)); }
+    if (u >= 1) { arrive(r.n, r.soft); return false; }
+    return true;
+  });
+  bursts = bursts.filter(b => {
+    const life = b.kind === "turn" || b.kind === "fail" ? 1.1 : .75; b.t += dt; const u = b.t / life, p = posKey.get(b.key); if (u >= 1 || !p) return false;
+    const e = 1 - Math.pow(1 - u, 3), big = b.kind === "turn" ? 74 : b.kind === "fail" ? 60 : 30;
+    spot(b.col, p.x, p.y, big * 1.6, (1 - u) * (1 - u) * b.f);
+    fc.globalAlpha = (1 - u) * .9 * b.f; fc.strokeStyle = b.col; fc.lineWidth = 2.4 * (1 - u) + .3;
+    fc.beginPath(); fc.arc(p.x, p.y, 5 + big * e, 0, 6.283); fc.stroke();
+    if (b.kind === "fail" && b.f === 1) { fc.beginPath(); fc.arc(p.x, p.y, 5 + big * 1.7 * e, 0, 6.283); fc.stroke(); }
+    return true;
+  });
+  sparks = sparks.filter(q => {
+    q.t += dt; const u = q.t / q.life; if (u >= 1) return false;
+    const k2 = Math.exp(-2.2 * dt); q.vx *= k2; q.vy *= k2; q.x += q.vx * dt; q.y += q.vy * dt;
+    spot(q.col, q.x, q.y, 9 * (1 - u) + 2, 1 - u); return true;
+  });
+  fc.restore();
 }
 function roundRect(x, y, w, h, r){ cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); }
 function bez(a, b, my, u){ const v = 1 - u; return {x: v*v*v*a.x + 3*v*v*u*a.x + 3*v*u*u*b.x + u*u*u*b.x, y: v*v*v*a.y + 3*v*v*u*my + 3*v*u*u*my + u*u*u*b.y}; }
@@ -653,6 +757,7 @@ function rebind(){
   if (scope) scope = D.turns[scope.i] || null;
   if (sel) sel = D.nodes.find(n => n.kind === sel.kind && n.t === sel.t && n.label === sel.label) || null;
 }
+let paintAt = 0, paintCost = 0, panelsAt = 0;
 function frame(ts){
   raf = 0;
   if (!D) return;
@@ -662,17 +767,27 @@ function frame(ts){
     if (cursor >= span) { mode = "live"; cursor = 0; }
     dirty = true;
   }
-  const animating = mode === "play" || (D.alive && mode === "live");
-  if (dirty || animating || ts - lastFrame > 120) {
-    if (D.alive && mode === "live") rederive();
-    header(); marks(); legend(); side(); paint(ts); drawCharts(); dirty = false; lastFrame = ts;
+  // the drawing is made again when it changes, and while time runs as often
+  // as it is cheap; the words and charts round it, seven times a second
+  const live = D.alive && mode === "live", busy = mode === "play" || live || runs.length || bursts.length || sparks.length || hover;
+  if (dirty || (live && ts - paintAt > Math.max(33, paintCost * 6))) {
+    if (live) rederive();
+    const t0 = performance.now(); paint(); paintCost = performance.now() - t0; paintAt = ts;
+    if (mode !== "play" || ts - panelsAt > 140) { header(); marks(); legend(); side(); drawCharts(); panelsAt = ts; }
+    else header();
+    dirty = false; news();
   }
+  if (!still) living(ts);
   if (tweens()) dirty = true;
   $("empty").style.display = D.nodes.length ? "none" : "grid";
-  raf = requestAnimationFrame(frame);
+  // thirty frames a second while things move, a few for the dust at rest,
+  // and none with the effects off and nothing to draw
+  if (busy || dirty) next(28); else if (!still) next(110);
 }
-let raf = 0;
-function kick(){ if (!raf) raf = requestAnimationFrame(frame); }
+let raf = 0, pace = 0;
+function next(ms){ pace = setTimeout(() => { pace = 0; if (!raf) raf = requestAnimationFrame(frame); }, ms); }
+function kick(){ clearTimeout(pace); pace = 0; if (!raf) raf = requestAnimationFrame(frame); }
+for (const ev of ["mousemove", "mouseup", "mouseleave", "wheel", "click", "scroll"]) document.addEventListener(ev, () => setTimeout(() => { if (dirty) kick(); }));
 
 // ── input ───────────────────────────────────────────────────────────
 function nodeAt(x, y){
@@ -692,7 +807,7 @@ $("stage").addEventListener("mousemove", e => {
     tip.style.left = Math.min(x + 16, r.width - 370) + "px"; tip.style.top = Math.min(y + 14, r.height - 90) + "px";
   } else tip.style.display = "none";
 });
-$("stage").addEventListener("mouseleave", () => { hover = null; $("tip").style.display = "none"; drag = null; dirty = true; });
+$("stage").addEventListener("mouseleave", () => { hover = null; $("tip").style.display = "none"; drag = null; dirty = true; kick(); });
 $("stage").addEventListener("mousedown", e => { const r = $("stage").getBoundingClientRect(); drag = {x: e.clientX - r.left, pan}; });
 window.addEventListener("mouseup", e => {
   if (!drag) return; const r = $("stage").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -716,9 +831,9 @@ $("track").addEventListener("click", e => {
   mode = cursor >= span * .995 ? "live" : "scrub"; dirty = true; kick();
 });
 for (const [id, t] of [["t_hi", "hi"], ["t_log", "log"], ["t_det", "det"]]) $(id).onclick = () => { tab = t; tabs(); side(true); dirty = true; };
-$("pane").addEventListener("scroll", () => { dirty = true; });
+$("pane").addEventListener("scroll", () => { dirty = true; kick(); });
 window.addEventListener("resize", () => { resize(); kick(); });
-$("content").addEventListener("scroll", () => { dirty = true; });
+$("content").addEventListener("scroll", () => { dirty = true; kick(); });
 
 // ── the host's API ─────────────────────────────────────────────────
 window.cvLabels = function(json){
@@ -726,11 +841,13 @@ window.cvLabels = function(json){
   document.querySelectorAll("[data-l]").forEach(n => { const v = L[n.getAttribute("data-l")]; if (v) n.textContent = v; });
   dirty = true; kick();
 };
+window.cvStill = function(on){ still = !!on; fc.clearRect(0, 0, W, H); runs = []; bursts = []; sparks = []; dirty = true; kick(); };
+window.cvLight = function(){ return {still, runs: runs.length, bursts: bursts.length, sparks: sparks.length, lit, paintCost}; };
 window.cvState = function(json){
   const prev = M && M.log && M.log.length ? M.log[0].t : null;
   M = typeof json === "string" ? JSON.parse(json) : json;
   const first = M.log && M.log.length ? M.log[0].t : null;
-  if (first !== prev) { sel = null; scope = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; marksKey = ""; }
+  if (first !== prev) { sel = null; scope = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; marksKey = ""; lit = -1; runs = []; bursts = []; sparks = []; storyAt = 0; }
   rederive(); dirty = true; kick();
 };
 resize();

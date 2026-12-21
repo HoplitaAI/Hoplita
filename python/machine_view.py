@@ -9,9 +9,9 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 from hoplita_i18n import t
 
 INK = "#e6edf7"
-RAIL = "#2a3547"
+RAIL = "#1d2f36"
 BED = "#0b1214"
-PANEL = "#111a2b"
+PANEL = "#0b1214"
 RUN = "#38bdf8"
 FAIL = "#fca5a5"
 AGENT = "#f5b800"

@@ -75,6 +75,7 @@ class CascadeView(QWidget):
         self._labels = None
         self._dirty = False
         self._throttle = QTimer(self)
+        self._still = False
         self._throttle.setSingleShot(True)
         self._throttle.setInterval(150)
         self._throttle.timeout.connect(self._flush)
@@ -86,8 +87,15 @@ class CascadeView(QWidget):
         if self._ready:
             self.view.page().runJavaScript("cvLabels(" + json.dumps(self._labels) + ");")
 
+    def set_effects(self, on):
+        self._still = not on
+        if self._ready:
+            self.view.page().runJavaScript(f"cvStill({json.dumps(self._still)});")
+
     def _on_loaded(self, ok):
         self._ready = bool(ok)
+        if self._still:
+            self.view.page().runJavaScript("cvStill(true);")
         if self._labels is not None:
             self.view.page().runJavaScript("cvLabels(" + json.dumps(self._labels) + ");")
         self._flush()

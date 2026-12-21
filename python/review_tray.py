@@ -10,13 +10,13 @@ from hoplita_i18n import t
 _BG = "#0b1214"
 _INK = "#f2e8d5"
 _TEXT = "#e6edf7"
-_MUTED = "#93a1b5"
-_KIND_COLOR = {"lesson": "#60a5fa", "skill": "#34d399", "bug": "#f87171",
+_MUTED = "#a9b6b5"
+_KIND_COLOR = {"lesson": "#eecb88", "skill": "#34d399", "bug": "#f87171",
                "model": "#fbbf24"}
 _CARD = ("#revcard{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
-         "stop:0 #1b2434, stop:1 #131a29);border:1px solid #2a3547;"
-         "border-radius:11px;}")
-_BTN = ("QPushButton{background:#131a29;border:1px solid #2a3547;border-radius:8px;"
+         "stop:0 #131f23, stop:1 #0b1214);border:1px solid #1d2f36;"
+         "border-radius:12px;}")
+_BTN = ("QPushButton{background:#0b1214;border:1px solid #1d2f36;border-radius:8px;"
         "padding:6px 14px;color:%s;}"
         "QPushButton:hover{border-color:%s;color:#f4f7fc;}")
 
@@ -42,7 +42,7 @@ def _label(text, color=_TEXT, size=12, bold=False, rich=False):
     return lb
 
 
-def _button(text, accent="#3b82f6", ink=_TEXT):
+def _button(text, accent="#eecb88", ink=_TEXT):
     b = QPushButton(text)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setStyleSheet(_BTN % (ink, accent))
@@ -64,7 +64,7 @@ def ask_note(w, title):
     lay.addWidget(_label(t("review.mark_hint")))
     note = QPlainTextEdit()
     note.setPlaceholderText(t("review.note_placeholder"))
-    note.setStyleSheet("QPlainTextEdit{background:#131a29;border:1px solid #2a3547;"
+    note.setStyleSheet("QPlainTextEdit{background:#0b1214;border:1px solid #1d2f36;"
                        f"border-radius:8px;color:{_TEXT};padding:6px;}}")
     lay.addWidget(note, 1)
     now = QCheckBox(t("review.now"))
@@ -73,7 +73,7 @@ def ask_note(w, title):
     row = QHBoxLayout()
     row.addStretch()
     cancel = _button(t("btn.cancel"), ink=_MUTED)
-    ok = _button(t("review.queue_it"), "#60a5fa")
+    ok = _button(t("review.queue_it"), "#eecb88")
     row.addWidget(cancel)
     row.addWidget(ok)
     lay.addLayout(row)
@@ -205,7 +205,7 @@ class ReviewPanel(QWidget):
         self.queue_line = _label("", _MUTED, 12)
         qrow = QHBoxLayout()
         qrow.addWidget(self.queue_line, 1)
-        self.now_btn = _button(t("review.now_btn"), "#60a5fa")
+        self.now_btn = _button(t("review.now_btn"), "#eecb88")
         self.now_btn.clicked.connect(self._now)
         qrow.addWidget(self.now_btn)
         outer.addLayout(qrow)
@@ -322,7 +322,7 @@ class ReviewPanel(QWidget):
         dismiss.clicked.connect(lambda _=False, x=p: self._decide(x, "dismiss"))
         acts.addWidget(dismiss)
         apply_ = _button(t("review.apply") if kind in ("lesson", "skill")
-                         else t("review.seen"), _KIND_COLOR.get(kind, "#3b82f6"))
+                         else t("review.seen"), _KIND_COLOR.get(kind, "#eecb88"))
         apply_.setObjectName("revapply")
         apply_.clicked.connect(lambda _=False, x=p: self._decide(x, "apply"))
         acts.addWidget(apply_)
@@ -351,7 +351,7 @@ class ReviewPanel(QWidget):
             text += f" · {it['error']}"
         lay.addWidget(_label(text, _TEXT if st != "failed" else "#f87171", 12), 1)
         if st == "asks":
-            ok = _button(t("review.approve"), "#3b82f6")
+            ok = _button(t("review.approve"), "#eecb88")
             ok.setObjectName("revapprove")
             ok.setToolTip(t("review.approve_tip"))
             ok.clicked.connect(lambda _=False, i=it.get("uuid"): self._approve(i))

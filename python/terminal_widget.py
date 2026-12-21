@@ -328,7 +328,7 @@ TERMINAL_HTML = r"""<!DOCTYPE html>
   .xterm { padding:0; }
   .xterm-viewport::-webkit-scrollbar { width:10px; }
   .xterm-viewport::-webkit-scrollbar-track { background:#0b1214; }
-  .xterm-viewport::-webkit-scrollbar-thumb { background:#1d2f36; border-radius:5px; }
+  .xterm-viewport::-webkit-scrollbar-thumb { background:#1d2f36; border-radius:4px; }
   .xterm-viewport::-webkit-scrollbar-thumb:hover { background:#2a4049; }
 </style>
 </head><body>

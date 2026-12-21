@@ -49,7 +49,7 @@ class WhiteboardWidget(QWidget):
         self.view.setPage(_Page(self))
         try:
             from PyQt6.QtGui import QColor
-            self.view.page().setBackgroundColor(QColor("#0b1020"))
+            self.view.page().setBackgroundColor(QColor("#0b1214"))
         except Exception:
             pass
         lay.addWidget(self.view)

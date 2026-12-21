@@ -22,18 +22,10 @@ from tool_families import (_EXACT, _PREFIX, _FED_ACCOUNT, _FED_CONTACTS,
                            _FED_INBOX, _SUBJECT, OTHER, _ORDER,
                            tool_category, group_tools)
 
-_ICON = {"system": "📂", "terminal": "⌨", "code": "💻", "web": "🌐", "mail": "✉", "desktop": "🖱", "notes": "📝",
-         "memory": "🧠", "tasks": "✅", "calendar": "📅", "cron": "⏰",
-         "background": "👁",
-         "chat": "💬", "canvas": "🎨", "whiteboard": "🧭", "research": "🧪", "creds": "🔐", "agents": "🤖",
-         "device": "🖥", "fedaccount": "🪪", "fedcontacts": "👥",
-         "fedshare": "📤", "fedcode": "🔀", "fedsync": "🔄", OTHER: "🔧"}
-
-
 def category_label(cat):
     if cat.startswith("mcp:"):
         return f"🔌 {cat[4:]}"
-    return f"{_ICON.get(cat, '🔧')} {t('fwcat.' + cat)}"
+    return t("fwcat." + cat)
 
 
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
@@ -43,7 +35,7 @@ _TICK = next((p for p in (_os.path.join(_HERE, "icons", "tick.svg"),
 _TICK_CSS = """
 QCheckBox { spacing:0; margin:0 2px 0 0; }
 QCheckBox::indicator { width:17px; height:17px; border-radius:4px;
-                       border:1px solid #3a4a63; background:#0f1626; }
+                       border:1px solid #2a4049; background:#0b1214; }
 QCheckBox::indicator:hover { border-color:#7aa2e8; }
 QCheckBox::indicator:checked { border-color:#3f9a6a; background:#132b21;%s }
 QCheckBox::indicator:checked:hover { background:#1b4030; }
@@ -57,10 +49,10 @@ _FS_HEAD = 13
 _FS_COUNT = 12
 
 _NAME_ON = f"color:#e6edf7; font-family:monospace; font-size:{_FS_NAME}px;"
-_NAME_OFF = (f"color:#6b7c93; font-family:monospace; font-size:{_FS_NAME}px; "
+_NAME_OFF = (f"color:#8a9898; font-family:monospace; font-size:{_FS_NAME}px; "
              "text-decoration:line-through;")
 _HEAD_CSS = (f"color:#cfe0ff; font-size:{_FS_HEAD}px; font-weight:600;")
-_HEAD_N_CSS = f"color:#7c8aa3; font-size:{_FS_COUNT}px;"
+_HEAD_N_CSS = f"color:#a9b6b5; font-size:{_FS_COUNT}px;"
 
 
 class ToolPicker(QWidget):
@@ -87,8 +79,8 @@ class ToolPicker(QWidget):
         self.search.setPlaceholderText(t("fw.search_ph"))
         self.search.setClearButtonEnabled(True)
         self.search.setStyleSheet(
-            "QLineEdit { background:#0d1526; color:#e6edf7; "
-            "border:1px solid #24304a; border-radius:7px; padding:6px 9px; "
+            "QLineEdit { background:#0b1214; color:#e6edf7; "
+            "border:1px solid #1d2f36; border-radius:8px; padding:6px 9px; "
             f"font-size:{_FS_DESC}px; }} QLineEdit:focus "
             "{ border-color:#4f7fd0; }")
         self.search.textChanged.connect(self._apply_filter)
@@ -98,25 +90,25 @@ class ToolPicker(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setToolTip(t("fw.shown_tip"))
             b.setStyleSheet(
-                "QPushButton { background:#182338; color:#cbd5e1; border:1px "
-                "solid #2b3a55; border-radius:7px; padding:6px 11px; "
+                "QPushButton { background:#131f23; color:#d3dcdb; border:1px "
+                "solid #2a4049; border-radius:8px; padding:6px 11px; "
                 f"font-size:{_FS_DESC}px; }} "
-                "QPushButton:hover { background:#22314c; }")
+                "QPushButton:hover { background:#1d2f36; }")
             b.clicked.connect(lambda _c=False, v=_on: self._set_shown(v))
             bar.addWidget(b)
         self._fold = QPushButton(t("fw.fold_all"))
         self._fold.setCursor(Qt.CursorShape.PointingHandCursor)
         self._fold.setStyleSheet(
-            "QPushButton { background:#182338; color:#cbd5e1; border:1px "
-            "solid #2b3a55; border-radius:7px; padding:6px 11px; "
+            "QPushButton { background:#131f23; color:#d3dcdb; border:1px "
+            "solid #2a4049; border-radius:8px; padding:6px 11px; "
             f"font-size:{_FS_DESC}px; }} "
-            "QPushButton:hover { background:#22314c; }")
+            "QPushButton:hover { background:#1d2f36; }")
         self._fold.clicked.connect(self._toggle_fold_all)
         bar.addWidget(self._fold)
         lay.addLayout(bar)
 
         self.count = QLabel("")
-        self.count.setStyleSheet(f"color:#7c8aa3; font-size:{_FS_COUNT}px;")
+        self.count.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_COUNT}px;")
         lay.addWidget(self.count)
 
         sc = QScrollArea()
@@ -125,7 +117,7 @@ class ToolPicker(QWidget):
         sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._box = QWidget()
         self._box.setObjectName("fwBox")
-        self._box.setStyleSheet("QWidget#fwBox { background:#111a2b; }")
+        self._box.setStyleSheet("QWidget#fwBox { background:#0b1214; }")
         self._box_lay = QVBoxLayout(self._box)
         self._box_lay.setContentsMargins(2, 0, 12, 0)
         self._box_lay.setSpacing(0)
@@ -181,7 +173,7 @@ class ToolPicker(QWidget):
         head = QWidget()
         head.setObjectName("fwHead")
         head.setStyleSheet(
-            "QWidget#fwHead { background:#1a2740; border-radius:5px; "
+            "QWidget#fwHead { background:#131f23; border-radius:4px; "
             "margin-top:6px; } "
             "QWidget#fwHead QLabel { background:transparent; }")
         hl = QHBoxLayout(head)
@@ -195,7 +187,7 @@ class ToolPicker(QWidget):
         cb.clicked.connect(lambda _c=False, c=cat: self._toggle_category(c))
         hl.addWidget(cb)
         caret = QLabel("▾")
-        caret.setStyleSheet(f"color:#7c8aa3; font-size:{_FS_COUNT}px;")
+        caret.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_COUNT}px;")
         hl.addWidget(caret)
         lbl = QLabel(category_label(cat))
         lbl.setStyleSheet(_HEAD_CSS)
@@ -243,7 +235,7 @@ class ToolPicker(QWidget):
         _bw.setFixedWidth(120)
         rl.addWidget(_bw)
         d = QLabel(desc[:130] + ("…" if len(desc) > 130 else ""))
-        d.setStyleSheet(f"color:#8b99b0; font-size:{_FS_DESC}px;")
+        d.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         d.setToolTip(desc[:600])
         d.setSizePolicy(QSizePolicy.Policy.Ignored,
                         QSizePolicy.Policy.Preferred)
@@ -253,8 +245,8 @@ class ToolPicker(QWidget):
         row.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         _bw.setObjectName("fwBadges")
         row.setStyleSheet(
-            "QWidget#fwRow { background:transparent; border-bottom:1px solid #18233a; } "
-            "QWidget#fwRow:hover { background:#142037; } "
+            "QWidget#fwRow { background:transparent; border-bottom:1px solid #131f23; } "
+            "QWidget#fwRow:hover { background:#0e171a; } "
             "QWidget#fwRow QLabel, QWidget#fwBadges { background:transparent; }")
         self._rows[name] = (cb, row)
         return row
@@ -361,14 +353,14 @@ class ToolPicker(QWidget):
 
 
 
-_BTN_CSS = ("QPushButton { background:#182338; color:#cbd5e1; border:1px "
-            "solid #2b3a55; border-radius:7px; padding:7px 14px; "
+_BTN_CSS = ("QPushButton { background:#131f23; color:#d3dcdb; border:1px "
+            "solid #2a4049; border-radius:8px; padding:7px 14px; "
             f"font-size:{_FS_DESC}px; }} "
-            "QPushButton:hover { background:#22314c; }")
-_BTN_MAIN_CSS = ("QPushButton { background:#1f3b5c; color:#e6edf7; border:1px "
-                 "solid #2f5a8a; border-radius:7px; padding:7px 16px; "
+            "QPushButton:hover { background:#1d2f36; }")
+_BTN_MAIN_CSS = ("QPushButton { background:#2a4049; color:#e6edf7; border:1px "
+                 "solid #2f5a8a; border-radius:8px; padding:7px 16px; "
                  f"font-size:{_FS_DESC}px; font-weight:600; }} "
-                 "QPushButton:hover { background:#27497a; }")
+                 "QPushButton:hover { background:#2a4049; }")
 
 
 class TabFirewallDialog(QDialog):
@@ -391,7 +383,7 @@ class TabFirewallDialog(QDialog):
         lay.addWidget(head)
         hint = QLabel(t("fwtab.hint"))
         hint.setWordWrap(True)
-        hint.setStyleSheet(f"color:#8b99b0; font-size:{_FS_DESC}px;")
+        hint.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         lay.addWidget(hint)
         self.picker = ToolPicker()
         self.picker.set_tools(self._offered, set(self._offered) - self._prev)

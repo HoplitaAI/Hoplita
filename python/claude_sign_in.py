@@ -27,8 +27,8 @@ class _Call(QThread):
 
 
 class ClaudeSignInDialog(QDialog):
-    _FIELD = ("QLineEdit, QComboBox { background:#070c0d; color:#e2e8f0; "
-              "border:1px solid #1d2f36; border-radius:6px; padding:7px; }")
+    _FIELD = ("QLineEdit, QComboBox { background:#070c0d; color:#e9efee; "
+              "border:1px solid #1d2f36; border-radius:8px; padding:7px; }")
 
     def __init__(self, parent, mcp_url):
         super().__init__(parent)
@@ -39,7 +39,7 @@ class ClaudeSignInDialog(QDialog):
         self._waiting = False
         self.setWindowTitle(t("claude.sign_in_title"))
         self.setMinimumWidth(520)
-        self.setStyleSheet("QDialog { background:#0e171a; } QLabel { color:#e2e8f0; } "
+        self.setStyleSheet("QDialog { background:#0e171a; } QLabel { color:#e9efee; } "
                            + self._FIELD)
         lay = QVBoxLayout(self)
         lay.setSpacing(10)

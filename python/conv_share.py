@@ -26,7 +26,7 @@ def _bg(w, fn, done=None):
     w._bg(fn, done)
 
 
-def _say(w, tab_id, text, color="#94a3b8"):
+def _say(w, tab_id, text, color="#a9b6b5"):
     w._append_html_to_tab(tab_id, w._chat_frag(text, color, t("label.system")))
 
 
@@ -74,7 +74,7 @@ class _Person(QPushButton):
         lay.addWidget(self.ring, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(name, 1, Qt.AlignmentFlag.AlignVCenter)
         self.tick = QLabel("")
-        self.tick.setStyleSheet(f"color:{u['acc']}; font-size:15px; background:transparent;")
+        self.tick.setStyleSheet(f"color:{u['acc']}; font-size:16px; background:transparent;")
         lay.addWidget(self.tick)
         self._u = u
         self.toggled.connect(self._paint)
@@ -84,7 +84,7 @@ class _Person(QPushButton):
         u = self._u
         self.setStyleSheet(
             f"QPushButton {{ background:{'rgba(238,203,136,0.07)' if on else 'transparent'};"
-            f" border:1px solid {u['acc'] if on else 'transparent'}; border-radius:10px; }}"
+            f" border:1px solid {u['acc'] if on else 'transparent'}; border-radius:8px; }}"
             f"QPushButton:hover {{ background:{u['panel2']}; }}")
         self.ring.setStyleSheet(
             f"background:{u['panel2']}; color:{u['acc'] if on else u['ink2']};"
@@ -107,7 +107,7 @@ class SendDialog(QDialog):
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(14)
         head = QLabel(t("conv.copy_title" if kind == "copy" else "conv.invite_title"))
-        head.setStyleSheet(f"color:{u['ink']}; font-size:17px; font-weight:600;")
+        head.setStyleSheet(f"color:{u['ink']}; font-size:16px; font-weight:600;")
         lay.addWidget(head)
         note = QLabel(t("conv.copy_note", n=len(clean_history(history))) if kind == "copy"
                       else t("conv.invite_note"))
@@ -253,7 +253,7 @@ def send_copy(w, tab_id):
         r = r or {}
         _say(w, tab_id, t("conv.copy_sent", who=to) if r.get("ok")
              else t("conv.failed", e=r.get("error", "?")),
-             "#94a3b8" if r.get("ok") else "#f59e0b")
+             "#a9b6b5" if r.get("ok") else "#f59e0b")
     _bg(w, lambda: _mcp(w, "/agent/conv/copy", body, timeout=120), done)
 
 
@@ -548,7 +548,7 @@ def on_event(w, peer, ev):
                 w._append_html_to_tab(tid, w._chat_frag(str(c["text"]), "#5fd4c4", who,
                                                         rich=True))
         elif k == "tool_call":
-            w._append_html_to_tab(tid, w._chat_frag(f"🔧 {e.get('tool', '')}", "#94a3b8", host))
+            w._append_html_to_tab(tid, w._chat_frag(f"🔧 {e.get('tool', '')}", "#a9b6b5", host))
         elif k == "reply":
             w._append_html_to_tab(tid, w._chat_frag(e.get("reply", ""), "#5fd4c4", host, rich=True))
         elif k in ("error", "cancelled"):

@@ -26,7 +26,7 @@ _HTML = r"""<!DOCTYPE html>
   }
   *{ box-sizing:border-box; }
   ::-webkit-scrollbar{ height:10px; width:10px; }
-  ::-webkit-scrollbar-thumb{ background:#1d2f36; border-radius:6px; }
+  ::-webkit-scrollbar-thumb{ background:#1d2f36; border-radius:8px; }
   ::-webkit-scrollbar-thumb:hover{ background:#2a4049; }
 
   .head{ display:flex; align-items:center; gap:10px; margin:0 0 4px; }
@@ -44,7 +44,7 @@ _HTML = r"""<!DOCTYPE html>
 
   .card{
     position:relative; overflow:hidden; display:flex; align-items:center; gap:12px;
-    padding:13px 15px; border-radius:14px;
+    padding:13px 15px; border-radius:12px;
     background:linear-gradient(150deg,var(--surf1),var(--surf2));
     border:1px solid var(--line); border-left:4px solid var(--local);
     box-shadow:0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.025);
@@ -79,7 +79,7 @@ _HTML = r"""<!DOCTYPE html>
   .goal{ font-size:13px; color:var(--txt); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .meta{ font-size:12px; color:var(--muted); margin-top:3px; }
   .role-badge,.model-badge,.origin-badge{
-    display:inline-block; font-size:12px; padding:1px 7px; border-radius:7px;
+    display:inline-block; font-size:12px; padding:1px 7px; border-radius:8px;
     margin-right:6px; font-weight:600; vertical-align:middle;
   }
   .role-badge{ background:#16242a; color:#cfd9d8; font-weight:500; }
@@ -92,14 +92,14 @@ _HTML = r"""<!DOCTYPE html>
   @keyframes spin{ to{ transform:rotate(360deg); } }
   .empty{ color:#a9b6b5; font-size:13px; padding:22px; text-align:center; }
 
-  .intentband{ margin:0 0 16px; padding:12px 14px; border-radius:15px;
+  .intentband{ margin:0 0 16px; padding:12px 14px; border-radius:12px;
     background:linear-gradient(150deg,#0e171a,#0b1214);
     border:1px solid #1d2f36; animation:slidein .32s ease; }
   .ihead{ font-size:12px; font-weight:600; color:#eecb88; letter-spacing:.4px;
     margin:0 0 9px; display:flex; align-items:center; gap:8px; }
   .icards{ display:flex; flex-direction:column; gap:7px; }
   .icard{ position:relative; overflow:hidden; display:flex; align-items:center;
-    gap:10px; padding:8px 11px; border-radius:11px;
+    gap:10px; padding:8px 11px; border-radius:12px;
     background:linear-gradient(150deg,var(--surf1),var(--surf2));
     border:1px solid var(--line); border-left:4px solid #5fd4c4;
     animation:slidein .32s ease; transition:border-color .3s, opacity .3s; }
@@ -112,7 +112,7 @@ _HTML = r"""<!DOCTYPE html>
   .icard.failed{ border-color:rgba(239,68,68,.5); }
   .icard.unfinished{ border-color:rgba(124,92,255,.4); opacity:.5; }
   .icard.unfinished .igoal{ text-decoration:line-through; }
-  .igoal{ font-size:12.5px; color:var(--txt); flex:1; min-width:0;
+  .igoal{ font-size:13px; color:var(--txt); flex:1; min-width:0;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .icard.done .igoal{ text-decoration:line-through;
     text-decoration-color:rgba(34,197,94,.6); text-decoration-thickness:2px;
@@ -152,7 +152,7 @@ _HTML = r"""<!DOCTYPE html>
   .sitem .stxt{ flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ginfo .rail{ height:2px; gap:2px; margin-top:6px; }
 
-  .graph-wrap{ min-width:0; min-height:calc(100vh - 150px); overflow:auto; border-radius:16px;
+  .graph-wrap{ min-width:0; min-height:calc(100vh - 150px); overflow:auto; border-radius:12px;
     border:1px solid #16242a; padding:2px;
     background:
       radial-gradient(circle at 1px 1px, rgba(120,190,180,.09) 1px, transparent 0) 0 0/22px 22px,
@@ -170,7 +170,7 @@ _HTML = r"""<!DOCTYPE html>
 
   .gnode{
     position:absolute; display:flex; align-items:center; gap:9px; overflow:hidden;
-    padding:9px 11px; border-radius:13px;
+    padding:9px 11px; border-radius:12px;
     background:linear-gradient(150deg,var(--surf1),#091011);
     border:1px solid var(--line); border-left:4px solid var(--local);
     box-shadow:0 6px 16px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.03);
@@ -204,7 +204,7 @@ _HTML = r"""<!DOCTYPE html>
   .gears.on .cog.cw{ animation:spin 3s linear infinite; }
   .gears.on .cog.ccw{ animation:spin 3s linear infinite reverse; }
 
-  .ackbar{ display:none; margin:0 0 15px; padding:14px 16px; border-radius:15px;
+  .ackbar{ display:none; margin:0 0 15px; padding:14px 16px; border-radius:12px;
     background:linear-gradient(150deg,#0e171a,#0b1214);
     border:1px solid #2a4049; box-shadow:0 12px 30px rgba(0,0,0,.5);
     animation:slidein .3s ease; }
@@ -215,12 +215,12 @@ _HTML = r"""<!DOCTYPE html>
   .ackbar .asub{ font-size:12px; color:var(--muted); margin:6px 0 12px; line-height:1.5; }
   .ackrow{ display:flex; gap:9px; align-items:center; flex-wrap:wrap; }
   .ackrow input{ flex:1 1 240px; min-width:180px; background:#0b1214; color:var(--txt);
-    border:1px solid #1d2f36; border-radius:9px; padding:9px 11px; font-size:12px;
+    border:1px solid #1d2f36; border-radius:8px; padding:9px 11px; font-size:12px;
     font-family:inherit; }
   .ackrow input:focus{ outline:none; border-color:#eecb88; }
   .ackrow input.warn{ border-color:var(--failed); animation:shake .32s; }
   @keyframes shake{ 25%{transform:translateX(-5px)} 75%{transform:translateX(5px)} }
-  .btn{ border-radius:9px; padding:9px 15px; font-size:12.5px; font-weight:700;
+  .btn{ border-radius:8px; padding:9px 15px; font-size:13px; font-weight:700;
     cursor:pointer; color:#eef3f2; background:transparent; border:1px solid #2a4049;
     font-family:inherit; transition:background .18s, transform .12s; }
   .btn:hover:not([disabled]){ background:#0e171a; border-color:#3d5a64; transform:translateY(-1px); }
@@ -234,21 +234,21 @@ _HTML = r"""<!DOCTYPE html>
   .acount{ font-size:12px; color:var(--muted); margin-left:auto; white-space:nowrap; }
   .ackchk{ display:flex; align-items:center; gap:6px; font-size:12px;
     color:var(--muted); cursor:pointer; user-select:none; white-space:nowrap;
-    padding:6px 10px; border:1px solid #1d2f36; border-radius:9px;
+    padding:6px 10px; border:1px solid #1d2f36; border-radius:8px;
     background:#0b1214; }
   .ackchk:hover{ border-color:#2a4049; color:var(--txt); }
   .ackchk input{ accent-color:#eecb88; cursor:pointer; }
 
   .card.edit{ border-left-color:var(--running); align-items:flex-start; }
-  .goalbox{ font-size:12.5px; color:var(--txt); background:#0b1214;
+  .goalbox{ font-size:13px; color:var(--txt); background:#0b1214;
     border:1px solid #1d2f36; border-radius:8px; padding:7px 9px; line-height:1.45;
     outline:none; white-space:pre-wrap; }
   .goalbox:focus{ border-color:#eecb88; background:#071010; }
-  .sel{ background:#0b1214; color:#eef3f2; border:1px solid #1d2f36; border-radius:7px;
+  .sel{ background:#0b1214; color:#eef3f2; border:1px solid #1d2f36; border-radius:8px;
     padding:3px 6px; font-size:12px; margin-right:6px; font-family:inherit; cursor:pointer; }
   .sel.mdl{ color:#eecb88; }
   .sel:focus{ outline:none; border-color:#eecb88; }
-  .xbtn{ background:transparent; color:#ff9a72; border:1px solid #7a3a2a; border-radius:9px;
+  .xbtn{ background:transparent; color:#ff9a72; border:1px solid #7a3a2a; border-radius:8px;
     width:31px; height:31px; font-size:13px; cursor:pointer; flex-shrink:0;
     transition:background .16s, transform .12s; }
   .xbtn:hover{ background:rgba(255,122,69,.12); color:#ffd2c0; transform:scale(1.08); }
@@ -338,7 +338,7 @@ function renderIntent(){
     return `<div class="icard ${cls}">
       <div class="led ${led}" style="width:11px;height:11px"></div>
       <div class="igoal">${escapeHtml(it.goal||'')}</div>
-      <div style="color:#94a3b8;font-size:13px">${mark}</div>
+      <div style="color:#a9b6b5;font-size:13px">${mark}</div>
     </div>`;
   }).join('');
 }
@@ -445,7 +445,7 @@ function renderCards(){
           ${s.error ? '· '+escapeHtml(String(s.error).slice(0,40)) : ''}</div>
         ${steps}
       </div>
-      <div style="color:#94a3b8;font-size:14px">${right}</div>
+      <div style="color:#a9b6b5;font-size:14px">${right}</div>
     </div>`;
   }).join('');
 }
@@ -490,8 +490,8 @@ function renderGraph(){
       const x2=pos[s.id].x,    y2=pos[s.id].y+cardH/2;
       const mx=(x1+x2)/2;
       const dd=`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
-      const dCol=SCOL[byId[d]&&byId[d].status||'pending']||'#64748b';
-      const tCol=SCOL[s.status||'pending']||'#64748b';
+      const dCol=SCOL[byId[d]&&byId[d].status||'pending']||'#8a9898';
+      const tCol=SCOL[s.status||'pending']||'#8a9898';
       const flow=(s.status==='running')||(byId[d]&&byId[d].status==='running');
       const id='eg'+(gi++);
       grads+=`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">

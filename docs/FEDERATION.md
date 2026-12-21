@@ -109,7 +109,7 @@ the chat…*
    `python3 install.py --uninstall --purge` (this deletes what that vault
    held), install again, copy the file, then start.
 4. Start the GUI. About 3.5 seconds after launch it pulls your snapshot. Press
-   **⇊ Pull** in the header if you do not want to wait.
+   **More → Bring from the server** if you do not want to wait.
 
 Each machine is shown by its hostname. Nothing has to be named: work is routed
 to a machine by an id of its own. To show it under another name, ask in the
@@ -150,14 +150,15 @@ To move to another server, leave, then register again on the new one (step
 
 ### Your plan
 
-A line over the chat tabs, **☁**, is always there. Without an identity it says
+A line over the chat, **☁**, is always there. Without an identity it says
 **not federated**. With one it shows who you are and through which server,
 your plan's name, and a meter for what the server allows your identity and
 how much of it you use: your synced copy, your contacts and your children.
 `∞` is no limit. Two more meters join it only when they near their limit: **sent, not collected** (what you sent your contacts,
 messages, shares and session turns, that they have not picked up yet) and
 **to collect** (what waits on the server for you). Hover over the line for the
-whole breakdown.
+whole breakdown. On a narrow window the meters far from their limit are left out
+of the line; one near it stays.
 
 A meter, and the line's edge, turn amber when a count reaches 80 % and red
 when one is full; at that point the server refuses what does not fit. The
@@ -189,7 +190,7 @@ When sync happens:
 | GUI start | Pull, about 3.5 seconds after launch | Always |
 | While the GUI is open | Pull, then push, every N minutes | `[MCP] sync_every_min` (15; 0 = off) |
 | GUI close | Push | Always |
-| By hand | **⇊ Pull** / **⇈ Push** in the header | — |
+| By hand | **More → Bring from the server** / **Send to the server**, on the line above the chat | — |
 
 Chat or CLI equivalents: «pull my snapshot» (`fed_sync_pull`) and «push my
 snapshot» (`fed_sync_push`). «What does my snapshot weigh?»
@@ -199,7 +200,7 @@ The snapshot is sealed by you, to you. A copy on the server that this identity
 did not seal (one left by a HOPLITA from before protocol 3, or one the server
 made) is not merged, and the next upload replaces it.
 
-When you press **⇊ Pull** or **⇈ Push**, the chat tells you what happened:
+When you press **Bring from the server** or **Send to the server**, the chat tells you what happened:
 *⇊ Sync: N item(s) merged*, *⇊ Sync: nothing new on the server.* or
 *⇈ Sync: uploaded (vN, M rows).* A push that finds a newer snapshot on the
 server pulls and merges first, then pushes again.
@@ -645,7 +646,7 @@ This works between machines that share your identity (step 2).
    you type at the tied machine itself shows live in the other windows that
    have the tab open, and each of them reloads the whole conversation from
    the tied machine when the turn ends. A window that is closed sees it the
-   next time the tab opens. A tab tied elsewhere arrives in a **⇊ Pull**
+   next time the tab opens. A tab tied elsewhere arrives in a **Bring from the server**
    too, not only when the window starts.
 4. `/pin ?` says which machine the tab is tied to. `/pin off` unties it.
 
@@ -716,7 +717,7 @@ There are two kinds of child. The guide explains the difference
 
 **Create it:**
 
-1. **Contacts** → **+ 🧒 Local child**.
+1. **Contacts** → **+ Local child**.
 2. Say **what it is for**: what it knows, what it does, what it delivers,
    which of your notes or projects it works with. The name is optional (no
    `@`); without one, the model picks it.
@@ -769,7 +770,7 @@ server. It boots from a token with nothing typed into it. In a container, see
 
 **On your machine: create the token.**
 
-- **Contacts** → **+ 👶 Emancipated child** → **Token and commands**, or
+- **Contacts** → **+ Emancipated child** → **Token and commands**, or
 - chat: «create a child called server-1 that thinks with my base model»
   (`fed_spawn_child`).
 
@@ -995,7 +996,7 @@ media work with ffmpeg, «download that tool and figure it out». What it runs,
 installs or breaks stays inside the container. It reaches nothing of yours
 except what you send it.
 
-**Create it.** **Contacts** → **+ 👶 Emancipated child**:
+**Create it.** **Contacts** → **+ Emancipated child**:
 
 1. **Name**, for example `video`. Its handle on the server is your handle plus
    the name (`alice-video`).
@@ -1094,9 +1095,9 @@ refuses on such a server, because the container would have no model.
 | *The federation server speaks protocol …, older than this HOPLITA's 4…* | The server is older than your HOPLITA: this HOPLITA does not talk to it | Ask the server's operator to update it, or use another server |
 | *Your live socket is … — contacts see YOU offline…* | The live connection is down; everything else uses REST | Check that a proxy or firewall allows WebSocket to the server, and that `websocket-client` is installed in HOPLITA's venv |
 | *📴 Sync: can't reach the server (offline)…* with the cause underneath | No network, the server is down, or it did not answer in time (the line says which, how long it took and the size) | Nothing is lost. Sync runs again later. The same line is in the MCP's log as `[SYNC] push failed after …` |
-| *⚠️ Your last automatic upload didn't go through…* (at start) | An automatic upload (the periodic one, or the one made when the window closed) failed, for the reason that follows | Press **⇈ Push** |
+| *⚠️ Your last automatic upload didn't go through…* (at start) | An automatic upload (the periodic one, or the one made when the window closed) failed, for the reason that follows | Press **Send to the server** |
 | *🔑 Sync: couldn't decrypt the server snapshot…* | This machine has a different identity from the one that pushed | Use the same identity file on both machines (step 2) |
-| *⚠ Sync: the server refused the upload twice…* | Two machines pushed at the same moment | Press **⇊ Pull**, then **⇈ Push** |
+| *⚠ Sync: the server refused the upload twice…* | Two machines pushed at the same moment | Press **Bring from the server**, then **Send to the server** |
 | *🚫 Quota exceeded (…)* | Your plan's limit on the server: the **☁** line over the chat shows which one, in red | Prune heavy stores (`fed_sync_breakdown`), or ask the server's operator |
 | *The folder '…' is marked LOCAL-ONLY…* | The folder is locked (5.7) | Lift the lock first, if you really want to share it |
 | *Appointment rejected — You don't have permission…* | The recipient's **Appointments** permission for you is **no** or not set | Ask them to set it to auto-accept or review |

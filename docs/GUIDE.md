@@ -192,7 +192,7 @@ The MCP listens on port 9077 by default; the faces find it through `[MCP] url`.
 
 ## Configuration — the basic path and the fine one
 
-**Basic: fill in one model and live on it.** Open the config (the «Configuration» button in the header). It opens on **Models**. Press **＋ Add model**, give it a name, the model id, the server URL and the key. That model is your **base**, with no other click: the chat, the browser, the memory work, the planner, the reviewer and the desktop hands all run on it. Every other setting has a working default. That is the whole setup for most people, for good.
+**Basic: fill in one model and live on it.** Open the config (**Configuration**, at the foot of the left column). It opens on **Models**. Press **＋ Add model**, give it a name, the model id, the server URL and the key. That model is your **base**, with no other click: the chat, the browser, the memory work, the planner, the reviewer and the desktop hands all run on it. Every other setting has a working default. That is the whole setup for most people, for good.
 
 **Fine: when you want more, or something does not do X.** Still on **Models**:
 - add more models;
@@ -662,12 +662,12 @@ The main window's tabs:
 | **CRON** | Scheduled tasks (`fixed`/`interval`/`daily`/`weekly`/`startup`). Agentic execution with its own log. `startup` («When HOPLITA starts») runs once each time the app opens — for a machine that is not on all day |
 | **Tools** | The firewall: enable/disable tools globally |
 | **Memory** | Sub-tabs **Facts**, **Lessons**, **Experience**, **Conversations** and **Proposals**. Facts shows **Live** and **Archive** apart, each with its count, and **Graph**: packages and lines you arrange by hand; the archive with its size and **Empty archive…**. Proposals is the one place for what waits for a click: what the memory pass proposes and did on its own, each with **↩ Undo**, **🔎 Curate memory** to run the pass over the whole store, and below it what **Review and improve** proposes, with its queue. While something newer than what you last saw there waits, the Memory tab shows a red **!** and Proposals its count. It refreshes when you click the tab |
-| **Canvas** | The agent's free visual surface, one per chat tab, as a curtain that slides over its transcript from the right (**Canvas** on the federation line, the line above the chat tabs, shows or hides it; ⤢ on its bar puts it over the whole page): charts, pages, generated pictures (as figures; **Save as…** writes them to files); `canvas_eval`/`canvas_see` let the model check what it drew |
+| **Canvas** | The agent's free visual surface, one per chat tab, as a curtain that slides over its transcript from the right (**Canvas** on the federation line, the line above the chat, shows or hides it; ⤢ on its bar puts it over the whole page): charts, pages, generated pictures (as figures; **Save as…** writes them to files); `canvas_eval`/`canvas_see` let the model check what it drew |
 | **Terminal** | Terminals in tabs, like Konsole (Linux, macOS and Windows, where cmd or PowerShell run through ConPTY, in UTF-8): each conversation has its own, the page shows the ones of the conversation on screen, **+** beside the tabs or Ctrl+Shift+T opens one, its × or Ctrl+Shift+W closes it, the right button has both, a double click renames it, Ctrl+PgUp/PgDn moves between them; each keeps its number while it lives (closing one never renumbers the others, nor is a number given again), and closing the conversation closes them. Its model reaches only its own: `run_command` by number or name, and the `terminal_*` tools to drive what runs in one (ssh, tmux, an interactive agent) |
 | **Contacts** | Federation: identity, contacts, presence, permissions |
 | **Research** | Autoresearch: a way in that shows what a challenge is; your challenges as stories (the gain, its line, what it does now), each with its measure and curve, what got better in words, a model to ask about it, and every attempt whole inside; the federation's challenges, read whole before joining; and a new challenge talked through with a model, measured or judged in words, its evaluator tried before it runs. Its own section below |
 
-On the federation line, the line above the chat tabs, three buttons (Machine, Agents, Code)
+On the federation line, the line above the chat, three buttons (Machine, Agents, Code)
 switch the chat area to a page of the active tab, and pressing one again returns to the conversation; a third, **Council**, brings other models into the conversation itself (its own section below):
 
 | Page | What it holds |
@@ -987,7 +987,7 @@ Jobs run while HOPLITA's window is open: the scheduler lives in it.
 
 ## Claude Code tabs — your Claude Code, in a tab
 
-Right click on **+** in the tab strip → **New Claude Code tab**: a tab whose turns
+Right click on **New chat** in the left column → **New Claude Code tab**: a tab whose turns
 are answered by your own Claude Code instead of HOPLITA's loop. Claude Code
 brings everything it is — its tools, its sub-agents, its system prompt, its
 `CLAUDE.md`, memory and skills — and the tab paints it the way it paints any turn: the

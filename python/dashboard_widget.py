@@ -114,7 +114,7 @@ _WRAPPER_HEAD = """<!DOCTYPE html>
 <style>
   html, body {
     margin: 0; padding: 16px; box-sizing: border-box;
-    background: #070c0d; color: #e2e8f0;
+    background: #070c0d; color: #e9efee;
     font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -126,7 +126,7 @@ _WRAPPER_HEAD = """<!DOCTYPE html>
   }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #1d2f36; }
-  th { color: #94a3b8; font-weight: 600; }
+  th { color: #a9b6b5; font-weight: 600; }
   canvas { max-width: 100%; }
 </style>
 </head><body>
@@ -138,9 +138,9 @@ _WRAPPER_TAIL = """
 
 _PLACEHOLDER = _WRAPPER_HEAD + """
 <div style="display:flex;align-items:center;justify-content:center;height:80vh;
-            flex-direction:column;color:#64748b;text-align:center;">
+            flex-direction:column;color:#8a9898;text-align:center;">
   <div style="font-size:48px;margin-bottom:16px;">🎨</div>
-  <h2 style="color:#64748b;">Empty canvas</h2>
+  <h2 style="color:#8a9898;">Empty canvas</h2>
   <p>Ask the assistant to draw or build something visual.<br>
      Charts, SVG, diagrams, animations, mockups, maps...<br>
      E.g.: <i>"dashboard of RAM per process"</i> · <i>"an SVG diagram of the login flow"</i></p>
@@ -225,8 +225,8 @@ class DashboardWidget(QWidget):
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip(tip)
         b.setStyleSheet(
-            "QPushButton { background:transparent; color:#cbd5e1; border:1px solid #1d2f36; "
-            "border-radius:6px; padding:3px 10px; font-size:12px; } "
+            "QPushButton { background:transparent; color:#d3dcdb; border:1px solid #1d2f36; "
+            "border-radius:8px; padding:3px 10px; font-size:12px; } "
             "QPushButton:hover { background:#0e171a; color:#e6edf7; }")
         b.clicked.connect(slot)
         self._bar.addWidget(b)
@@ -537,9 +537,9 @@ if __name__ == "__main__":
           datasets: [{ label: 'MB', data: [1240, 890, 450, 8200],
                        backgroundColor: '#3b82f6' }]
         },
-        options: { plugins: { legend: { labels: { color: '#e2e8f0' } } },
-                   scales: { x: { ticks: { color: '#94a3b8' } },
-                             y: { ticks: { color: '#94a3b8' } } } }
+        options: { plugins: { legend: { labels: { color: '#e9efee' } } },
+                   scales: { x: { ticks: { color: '#a9b6b5' } },
+                             y: { ticks: { color: '#a9b6b5' } } } }
       });
       new Chart(document.getElementById('pie'), {
         type: 'doughnut',
@@ -548,7 +548,7 @@ if __name__ == "__main__":
           datasets: [{ data: [45, 78, 23, 90],
                        backgroundColor: ['#3b82f6','#22c55e','#eab308','#ef4444'] }]
         },
-        options: { plugins: { legend: { labels: { color: '#e2e8f0' } } } }
+        options: { plugins: { legend: { labels: { color: '#e9efee' } } } }
       });
     </script>
     """
