@@ -6486,8 +6486,26 @@ enabled = true
         news = n > 0 and float(a.get("latest") or 0) > self._attention_seen()
         try:
             _i = self.tabs.indexOf(self.mem_widget)
-            self.tabs.setTabText(_i, t("tabs.memory") + ("  ●" if news else ""))
+            self.tabs.setTabText(_i, t("tabs.memory"))
             self.tabs.setTabToolTip(_i, t("attention.tip", n=n) if news else "")
+            _bar = self.tabs.tabBar()
+            _badge = getattr(self, "_attention_badge", None)
+            if _badge is None:
+                _badge = QLabel("!")
+                _badge.setObjectName("attention_badge")
+                _badge.setFixedSize(16, 16)
+                _badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                _badge.setStyleSheet(
+                    "QLabel { background:#ef4444; color:#ffffff; border-radius:8px; "
+                    "font-weight:800; font-size:11px; }")
+                _badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                self._attention_badge = _badge
+            _want = _badge if news else None
+            if _bar.tabButton(_i, QTabBar.ButtonPosition.RightSide) is not _want:
+                _bar.setTabButton(_i, QTabBar.ButtonPosition.RightSide, _want)
+            if news:
+                _badge.setToolTip(t("attention.tip", n=n))
+                _badge.show()
             self.mem_sub.setTabText(self._mem_prop_idx, t("tabs.proposals")
                                     + (f" ({n})" if n else ""))
         except Exception:
