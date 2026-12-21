@@ -127,7 +127,7 @@ def add_detour(messages, calls, sterile, why, title="", session_uuid=""):
     why = (why or "").strip()
     if not why:
         return {"ok": False, "error": "the quality review did not say it was improvable"}
-    if session_uuid and any(r.get("detour") and r.get("state") == "queued"
+    if session_uuid and any(r.get("detour") and r.get("state") in ("asks", "queued")
                             and r.get("session") == session_uuid for r in _rows()):
         return {"ok": False, "error": "one of this conversation already waits"}
     msgs = _clean(messages)
@@ -135,11 +135,22 @@ def add_detour(messages, calls, sterile, why, title="", session_uuid=""):
         return {"ok": False, "error": "no user message to review"}
     item = {"uuid": uuid.uuid4().hex[:12], "kind": "turn",
             "session": session_uuid or "", "title": (title or "")[:200],
-            "note": "", "state": "queued", "created": _created(),
+            "note": "", "state": "asks", "created": _created(),
             "detour": {"calls": int(calls), "sterile": int(sterile), "why": why[:1000]},
             "messages": msgs[-120:], "findings": []}
     _save(item)
-    return {"ok": True, "id": item["uuid"], "state": "queued"}
+    return {"ok": True, "id": item["uuid"], "state": "asks"}
+
+
+def approve(item_id):
+    item = get(item_id)
+    if item is None:
+        return {"ok": False, "error": f"no review item {item_id!r}"}
+    if item.get("state") != "asks":
+        return {"ok": False, "error": "it does not wait for an OK"}
+    item["state"] = "queued"
+    _save(item)
+    return {"ok": True, "id": item_id, "state": "queued"}
 
 
 _DRAFT = """Write a {what} so an AI assistant does this kind of task again by the route that worked.
@@ -684,19 +695,19 @@ READ_EXACT = frozenset((
     "code_diagnostics", "code_lint", "code_lsp_status", "code_projects",
     "code_project_name", "code_checkpoints", "code_toolchain",
     "git_status", "git_diff", "git_log", "git_show",
-    "scrape_url", "screenshot_web",
-    "mail_folders", "mail_list", "mail_read",
     "canvas_see", "office_info", "pdf_info", "background_list",
 ))
 SECRETS = frozenset(("get_api_key", "get_credential", "get_otp", "get_card",
                      "list_credentials"))
 
 
+OFFSITE = frozenset(("search_web", "scrape_url", "screenshot_web", "mail_folders",
+                     "mail_list", "mail_read", "see_image"))
+
+
 def is_read_only(name, entry=None):
-    if name in SECRETS:
+    if name in SECRETS or name in OFFSITE or "." in name:
         return False
-    if "." in name:
-        return bool((entry or {}).get("read_only"))
     return name in READ_EXACT or name.startswith(READ_PREFIXES)
 
 

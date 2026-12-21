@@ -19386,19 +19386,22 @@ def _iso_epoch(s):
 def attention():
     mem = [r for r in _proposals_rows() if r.get("status") == "pending"]
     latest = max([_iso_epoch(r.get("created")) for r in mem] or [0.0])
-    rev, queued = 0, 0
+    rev, queued, asks = 0, 0, 0
     try:
         for it in _review_wire().items():
             if it.get("state") == "queued":
                 queued += 1
+            if it.get("state") == "asks":
+                asks += 1
+                latest = max(latest, _iso_epoch(it.get("created")))
             n = sum(1 for f in it.get("findings") or [] if f.get("state") == "pending")
             if n:
                 rev += n
                 latest = max(latest, _iso_epoch(it.get("reviewed_at")))
     except Exception as e:
         print(f"[ATTENTION] review: {e}", file=sys.stderr)
-    return {"memory": len(mem), "review": rev, "queued": queued,
-            "total": len(mem) + rev, "latest": latest}
+    return {"memory": len(mem), "review": rev, "queued": queued, "asks": asks,
+            "total": len(mem) + rev + asks, "latest": latest}
 
 
 class CurateReq(BaseModel):
@@ -21529,6 +21532,11 @@ def review_decide(req: ReviewDecideReq):
 @app.post("/review/remove")
 def review_remove(req: ReviewItemReq):
     return _review_wire().remove(req.item)
+
+
+@app.post("/review/approve")
+def review_approve(req: ReviewItemReq):
+    return _review_wire().approve(req.item)
 
 
 @app.post("/review/now")

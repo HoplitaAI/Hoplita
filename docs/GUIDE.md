@@ -1760,12 +1760,14 @@ The planner and the router READ each pool model's `profile` to decide. The clear
 
 A reply that missed gets 👎; a conversation that went wrong gets *Review and
 improve this conversation* in its tab's menu (or the 🔍 on its card in
-History), with a note on what bothered you if you want. Nothing else joins
-without your click but a turn whose answer passed its quality review while
-the reviewer said its work was manifestly improvable (steps clearly wasted,
-a clearly better route), in its words: it joins on its own, the turn alone,
-its request, what it did and its answer, never the rest of a long
-conversation.
+History), with a note on what bothered you if you want. Nothing is reviewed
+that you did not ask for. A turn whose answer passed its quality review
+while the reviewer said its work was manifestly improvable (steps clearly
+wasted, a clearly better route) is offered in the queue with the reviewer's
+words and waits for your **Review it**: the turn alone, its request, what it
+did and its answer, never the rest of a long conversation. A rehearsal runs
+for real only reads that stay on this machine; a web search, a page fetch,
+the mail, a vision model or another MCP server's tool is recorded, not run.
 All of them wait in one queue on this machine. After two minutes with no turn
 calling the model, counted from the app opening too (or at once, with *Review
 now*), a reviewer reads the conversation, finds the moments of

@@ -152,7 +152,8 @@ def thumbs_down(w, messages, note, title="", session=""):
 
 _KIND_KEY = {"lesson": "review.kind_lesson", "skill": "review.kind_skill",
              "bug": "review.kind_bug", "model": "review.kind_model"}
-_STATE_KEY = {"queued": "review.state_queued", "reviewing": "review.state_reviewing",
+_STATE_KEY = {"asks": "review.state_asks",
+              "queued": "review.state_queued", "reviewing": "review.state_reviewing",
               "done": "review.state_done", "failed": "review.state_failed"}
 _STAGE_KEY = {"starting": "review.stage_reading", "reading": "review.stage_reading",
               "diagnosing": "review.stage_diagnosing",
@@ -349,7 +350,13 @@ class ReviewPanel(QWidget):
         if st == "failed" and it.get("error"):
             text += f" · {it['error']}"
         lay.addWidget(_label(text, _TEXT if st != "failed" else "#f87171", 12), 1)
-        if st in ("queued", "failed", "done"):
+        if st == "asks":
+            ok = _button(t("review.approve"), "#3b82f6")
+            ok.setObjectName("revapprove")
+            ok.setToolTip(t("review.approve_tip"))
+            ok.clicked.connect(lambda _=False, i=it.get("uuid"): self._approve(i))
+            lay.addWidget(ok)
+        if st in ("asks", "queued", "failed", "done"):
             rm = _button("✕", "#ef4444", _MUTED)
             rm.setToolTip(t("review.remove"))
             rm.setFixedWidth(34)
@@ -371,6 +378,14 @@ class ReviewPanel(QWidget):
             if _att:
                 _att()
         self.w._bg(work, fin)
+
+    def _approve(self, item_id):
+        def fin(_r):
+            self.refresh()
+            _att = getattr(self.w, "_attention_poll", None)
+            if _att:
+                _att()
+        self.w._bg(lambda: _mcp(self.w, "/review/approve", {"item": item_id}), fin)
 
     def _remove(self, item_id):
         self.w._bg(lambda: _mcp(self.w, "/review/remove", {"item": item_id}),
