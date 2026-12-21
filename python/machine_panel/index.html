@@ -30,8 +30,10 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
 .seat b{font-weight:500;font-size:12.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seat small{color:var(--dim);font:11px var(--mono);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st{font:11px var(--mono);color:var(--faint)}.st.on{color:var(--teal)}
-.tools{flex:1;min-height:120px;display:flex;flex-direction:column}
-.tl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;overflow:hidden}
+.tools{flex:1;min-height:120px;display:flex;flex-direction:column;overflow:hidden}
+.tl{list-style:none;margin:8px 0 0;padding:0 4px 0 0;display:grid;gap:6px;align-content:start;flex:1;min-height:0;overflow-y:auto}
+.tl::-webkit-scrollbar{width:6px}.tl::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+.tl::-webkit-scrollbar-track{background:transparent}
 .tl li{display:grid;grid-template-columns:44px 1fr;gap:8px;font:11px var(--mono);color:var(--ink2)}
 .tl li span{color:var(--faint)}.tl li b{font-weight:500;color:var(--ink)}
 .tl li div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -106,7 +108,10 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
     const tl = S.tools || [];
     $("tcount").textContent = S.ntools || 0;
     $("tempty").hidden = tl.length > 0;
-    $("tl").innerHTML = tl.slice(-12).reverse().map(x => `<li><span>${esc(x.t)}</span><div><b>${esc(x.name)}</b> ${esc(x.arg || "")}</div></li>`).join("");
+    const box = $("tl"), atTop = box.scrollTop < 4, from = box.scrollHeight - box.scrollTop;
+    box.innerHTML = tl.slice().reverse().map(x => `<li><span>${esc(x.t)}</span><div><b>${esc(x.name)}</b> ${esc(x.arg || "")}</div></li>`).join("");
+    // newest on top: reading further down, the list keeps its place
+    if (!atTop) box.scrollTop = box.scrollHeight - from;
     tick();
   }
   window.mpLabels = function(json){

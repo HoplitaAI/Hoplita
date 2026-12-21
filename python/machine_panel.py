@@ -16,6 +16,9 @@ _KEYS = {"turn": "mp.turn", "decode": "mp.decode", "prefill": "mp.prefill", "out
          "st_waiting": "mp.st_waiting"}
 
 
+TOOLS_KEPT = 300
+
+
 def labels(t):
     out = {}
     for name, key in _KEYS.items():
@@ -72,7 +75,7 @@ def apply_event(st, ev, now=None):
         st["ntools"] = int(st.get("ntools") or 0) + 1
         name = str(ev.get("tool") or "?")
         arg = str(ev.get("args_preview") or ev.get("args") or "")[:80]
-        st["tools"] = (st.get("tools") or [])[-11:] + [
+        st["tools"] = (st.get("tools") or [])[-(TOOLS_KEPT - 1):] + [
             {"t": f"{now - (st.get('t0') or now):.1f}s", "name": name, "arg": arg}]
         st["now"] = f"{name} {arg}".strip()[:90]
     elif et == "council":
