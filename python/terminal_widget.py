@@ -737,6 +737,8 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         except Exception:
             box["ev"].set()
 
+    SCROLLBACK = 5000
+
     def read_buffer(self, lines=3000, timeout=5.0):
         return self.read_screen(timeout, js=f"window.hoplitaBuffer ? "
                                             f"window.hoplitaBuffer({int(lines)}) : ''")

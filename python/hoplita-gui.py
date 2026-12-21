@@ -6284,6 +6284,32 @@ enabled = true
         e["seen"] = e["w"].output_offset()
         e["seen_sig"] = self._term_sig(e["w"]) if e["w"].alt_screen() else None
 
+    _TERM_HISTORY_MOST = 400
+
+    def _term_history(self, e, a):
+        try:
+            n = max(1, min(self._TERM_HISTORY_MOST, int(a.get("history_lines") or 0)))
+        except (TypeError, ValueError):
+            return {"error": "history_lines is a number of lines."}
+        lines = e["w"].read_buffer(e["w"].SCROLLBACK + 200).split("\n")
+        total = len(lines)
+        try:
+            first = int(a.get("history_from") or 0)
+        except (TypeError, ValueError):
+            return {"error": "history_from is a line number, 1 for the oldest kept."}
+        start = (max(1, first) - 1) if first else max(0, total - n)
+        chunk = lines[start:start + n]
+        out = {"tab": e["n"], "name": self.terminal.label(e), **self._term_state(e),
+               "history": "\n".join(chunk), "lines": [start + 1, start + len(chunk)],
+               "total_lines": total}
+        if start > 0:
+            out["earlier"] = (f"lines 1-{start} come before: history_from="
+                              f"{max(1, start - n + 1)} reads the page before this one")
+        if total >= e["w"].SCROLLBACK:
+            out["note"] = (f"the terminal keeps its last {e['w'].SCROLLBACK} lines; "
+                           "what came before them is gone")
+        return out
+
     def _term_state(self, e):
         fg = e["w"].foreground()
         return {"running": fg or "shell"}
@@ -6340,6 +6366,8 @@ enabled = true
                                      "enter, tab, esc, backspace, space, up, down, left, "
                                      "right, home, end, pageup, pagedown, delete, ctrl-<letter>, "
                                      "or a single character. Nothing was typed."}
+            if tool_name == "terminal_screen" and a.get("history_lines"):
+                return self._term_history(e, a)
             until_text = str(a.get("until_text") or "")
             try:
                 until_still = max(0.0, float(a.get("until_still") or 0))
