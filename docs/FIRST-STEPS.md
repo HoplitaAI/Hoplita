@@ -38,8 +38,8 @@ What the model must have:
 The URL goes **up to `/v1`**; HOPLITA adds the rest. A local server usually
 needs no key.
 
-**Where it goes:** start HOPLITA, press **Configuration** (top left). The dialog
-opens on **Models**. Press **＋ Add model** and fill in a name of your choice,
+**Where it goes:** start HOPLITA, press **Configuration** (at the foot of the left column).
+It opens on **Models**. Press **Add model** and fill in a name of your choice,
 the model id (as the server calls it), the server URL and the key. Save. That
 model is your **base**: the chat, the browser, the memory, the planner and the
 reviewer all run on it until you say otherwise.

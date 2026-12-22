@@ -3,20 +3,21 @@
 import configparser
 import json
 import html as _h
-import platform
 import re
 
 import threading
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6 import sip
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QKeySequence, QShortcut
 
-from side_nav import line_icon
+import kit
+import settings_parts as SP
+from side_nav import NavRow, icon_url
 from PyQt6.QtWidgets import (QMessageBox, QCheckBox, QComboBox, QDialog,
-                             QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
-                             QLineEdit, QPlainTextEdit, QPushButton, QRadioButton,
-                             QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
-                             QApplication)
+                             QFormLayout, QFrame, QHBoxLayout, QLabel,
+                             QLineEdit, QPlainTextEdit, QPushButton, QScrollArea,
+                             QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 CHAT_TAB = [
     ("CHAT", "agentic_max_iterations", "int", (1, 5000)),
@@ -31,6 +32,8 @@ CHAT_TAB = [
     ("CHAT", "compact_keep_recent", "int", (1, 100)),
     ("CHAT", "compact_timeout", "int", (0, 86400)),
     ("AGENTIC", "tool_result_max_chars", "int", (1000, 400000)),
+    ("AGENTIC", "defer_tool_schemas", "bool", None),
+    ("AGENTIC", "hot_tools", "int", (0, 200)),
     ("CHAT", "qa_review", "choice", ["auto", "always", "off"]),
     ("CHAT", "qa_max_rounds", "int", (1, 5)),
     ("CHAT", "qa_budget_chars", "int", (2000, 400000)),
@@ -52,11 +55,11 @@ PLANS_TAB = [
 
 WEB_TAB = [
     ("BROWSER", "headless", "bool", None),
-    ("BROWSER", "use_vision", "str", None),
+    ("BROWSER", "use_vision", "choice", ["auto", "true", "false"]),
     ("BROWSER", "structured_output", "choice", ["auto", "force", "off"]),
     ("BROWSER", "flash_mode", "choice", ["auto", "true", "false"]),
     ("BROWSER", "max_steps_default", "int", (1, 200)),
-    ("BROWSER", "use_thinking", "bool", None),
+    ("BROWSER", "use_thinking", "choice", ["", "true", "false"]),
     ("BROWSER", "user_agent", "str", None),
     ("CRAWL4AI", "max_depth", "int", (0, 5)),
     ("CRAWL4AI", "max_pages", "int", (1, 500)),
@@ -85,14 +88,19 @@ MEMORY_TAB = [
     ("LESSONS", "extract_on_feedback", "bool", None),
     ("LESSONS", "inject_on_chat", "bool", None),
     ("SKILLS", "ask_which", "bool", None),
+    ("REVIEW", "enabled", "bool", None),
+    ("REVIEW", "max_iterations", "int", (1, 200)),
+    ("MEMORY", "auto_review", "bool", None),
+    ("MEMORY", "review_every_hours", "int", (1, 8760)),
+    ("MEMORY", "review_facts", "int", (0, 1000)),
 ]
 
 APP_TAB = [
     ("APP", "language", "choice", ["en", "es"]),
     ("APP", "effects", "bool", None),
     ("APP", "log_tools_to_notes", "bool", None),
+    ("APP", "quit_stops_mcp", "bool", None),
     ("MCP", "url", "str", None),
-    ("MCP", "enabled", "bool", None),
     ("MCP", "sync_on_boot", "bool", None),
     ("MCP", "sync_every_min", "int", (0, 1440)),
 ]
@@ -136,30 +144,53 @@ HIDDEN_SECTIONS = ("API",)
 TEMPLATE_PLACEHOLDER_MODELS = ("tu-modelo", "your-model")
 
 ROLES = [
-    ("cfg.role_browser", "BROWSER", "model", "turn"),
-    ("cfg.role_browser_fallback", "BROWSER", "fallback_model", "none"),
-    ("cfg.role_memory", "MEMORY", "model", "base"),
-    ("cfg.role_planner", "CHAT", "planner_model", "turn"),
-    ("cfg.role_qa", "CHAT", "qa_model", "turn"),
-    ("cfg.role_escalate", "CHAT", "escalate_model", "auto"),
-    ("cfg.role_vision", "CHAT", "vision_model", "seeing"),
+    ("BROWSER", "model", "turn"),
+    ("BROWSER", "fallback_model", "none"),
+    ("MEMORY", "model", "base"),
+    ("CHAT", "planner_model", "turn"),
+    ("CHAT", "qa_model", "turn"),
+    ("CHAT", "escalate_model", "auto"),
+    ("CHAT", "vision_model", "seeing"),
+    ("REVIEW", "model", "base"),
+    ("REVIEW", "rehearse_model", "base"),
 ]
 ROLE_ENDPOINT_SECTIONS = ("BROWSER", "MEMORY")
-ROLE_KEYS = ({(sec, opt) for _l, sec, opt, _d in ROLES}
+ROLE_KEYS = ({(sec, opt) for sec, opt, _d in ROLES}
              | {(sec, k) for sec in ROLE_ENDPOINT_SECTIONS for k in ("base_url", "api_key")}
              | {("CHAT", "auto_route_models"), ("CHAT", "vision")} | HIDDEN_KEYS)
 
-OWN_CHAT = ("CHAT",)
+OWN_CHAT = ("CHAT", "AGENTIC")
 OWN_WEB = ("BROWSER", "CRAWL4AI", "RAG")
 OWN_SEARCH = ("SEARCH", "PERPLEXITY", "FIRECRAWL", "EXA", "TAVILY")
 OWN_HANDS = ("HANDS",)
-OWN_MEMORY = ("LESSONS", "SKILLS", "MEMORY")
+OWN_MEMORY = ("LESSONS", "SKILLS", "MEMORY", "REVIEW")
 OWN_APP = ("APP", "MCP")
 OWN_ALL = (set(OWN_CHAT) | set(OWN_WEB) | set(OWN_SEARCH) | set(OWN_HANDS)
            | set(OWN_MEMORY) | set(OWN_APP) | {"IMAGE"} | set(HIDDEN_SECTIONS))
 
 
 DEFAULTS = {
+    ("APP", "language"): "en",
+    ("APP", "effects"): "true",
+    ("APP", "quit_stops_mcp"): "true",
+    ("REVIEW", "enabled"): "true",
+    ("REVIEW", "max_iterations"): "12",
+    ("MEMORY", "auto_review"): "true",
+    ("MEMORY", "review_every_hours"): "168",
+    ("MEMORY", "review_facts"): "0",
+    ("AGENTIC", "defer_tool_schemas"): "true",
+    ("AGENTIC", "hot_tools"): "12",
+    ("APP", "log_tools_to_notes"): "true",
+    ("MCP", "url"): "http://127.0.0.1:9077",
+    ("MCP", "sync_on_boot"): "false",
+    ("MCP", "sync_every_min"): "15",
+    ("SEARCH", "provider"): "perplexity",
+    ("PERPLEXITY", "model"): "sonar-pro",
+    ("PERPLEXITY", "url"): "https://api.perplexity.ai",
+    ("FIRECRAWL", "url"): "https://api.firecrawl.dev",
+    ("CHAT", "escalate_on_stall"): "true",
+    ("CHAT", "subtask_timeout"): "1800",
+    ("RAG", "max_chunk_chars"): "1600",
     ("SKILLS", "ask_which"): "true",
     ("IMAGE", "size"): "1024x1024",
     ("IMAGE", "timeout"): "300",
@@ -230,36 +261,6 @@ def left_form(form):
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
     return form
-
-
-class AutoSpinBox(QSpinBox):
-
-    def __init__(self, auto_text="auto", parent=None):
-        super().__init__(parent)
-        self._auto_words = {"", "0", "auto", str(auto_text or "auto").strip().lower()}
-        self.setSpecialValueText(str(auto_text or "auto"))
-        self.setToolTip(f"0 = {auto_text}. Empty the field or type "
-                        f"«{auto_text}» to go back to it.")
-
-    def validate(self, text, pos):
-        from PyQt6.QtGui import QValidator
-        t = (text or "").strip().lower()
-        if t in self._auto_words or any(w.startswith(t) for w in self._auto_words if w):
-            return (QValidator.State.Acceptable if t in self._auto_words
-                    else QValidator.State.Intermediate, text, pos)
-        return super().validate(text, pos)
-
-    def valueFromText(self, text):
-        t = (text or "").strip().lower()
-        if t in self._auto_words:
-            return self.minimum()
-        return super().valueFromText(text)
-
-    def fixup(self, text):
-        t = (text or "").strip().lower()
-        if t in self._auto_words or any(w.startswith(t) for w in self._auto_words if w):
-            return self.specialValueText()
-        return super().fixup(text)
 
 
 MODEL_FIELDS = [("model", "str"), ("base_url", "str"), ("api_key", "pwd"),
@@ -687,27 +688,83 @@ class VaultPasswordDialog(QDialog):
         self.adjustSize()
 
 
-class ConfigEditorDialog(QDialog):
+SUBJECTS = [("models", "cfg.tab_models", "model"), ("chat", "cfg.tab_chat", "tab_chat"),
+            ("plans", "cfg.tab_plans", "code_board"), ("web", "cfg.tab_web", "globe"),
+            ("search", "cfg.tab_search", "search"), ("hands", "cfg.tab_hands", "pointer"),
+            ("memory", "cfg.tab_memory", "tab_memory"), ("app", "cfg.tab_app", "config"),
+            ("mcp", "cfg.tab_mcpservers", "plug"), ("others", "cfg.tab_others", "strip_more"),
+            ("raw", "cfg.tab_raw", "file")]
+OWNED = {"chat": OWN_CHAT, "web": OWN_WEB, "search": OWN_SEARCH, "hands": OWN_HANDS,
+         "memory": OWN_MEMORY, "app": OWN_APP}
+WIDEST = 780
 
-    def __init__(self, parent, config_path, t, on_saved):
-        super().__init__(parent)
-        self._t = t
-        self._on_saved = on_saved
-        self._path = config_path
+
+def page_css():
+    return f"""
+        QWidget {{ background:transparent; }}
+        #settingsPage, #setscroll, #setinner {{ background:{kit.BG}; }}
+        #setside {{ background:{kit.BG}; border-right:1px solid {kit.LINE}; }}
+        QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit {{
+            background:{kit.RAISED}; color:{kit.INK}; border:1px solid {kit.LINE2};
+            border-radius:8px; padding:0 10px; min-height:30px; font-size:13px;
+            selection-background-color:#3a4d3f; }}
+        QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{ border-color:{kit.LINE3}; }}
+        QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit:focus {{
+            border-color:{kit.ACC}; }}
+        QLineEdit:read-only {{ background:transparent; }}
+        QComboBox::drop-down {{ border:none; width:26px; }}
+        QComboBox::down-arrow {{ image:{icon_url('arrow_down.svg')}; width:12px; height:12px; }}
+        QComboBox QAbstractItemView {{ background:#17262b; color:{kit.INK}; border:1px solid {kit.LINE3};
+            selection-background-color:#22343a; selection-color:#ffffff; outline:none; padding:4px; }}
+        QComboBox QAbstractItemView::item {{ min-height:28px; padding:0 8px; }}
+        QCheckBox {{ color:{kit.INK}; font-size:13px; spacing:8px; }}
+        QPlainTextEdit {{ padding:10px; background:{kit.PANEL}; border-radius:12px; }}
+        QScrollArea {{ border:none; background:transparent; }}
+        QTabWidget::pane {{ border:none; }}
+    """
+
+
+class SettingsPage(QWidget):
+    leave = pyqtSignal()
+    dirty = pyqtSignal(bool)
+
+    def __init__(self, w, config_path, t, on_saved):
+        super().__init__()
+        self.w, self._t, self._on_saved, self._path = w, t, on_saved, config_path
+        self.setObjectName("settingsPage")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(page_css())
+        self._root = QVBoxLayout(self)
+        self._root.setContentsMargins(0, 0, 0, 0)
+        self._body = None
+        self._was_dirty = False
+        self._guard = SP.WheelGuard(self)
+        self._count = SP.soon(self, self._counted)
+        self.notice = kit.Notice(self)
+        for keys, slot in (("Ctrl+S", self._save), ("Ctrl+F", lambda: self.find.setFocus())):
+            sc = QShortcut(QKeySequence(keys), self)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(slot)
+        self.build()
+
+    def _read_file(self):
         self._widgets = {}
+        self._rows = {}
+        self._shown_if = []
         self._model_rows = []
         self._removed_models = []
         self._base_alias = ""
         self._base_row = None
         self._kv_sections = {}
         self._initial = {}
-
-        with open(config_path, "r", encoding=ini_encoding(config_path)) as f:
+        self._mcp_asked = False
+        self._g_change_client = False
+        with open(self._path, "r", encoding=ini_encoding(self._path)) as f:
             self._raw = f.read()
         self._repaired, self._repair_notes = False, []
-        _fixed, _notes = repair_ini(self._raw)
-        if _notes:
-            self._raw, self._repaired, self._repair_notes = _fixed, True, _notes
+        fixed, notes = repair_ini(self._raw)
+        if notes:
+            self._raw, self._repaired, self._repair_notes = fixed, True, notes
         self._cp = configparser.ConfigParser(inline_comment_prefixes=(";", "#"),
                                              interpolation=None)
         self._parse_ok, self._parse_err = True, ""
@@ -716,356 +773,519 @@ class ConfigEditorDialog(QDialog):
         except Exception as e:
             self._parse_ok, self._parse_err = False, str(e)
 
-        self.setWindowTitle(t("dlg.edit_config"))
-        self.resize(1060, 760)
-        self.setModal(True)
-        self.setStyleSheet("""
-            QDialog { background:#0b1214; }
-            QLabel { color:#e6edf7; font-size:12px; }
-            QLabel#cfgsection { color:#eecb88; font-weight:800; font-size:12px;
-                                letter-spacing:1px; }
-            QLabel#cfgkey { color:#e6edf7; font-family:monospace; font-size:12px; }
-            QWidget#cfgcard { background:#070c0d; border:1px solid #0e171a;
-                              border-radius:8px; }
-            QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {
-                background:#0e171a; color:#e6edf7; border:1px solid #1d2f36;
-                border-radius:8px; padding:6px 9px; selection-background-color:#2a4049; }
-            QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
-                border-color:#eecb88; }
-            QCheckBox { color:#e6edf7; }
-            QPushButton { background:#0e171a; color:#e6edf7; border:1px solid #1d2f36;
-                          border-radius:8px; padding:7px 16px; font-weight:600; }
-            QPushButton:hover { background:#1d2f36; }
-            QPushButton:default { background:#3a3322; border-color:#eecb88; }
-            QPushButton:default:hover { background:#3a3322; }
-            QTabWidget::pane { border:1px solid #0e171a; border-radius:8px; top:-1px; }
-            QTabBar::tab { background:#070c0d; color:#a9b6b5; border:1px solid #0e171a;
-                           padding:7px 14px; margin-right:2px;
-                           border-top-left-radius:8px; border-top-right-radius:8px; }
-            QTabBar::tab:selected { background:#0e171a; color:#e6edf7;
-                                    border-bottom:2px solid #eecb88; }
-            QScrollArea { border:none; background:transparent; }
-            QWidget#cfgpage { background:#0b1214; }
-        """)
-        v = QVBoxLayout(self)
-        v.setContentsMargins(12, 12, 12, 12)
-
-        head = QLabel(f"<b>{config_path}</b><br><span style='color:#a9b6b5'>"
-                      f"{t('cfg.header_note')}</span>")
-        head.setTextFormat(Qt.TextFormat.RichText)
-        head.setWordWrap(True)
-        v.addWidget(head)
-        if self._repaired:
-            _rn = QLabel("⚠ " + t("cfg.repaired", what="; ".join(self._repair_notes)[:300]))
-            _rn.setWordWrap(True)
-            _rn.setStyleSheet("color:#fbbf24; font-weight:600;")
-            v.addWidget(_rn)
-
+    def build(self):
+        keep = self._place() if self._body is not None else None
+        self._read_file()
+        old, self._body = self._body, QWidget()
+        h = QHBoxLayout(self._body)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        t = self._t
+        side = QWidget()
+        side.setObjectName("setside")
+        side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        side.setFixedWidth(212)
+        self._side = side
+        sv = QVBoxLayout(side)
+        sv.setContentsMargins(14, 18, 12, 12)
+        sv.setSpacing(1)
+        sv.addWidget(kit.label(t("ui.config_button"), 20, kit.INK, 600))
+        sv.addSpacing(12)
+        self.find = kit.SearchField(t("cfg.search"))
+        self.find.textChanged.connect(self._look_for)
+        self.find.left.connect(self.leave)
+        self.find.down.connect(self._first_found)
+        sv.addWidget(self.find)
+        sv.addSpacing(10)
         self.tabs = QTabWidget()
-        if not self._parse_ok:
-            warn = QLabel("⚠ " + t("cfg.parse_error", err=self._parse_err))
-            warn.setWordWrap(True)
-            warn.setStyleSheet("color:#f87171; font-weight:600;")
-            v.addWidget(warn)
-            self.tabs.addTab(self._raw_tab(), t("cfg.tab_raw"))
-            v.addWidget(self.tabs, 1)
-            self.status = QLabel("")
-            v.addWidget(self.status)
-            row = QHBoxLayout(); row.addStretch(1)
-            c = QPushButton(t("btn.cancel")); c.clicked.connect(self.reject)
-            s = QPushButton(t("ui.save_reload")); s.clicked.connect(self._save)
-            row.addWidget(c); row.addWidget(s); v.addLayout(row)
-            QShortcut(QKeySequence("Ctrl+S"), self).activated.connect(self._save)
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().hide()
+        self._nav, self._names = [], []
+        makers = {"models": self._models_tab, "mcp": self._mcp_tab, "raw": self._raw_tab}
+        for name, word, icon in SUBJECTS:
+            if not self._parse_ok and name != "raw":
+                continue
+            page = makers[name]() if name in makers else self._subject(name)
+            if page is None:
+                continue
+            i = self.tabs.addTab(page, t(word))
+            row = NavRow(t(word), kit.line_icon(icon, kit.INK2, 16, 2.0))
+            row.clicked.connect(lambda _=False, n=i: self._go(n))
+            sv.addWidget(row)
+            self._nav.append(row)
+            self._names.append(name)
+        sv.addStretch(1)
+        self.tabs.currentChanged.connect(self._went)
+        h.addWidget(side)
+        right = QVBoxLayout()
+        right.setSpacing(0)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.tabs)
+        self._found = QWidget()
+        self.stack.addWidget(self._found)
+        right.addWidget(self.stack, 1)
+        self.bar = SP.SaveBar(t("cfg.discard"), t("cfg.save"), self.build, self._save)
+        right.addWidget(self.bar)
+        h.addLayout(right, 1)
+        self._root.addWidget(self._body)
+        if old is not None:
+            old.hide()
+            old.deleteLater()
+        for _what, on, _vals in self._shown_if:
+            self._listen(self._widgets[on][0], self._hang)
+        self._hang()
+        self._listen_all(self._body)
+        self._start = self._snapshot()
+        self._went(self.tabs.currentIndex())
+        if keep:
+            self._place(keep)
+        self._counted()
+
+    def _place(self, keep=None):
+        i = self.tabs.currentIndex()
+        bars = {n: p.verticalScrollBar() for n, p in zip(self._names, map(self.tabs.widget, range(
+            self.tabs.count()))) if isinstance(p, QScrollArea)}
+        folds = [p for p in self.tabs.findChildren(SP.Panel) if p.fold is not None]
+        if keep is None:
+            return {"on": self._names[i], "at": {n: b.value() for n, b in bars.items()},
+                    "folds": {p.title.text() for p in folds if p.fold.isChecked()},
+                    "open": {r["name"].text() for r in self._model_rows if r["edit"].isChecked()}}
+        for p in folds:
+            p.fold.setChecked(p.title.text() in keep["folds"])
+        for r in self._model_rows:
+            if r["name"].text() in keep["open"]:
+                r["edit"].setChecked(True)
+        if keep["on"] in self._names:
+            self.tabs.setCurrentIndex(self._names.index(keep["on"]))
+
+        def back():
+            for n, b in bars.items():
+                if not sip.isdeleted(b):
+                    b.setValue(keep["at"].get(n, 0))
+        QTimer.singleShot(0, back)
+
+    def file_changed(self):
+        if not self._changes():
+            self.build()
+
+    def _go(self, i):
+        self.find.clear()
+        self.tabs.setCurrentIndex(i)
+
+    def _went(self, i):
+        for n, row in enumerate(self._nav):
+            row.set_on(n == i)
+        if 0 <= i < len(self._names) and self._names[i] == "mcp" and not self._mcp_asked:
+            self._mcp_ask()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if self.w is not None:
+            QTimer.singleShot(0, lambda: None if sip.isdeleted(self) else self.find.setFocus())
+
+    def keyPressEvent(self, ev):
+        if ev.key() == Qt.Key.Key_Escape:
+            self.leave.emit()
             return
-        self.tabs.addTab(self._models_tab(), t("cfg.tab_models"))
-        self.tabs.addTab(self._form_tab(CHAT_TAB, own_sections=OWN_CHAT), t("cfg.tab_chat"))
-        self.tabs.addTab(self._form_tab(PLANS_TAB), t("cfg.tab_plans"))
-        self.tabs.addTab(self._form_tab(WEB_TAB, own_sections=OWN_WEB), t("cfg.tab_web"))
-        self.tabs.addTab(self._form_tab(SEARCH, own_sections=OWN_SEARCH),
-                         t("cfg.tab_search"))
-        self.tabs.addTab(self._form_tab(HANDS_TAB, own_sections=OWN_HANDS), t("cfg.tab_hands"))
-        self.tabs.addTab(self._form_tab(MEMORY_TAB, own_sections=OWN_MEMORY), t("cfg.tab_memory"))
-        self.tabs.addTab(self._form_tab(APP_TAB, own_sections=OWN_APP,
-                                        tail=self._vault_card()), t("cfg.tab_app"))
-        self.tabs.addTab(self._kv_tab("MCP_SERVERS", "cfg.mcpservers_note"),
-                         t("cfg.tab_mcpservers"))
-        _others, _n_others = self._others_tab()
-        if _n_others:
-            self.tabs.addTab(_others, t("cfg.tab_others"))
-        self.tabs.addTab(self._raw_tab(), t("cfg.tab_raw"))
-        v.addWidget(self.tabs, 1)
+        super().keyPressEvent(ev)
 
-        self.status = QLabel("")
-        self.status.setWordWrap(True)
-        self.status.setStyleSheet("color:#e6edf7; font-size:12px;")
-        v.addWidget(self.status)
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._side.setFixedWidth(212 if self.width() > 760 else 176)
 
-        row = QHBoxLayout()
-        row.addStretch(1)
-        cancel = QPushButton(t("btn.cancel"))
-        cancel.clicked.connect(self.reject)
-        save = QPushButton(t("ui.save_reload"))
-        save.setDefault(True)
-        save.clicked.connect(self._save)
-        row.addWidget(cancel)
-        row.addWidget(save)
-        v.addLayout(row)
-        QShortcut(QKeySequence("Ctrl+S"), self).activated.connect(self._save)
+    def _look_for(self, text):
+        words = text.lower().split()
+        for n, row in enumerate(self._nav):
+            row.set_on(not words and n == self.tabs.currentIndex())
+        if not words:
+            self.stack.setCurrentIndex(0)
+            return
+        old = self._found
+        page, col = self._page()
+        self._hits = []
+        for full, row in self._rows.items():
+            i = next((n for n in range(self.tabs.count())
+                      if self.tabs.widget(n).isAncestorOf(row)), None)
+            if i is None:
+                continue
+            sec, key = full.split(".", 1)
+            helped = self._t(f"cfg.h.{full}")
+            hay = f"{row.name} {row.line} {full} {self.tabs.tabText(i)} {helped}".lower()
+            if all(x in hay for x in words):
+                first = 0 if all(x in row.name.lower() for x in words) else 1
+                self._hits.append((first, len(self._hits), i, row, full))
+        self._hits.sort(key=lambda h: h[:2])
+        if self._hits:
+            panel = SP.Panel(self._t("cfg.found", n=len(self._hits), q=text.strip()))
+            for _f, _n, i, row, full in self._hits:
+                b = QPushButton()
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.setStyleSheet(f"QPushButton {{ background:transparent; border:none; border-radius:0; "
+                                f"min-height:58px; max-height:58px; padding:0; }} "
+                                f"QPushButton:hover, QPushButton:focus {{ background:{kit.HOVER}; }}")
+                bl = QHBoxLayout(b)
+                bl.setContentsMargins(18, 0, 18, 0)
+                words_ = QVBoxLayout()
+                words_.setSpacing(2)
+                words_.addStretch(1)
+                words_.addWidget(kit.label(row.name, 14, kit.INK, 500))
+                line = kit.label(row.line, 13, kit.INK2)
+                line.setMinimumWidth(10)
+                words_.addWidget(line)
+                words_.addStretch(1)
+                bl.addLayout(words_, 1)
+                bl.addWidget(kit.label(self.tabs.tabText(i), 13, kit.TEAL, 500))
+                b.setFixedHeight(58)
+                for lb in b.findChildren(QLabel):
+                    lb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                b.clicked.connect(lambda _=False, n=i, r=row: self._show_row(n, r))
+                panel.add(b)
+            col.addWidget(panel)
+        else:
+            col.addWidget(kit.label(self._t("cfg.search_none", q=text.strip()), 14, kit.INK, 500))
+        col.addStretch(1)
+        self._found = page
+        self.stack.addWidget(page)
+        self.stack.setCurrentWidget(page)
+        self.stack.removeWidget(old)
+        old.deleteLater()
 
-    def _scroll(self, inner):
+    def _first_found(self):
+        if self.find.text().strip() and getattr(self, "_hits", None):
+            self._show_row(*self._hits[0][2:4])
+
+    def _show_row(self, i, row):
+        self._go(i)
+        up = row.parentWidget()
+        while up is not None and up is not self.tabs:
+            if isinstance(up, SP.Panel) and up.fine is not None and up.fine.isAncestorOf(row):
+                up.fold.setChecked(True)
+            up = up.parentWidget()
+
+        def there():
+            if sip.isdeleted(row):
+                return
+            page = self.tabs.widget(i)
+            if isinstance(page, QScrollArea):
+                y = row.mapTo(page.widget(), row.rect().topLeft()).y()
+                page.verticalScrollBar().setValue(max(0, y - page.height() // 3))
+            row.flash()
+            if row.control is not None:
+                row.control.setFocus()
+        QTimer.singleShot(30, there)
+
+    def _listen(self, w, slot):
+        for name in ("textChanged", "toggled", "currentTextChanged", "valueChanged"):
+            sig = getattr(w, name, None)
+            if sig is not None:
+                sig.connect(lambda *_a: slot())
+                return
+
+    def _listen_all(self, root):
+        for kind in (QLineEdit, QCheckBox, QComboBox, QPlainTextEdit, kit.Choice, SP.QAbstractSpinBox):
+            for w in root.findChildren(kind):
+                if isinstance(w, (QSpinBox, SP.QDoubleSpinBox, QComboBox)):
+                    w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+                    w.installEventFilter(self._guard)
+                if w is self.find or isinstance(w.parent(), (QComboBox, SP.QAbstractSpinBox)):
+                    continue
+                self._listen(w, self._count.start)
+
+    def _snapshot(self):
+        out = {k: self._value_of(w, kind) for k, (w, kind) in self._widgets.items()}
+        if not self._parse_ok:
+            return {"raw": self.raw_edit.toPlainText()}
+        for n, r in enumerate(self._model_rows):
+            for key, (w, kind) in r["fields"].items():
+                out[("model", id(r), key)] = self._value_of(w, kind)
+            out[("model", id(r), "name")] = r["name"].text().strip()
+            out[("model", id(r), "on")] = r["enabled"].isChecked()
+        out["removed"] = len(self._removed_models)
+        out["base"] = id(self._base_row)
+        out["router"] = self._router_chk.isChecked()
+        for k, (c, _d) in self._role_combos.items():
+            out[("role",) + k] = c.currentData()
+        for sec, st in self._kv_sections.items():
+            for r in st["rows"]:
+                out[("kv", id(r))] = (r["k"].text().strip(), r["v"].text().strip())
+            out[("kv", sec)] = len(st["removed"])
+        out["raw"] = self.raw_edit.toPlainText()
+        return out
+
+    def _changes(self):
+        now = self._snapshot()
+        blank = {("model", "name"): ""}
+        n = 0
+        new_rows = set()
+        for k in set(now) | set(self._start):
+            if now.get(k) == self._start.get(k):
+                continue
+            if isinstance(k, tuple) and k[0] == "model" and (k not in self._start or k not in now):
+                new_rows.add(k[1])
+                continue
+            if k == "removed" or (isinstance(k, tuple) and k[0] == "kv" and now.get(k) in (
+                    ("", ""), None)):
+                continue
+            n += 1
+        del blank
+        return n + len(new_rows) + (1 if self._repaired else 0)
+
+    def _counted(self):
+        n = self._changes()
+        self.bar.show_for("" if not n else self._t("cfg.changes_one") if n == 1
+                          else self._t("cfg.changes_n", n=n))
+        if bool(n) != self._was_dirty:
+            self._was_dirty = bool(n)
+            self.dirty.emit(bool(n))
+
+    def _page(self, name=""):
+        inner = QWidget()
+        inner.setObjectName("setinner")
+        out = QHBoxLayout(inner)
+        out.setContentsMargins(40, 22, 40, 48)
+        colw = QWidget()
+        colw.setMaximumWidth(WIDEST)
+        out.addWidget(colw, 100)
+        out.addStretch(1)
+        col = QVBoxLayout(colw)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(24)
+        if name:
+            word = next(w for n, w, _i in SUBJECTS if n == name)
+            head = QVBoxLayout()
+            head.setSpacing(4)
+            head.addWidget(kit.label(self._t(word), 20, kit.INK, 600))
+            head.addWidget(kit.label(self._t(f"cfg.s.{name}"), 13, kit.INK2, 400, True))
+            col.addLayout(head)
+            if self._repaired and name == "models":
+                col.addWidget(kit.label(self._t("cfg.repaired", what="; ".join(
+                    self._repair_notes)[:300]), 13, kit.AMBER, 500, True))
         sc = QScrollArea()
+        sc.setObjectName("setscroll")
         sc.setWidgetResizable(True)
-        inner.setObjectName("cfgpage")
+        sc.setFrameShape(QFrame.Shape.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sc.verticalScrollBar().setSingleStep(24)
         sc.setWidget(inner)
-        return sc
+        return sc, col
+
+    def _panel(self, title_key):
+        return SP.Panel(self._t(title_key), self._t("cfg.fine"))
+
+    def _in_file(self, section, key):
+        return (self._cp.has_section(section) and self._cp.has_option(section, key))
 
     def _make_widget(self, section, key, kind, extra):
-        present = (self._cp.has_section(section)
-                   and self._cp.has_option(section, key))
-        cur = (self._cp.get(section, key, fallback="") if present
+        full = f"{section}.{key}"
+        cur = (self._cp.get(section, key, fallback="") if self._in_file(section, key)
                else DEFAULTS.get((section, key), ""))
+        cur = str(cur).strip()
         if kind == "bool":
-            w = QCheckBox()
-            w.setChecked(str(cur).strip().lower() in ("1", "true", "yes", "on"))
+            w = kit.Switch()
+            w.setChecked(cur.lower() in ("1", "true", "yes", "on"))
         elif kind == "int":
             lo, hi = extra or (0, 1000000)
-            w = AutoSpinBox(self._t("cfg.auto")) if lo == 0 else QSpinBox()
-            w.setRange(lo, hi)
+            zero = SP.ZERO.get(full, "")
+            unit = SP.UNIT.get(full, "")
+            w = SP.Number(self._t(f"cfg.z_{zero}") if zero else "",
+                          self._t(f"cfg.u_{unit}") if unit else "",
+                          1 if full in SP.SECONDS else 60 if full in SP.MINUTES
+                          else 3600 if full in SP.HOURS else 0)
             try:
-                w.setValue(int(float(str(cur).strip() or 0)))
-            except Exception:
-                pass
+                v = int(float(cur or 0))
+            except ValueError:
+                v = lo
+            w.setRange(min(lo, v), max(hi, v))
+            w.setValue(v)
+            w.setFixedWidth(170 if unit in ("chars", "tokens") else 130)
         elif kind == "float":
-            w = QDoubleSpinBox()
             lo, hi = extra or (0.0, 1.0)
+            w = SP.Percent() if full in SP.PERCENT else SP.Decimal("s" if key.endswith("delay") else "")
             w.setRange(lo, hi)
-            w.setSingleStep(0.05)
-            w.setDecimals(2)
             try:
-                w.setValue(float(str(cur).strip() or lo))
-            except Exception:
+                w.setValue(float(cur or lo))
+            except ValueError:
                 pass
+            w.setFixedWidth(130)
         elif kind == "choice":
-            w = QComboBox()
-            w.addItems(extra or [])
-            w.setEditable(True)
-            w.setCurrentText(str(cur).strip())
-        elif kind == "pwd":
-            w = QLineEdit(str(cur).strip())
-            w.setEchoMode(QLineEdit.EchoMode.Password)
+            w = kit.Choice(extra or [], {v: self._choice_name(full, v) for v in extra or []})
+            w.setCurrentText(cur)
         else:
-            w = QLineEdit(str(cur).strip())
-        help_txt = self._t(f"cfg.h.{section}.{key}")
-        if help_txt and not help_txt.startswith("cfg.h."):
-            w.setToolTip(help_txt)
+            w = QLineEdit(cur)
+            if kind == "pwd":
+                w.setEchoMode(QLineEdit.EchoMode.Password)
+                w.setPlaceholderText(self._t("cfg.no_key"))
         return w
 
-    def _section_card(self, section):
-        card = QWidget()
-        card.setObjectName("cfgcard")
-        cv = QVBoxLayout(card)
-        cv.setContentsMargins(14, 10, 14, 12)
-        cv.setSpacing(6)
-        title = QLabel(f"[{section}]")
-        title.setObjectName("cfgsection")
-        cv.addWidget(title)
-        form = left_form(QFormLayout())
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight |
-                               Qt.AlignmentFlag.AlignVCenter)
-        form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        form.setHorizontalSpacing(18)
-        form.setVerticalSpacing(9)
-        cv.addLayout(form)
-        return card, form
+    def _choice_name(self, full, v):
+        for k in (f"cfg.v.{full}.{v}", f"cfg.v.{v or 'auto'}"):
+            name = self._t(k)
+            if name != k:
+                return name
+        return v
 
-    def _add_row(self, form, section, key, kind, extra, label=None):
+    def _setting(self, section, key, kind, extra):
+        full = f"{section}.{key}"
         w = self._make_widget(section, key, kind, extra)
         self._widgets[(section, key)] = (w, kind)
-        present = (self._cp.has_section(section)
-                   and self._cp.has_option(section, key))
-        self._initial[(section, key)] = (present, self._value_of(w, kind))
-        if isinstance(w, (QLineEdit, QComboBox)):
-            w.setMinimumWidth(340)
-        lbl = QLabel(label or key)
-        lbl.setObjectName("cfgkey" if not label else "cfglabel")
-        lbl.setMinimumWidth(190)
-        present = (self._cp.has_section(section)
-                   and self._cp.has_option(section, key))
-        help_txt = self._t(f"cfg.h.{section}.{key}")
-        tip = help_txt if help_txt and not help_txt.startswith("cfg.h.") else ""
-        if not present:
-            tip = ((tip + "\n\n") if tip else "") + self._t("cfg.is_default")
-            lbl.setText(f"{label or key}  ·")
-        elif tip:
-            lbl.setText(f"{label or key}  ⓘ")
-        if tip:
-            lbl.setToolTip(tip)
-            w.setToolTip(tip)
-        form.addRow(lbl, w)
+        self._initial[(section, key)] = (self._in_file(section, key), self._value_of(w, kind))
+        name, line = self._t(f"cfg.n.{full}"), self._t(f"cfg.d.{full}")
+        row = SP.Row(key if name.startswith("cfg.") else name, "" if line.startswith("cfg.") else line,
+                     w, wide=isinstance(w, QLineEdit))
+        self._rows[full] = row
+        self._tip(row, w, section, key)
+        if full in SP.NEEDS:
+            self._hangs(row, full)
+        return row
 
-    def _form_tab(self, spec, endpoint=None, own_sections=(), tail=None):
-        inner = QWidget()
-        lay = QVBoxLayout(inner)
-        lay.setSpacing(12)
-        curated = {(s, k) for s, k, _, _ in ALL_SPECS} | ROLE_KEYS
-        order, by_sec = [], {}
-        for section, key, kind, extra in spec:
-            if section not in by_sec:
-                by_sec[section] = []
-                order.append(section)
-            by_sec[section].append((key, kind, extra))
-        for section in list(own_sections):
-            if section not in by_sec and self._cp.has_section(section):
-                by_sec[section] = []
-                order.append(section)
-        for section in order:
-            card, form = self._section_card(section)
-            for key, kind, extra in by_sec[section]:
-                self._add_row(form, section, key, kind, extra)
-            if section in own_sections and self._cp.has_section(section):
-                for k in self._cp.options(section):
-                    if (section, k) in curated:
-                        continue
-                    cur = str(self._cp.get(section, k, fallback="")).strip()
-                    kind = ("bool" if cur.lower() in ("true", "false") else
-                            "int" if re.fullmatch(r"\d+", cur) else "str")
-                    self._add_row(form, section, k, kind,
-                                  (0, 4000000) if kind == "int" else None)
-            lay.addWidget(card)
-        if endpoint:
-            sec, ku, kk, km = endpoint
-            btn = QPushButton(self._t("cfg.test_conn"))
-            btn.setIcon(line_icon("plug", "#d3dcdb", 16, self.devicePixelRatioF()))
-            btn.clicked.connect(lambda _=False, s=sec, a=ku, b=kk, c=km:
-                                self._test_conn(s, a, b, c))
-            lay.addWidget(btn)
-        if tail is not None:
-            lay.addWidget(tail)
-        lay.addStretch(1)
-        return self._scroll(inner)
+    def _tip(self, row, w, section, key):
+        helped = self._t(f"cfg.h.{section}.{key}")
+        bits = [] if helped.startswith("cfg.h.") else [helped]
+        bits.append(self._t("cfg.in_file", sec=section, name=key))
+        if not self._in_file(section, key):
+            bits.append(self._t("cfg.is_default"))
+        tip = "<p>" + "</p><p>".join(_h.escape(b) for b in bits) + "</p>"
+        w.setToolTip(tip)
+        row.title.setToolTip(tip)
+        row.under.setToolTip(tip)
+
+    def _hangs(self, what, full):
+        on, vals = SP.NEEDS[full]
+        self._shown_if.append((what, tuple(on.split(".", 1)), vals))
+
+    def _hang(self):
+        for what, on, vals in self._shown_if:
+            w, kind = self._widgets[on]
+            v = self._value_of(w, kind)
+            known = any(v in vs for _w, o, vs in self._shown_if if o == on)
+            what.setVisible(v in vals or (kind == "choice" and not known and v not in ("off", "allow", "deny")))
+
+    def _loose(self, section, key):
+        cur = str(self._cp.get(section, key, fallback="")).strip()
+        kind = ("bool" if cur.lower() in ("true", "false") else
+                "int" if re.fullmatch(r"\d+", cur) else "str")
+        return self._setting(section, key, kind, (0, 4000000) if kind == "int" else None)
+
+    def _subject(self, name):
+        if name == "others":
+            return self._others_tab()
+        spec = {f"{s}.{k}": (s, k, kind, x) for s, k, kind, x in ALL_SPECS}
+        page, col = self._page(name)
+        for group, first, fine in SP.LAYOUT[name]:
+            panel = self._panel(f"cfg.g.{group}")
+            for full in first:
+                panel.add(self._setting(*spec[full]))
+            for full in fine:
+                panel.add_fine(self._setting(*spec[full]))
+            if group in SP.NEEDS:
+                self._hangs(panel, group)
+            col.addWidget(panel)
+        known = {(s, k) for s, k, _, _ in ALL_SPECS} | ROLE_KEYS
+        loose = [(s, k) for s in OWNED.get(name, ()) if self._cp.has_section(s)
+                 for k in self._cp.options(s) if (s, k) not in known and k != "motd_seen"]
+        if loose:
+            panel = self._panel("cfg.g.more")
+            for s, k in loose:
+                panel.add(self._loose(s, k))
+            col.addWidget(panel)
+        if name == "app":
+            col.addWidget(self._vault_card())
+        col.addStretch(1)
+        return page
 
     def _vault_card(self):
-        card, cv = self._card("cfg.vault_title", "cfg.vault_note")
-        row = QHBoxLayout()
-        btn = QPushButton(self._t("cfg.vault_change"))
-        btn.clicked.connect(lambda: VaultPasswordDialog(
+        panel = self._panel("cfg.g.vault")
+        btn = kit.button(self._t("cfg.vault_change"), slot=lambda: VaultPasswordDialog(
             self, self._t, self._mcp_url()).exec())
-        row.addWidget(btn)
-        row.addStretch(1)
-        cv.addLayout(row)
-        return card
+        panel.add(SP.Row(self._t("cfg.vault_name"), self._t("cfg.vault_note"), btn))
+        return panel
 
     def _mcp_url(self):
-        url = getattr(self.parent(), "_mcp_url", None)
+        url = getattr(self.w, "_mcp_url", None)
         if not url and self._cp.has_section("MCP"):
             url = self._cp.get("MCP", "url", fallback="")
         return (url or "http://127.0.0.1:9077").rstrip("/")
 
-    def _card(self, title_key, note_key=None):
-        card = QWidget()
-        card.setObjectName("cfgcard")
-        cv = QVBoxLayout(card)
-        cv.setContentsMargins(14, 10, 14, 12)
-        cv.setSpacing(8)
-        _title = QLabel(self._t(title_key))
-        _title.setObjectName("cfgsection")
-        cv.addWidget(_title)
-        if note_key:
-            _n = QLabel(self._t(note_key))
-            _n.setWordWrap(True)
-            _n.setStyleSheet("color:#e6edf7; font-size:12px;")
-            cv.addWidget(_n)
-        return card, cv
-
     def _models_tab(self):
         self._base_alias = ((self._cp.get("MODELS", "base", fallback="") or "").strip()
                             if self._cp.has_section("MODELS") else "")
-        inner = QWidget()
-        self._pool_layout = QVBoxLayout(inner)
-        self._pool_layout.setSpacing(12)
-        mcard, mv = self._card("cfg.models_title", "cfg.models_note")
-        self._pool_notes = mv
+        page, col = self._page("models")
+        models = self._panel("cfg.g.models")
+        self._pool_panel = models
+        self._pool_notes = QVBoxLayout()
+        col.addLayout(self._pool_notes)
+        col.addWidget(models)
         self._pool_box = QVBoxLayout()
-        self._pool_box.setSpacing(6)
-        mv.addLayout(self._pool_box)
-        add = QPushButton("＋ " + self._t("cfg.add_model"))
-        add.clicked.connect(lambda: (self._add_model_row("", True, {}, expanded=True),
-                                     self._refresh_base_combo()))
+        self._pool_box.setSpacing(0)
+        holder = QWidget()
+        holder.setLayout(self._pool_box)
+        self._pool_box.setContentsMargins(0, 0, 0, 0)
+        models.add(holder)
+        add = kit.button(self._t("cfg.add_model"), "quiet", icon="plus")
+        add.clicked.connect(lambda: self._new_model())
         self._pool_add_btn = add
-        _ar = QHBoxLayout(); _ar.addWidget(add); _ar.addStretch(1)
-        mv.addLayout(_ar)
-        _vf = left_form(QFormLayout())
-        _vf.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self._add_row(_vf, "CHAT", "vision", "bool", None, label=self._t("cfg.vision_default"))
-        mv.addLayout(_vf)
-        self._pool_layout.addWidget(mcard)
-        card, cv = self._card("cfg.roles_title", "cfg.roles_note")
-        form = left_form(QFormLayout())
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form.setHorizontalSpacing(18)
-        form.setVerticalSpacing(9)
-        cv.addLayout(form)
-        _blbl = QLabel(self._t("cfg.base_model_label"))
-        _blbl.setStyleSheet("font-weight:700; color:#e6edf7;")
+        foot = QWidget()
+        fl = QHBoxLayout(foot)
+        fl.setContentsMargins(6, 6, 6, 6)
+        fl.addWidget(add)
+        fl.addStretch(1)
+        models.add(foot)
+        roles = self._panel("cfg.g.roles")
+        col.addWidget(roles)
+
+        def role(name, combo):
+            row = SP.Row(self._t(f"cfg.n.{name}"), self._t(f"cfg.d.{name}"), combo)
+            if isinstance(combo, QComboBox):
+                combo.setFixedWidth(230)
+                row._need = 480
+            self._rows[name] = row
+            helped = self._t(f"cfg.h.{name}")
+            if name == "MODELS.base":
+                combo.setToolTip("<p>" + _h.escape(self._t("cfg.model_is_base_hint")) + "</p>")
+            elif not helped.startswith("cfg.h."):
+                self._tip(row, combo, *name.split(".", 1))
+            return row
         self._base_combo = QComboBox()
-        self._base_combo.setMinimumWidth(320)
-        self._base_combo.setToolTip(self._t("cfg.model_is_base_hint"))
         self._base_combo.currentIndexChanged.connect(lambda _i: self._on_base_picked())
-        form.addRow(_blbl, self._base_combo)
-        _rv = (self._cp.get("CHAT", "auto_route_models", fallback="true")
-               if self._cp.has_section("CHAT") else "true")
-        self._router_chk = QCheckBox(self._t("cfg.role_router_on"))
-        self._router_chk.setChecked(str(_rv).strip().lower() in ("1", "true", "yes", "on"))
+        roles.add(role("MODELS.base", self._base_combo))
+        self._router_chk = kit.Switch()
+        self._router_chk.setChecked((self._role_value("CHAT", "auto_route_models") or "true").lower()
+                                    in ("1", "true", "yes", "on"))
         self._router_initial = self._router_chk.isChecked()
-        self._router_chk.setToolTip(self._t("cfg.h.CHAT.auto_route_models"))
-        form.addRow(QLabel(self._t("cfg.role_router")), self._router_chk)
+        roles.add(role("CHAT.auto_route_models", self._router_chk))
         self._role_combos = {}
-        for _key, _sec, _opt, _dflt in ROLES:
-            _c = QComboBox()
-            _c.setMinimumWidth(320)
-            _tip = self._t(f"cfg.h.{_sec}.{_opt}")
-            _l = QLabel(self._t(_key))
-            if _tip and not _tip.startswith("cfg.h."):
-                _c.setToolTip(_tip)
-                _l.setToolTip(_tip)
-            self._role_combos[(_sec, _opt)] = (_c, _dflt)
-            form.addRow(_l, _c)
-        _hands = QLabel(self._t("cfg.role_hands_value"))
-        _hands.setWordWrap(True)
-        _hands.setStyleSheet("color:#a9b6b5;")
-        form.addRow(QLabel(self._t("cfg.role_hands")), _hands)
-        _imgs = QLabel(self._t("cfg.role_images_value"))
-        _imgs.setWordWrap(True)
-        _imgs.setStyleSheet("color:#a9b6b5;")
-        form.addRow(QLabel(self._t("cfg.role_images")), _imgs)
-        self._pool_layout.addWidget(card)
-        icard, iv = self._card("cfg.images_title", "cfg.images_note")
-        iform = left_form(QFormLayout())
-        iform.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        iform.setHorizontalSpacing(18)
-        iform.setVerticalSpacing(9)
-        iv.addLayout(iform)
-        for _s, _k, _kind, _x in IMAGE_SPEC:
-            self._add_row(iform, _s, _k, _kind, _x, label=self._t(f"cfg.img.{_k}"))
-        self._pool_layout.addWidget(icard)
+        for sec, opt, dflt in ROLES:
+            c = QComboBox()
+            self._role_combos[(sec, opt)] = (c, dflt)
+            roles.add(role(f"{sec}.{opt}", c))
+        roles.add_fine(self._setting("CHAT", "vision", "bool", None))
+        pics = self._panel("cfg.g.pictures")
+        for s, k, kind, x in IMAGE_SPEC:
+            (pics.add if k in ("base_url", "model", "api_key") else pics.add_fine)(
+                self._setting(s, k, kind, x))
+        col.addWidget(pics)
+        col.addStretch(1)
         self._role_initial = {}
-        self._pool_layout.addStretch(1)
         if self._cp.has_section("MODELS"):
             for name, val in self._cp.items("MODELS"):
                 if name.strip().lower() == "base":
                     continue
                 sec = self._model_section(name)
-                data = dict(self._cp.items(sec)) if sec else {}
-                self._add_model_row(name, str(val).strip().lower() in
-                                    ("1", "true", "yes", "on"), data,
-                                    section=sec)
+                self._add_model_row(name, str(val).strip().lower() in ("1", "true", "yes", "on"),
+                                    dict(self._cp.items(sec)) if sec else {}, section=sec)
         self._fill_inherited()
         self._seed_pool_from_api()
         self._seed_roles()
         self._refresh_base_combo()
         self._base_row = self._row_named(self._base_combo.currentData())
-        return self._scroll(inner)
+        return page
+
+    def _new_model(self):
+        row = self._add_model_row("", True, {}, expanded=True)
+        self._listen_all(row["widget"])
+        self._refresh_base_combo()
+        self._count.start()
+        row["name"].setFocus()
 
     def _fill_inherited(self):
         import hoplita_llmcfg
@@ -1107,7 +1327,7 @@ class ConfigEditorDialog(QDialog):
     def _seed_roles(self):
         aliases = {r["name"].text().strip().lower(): r["name"].text().strip()
                    for r in self._model_rows if r["name"].text().strip()}
-        for _key, sec, opt, _dflt in ROLES:
+        for sec, opt, _dflt in ROLES:
             val = self._role_value(sec, opt)
             state = val
             if sec in ROLE_ENDPOINT_SECTIONS:
@@ -1153,7 +1373,6 @@ class ConfigEditorDialog(QDialog):
             return
         base = (self._base_combo.currentData() or "").strip() if self._base_combo.count() else ""
         self._refresh_badges()
-        base_txt = base or self._t("cfg.role_api_fallback")
         rows = [r["name"].text().strip() for r in self._model_rows if r["name"].text().strip()]
         for (sec, opt), (c, dflt) in combos.items():
             init = self._role_initial.get((sec, opt), "")
@@ -1168,9 +1387,10 @@ class ConfigEditorDialog(QDialog):
             elif dflt == "seeing":
                 c.addItem(self._t("cfg.role_vision_auto"), "")
             elif dflt == "turn":
-                c.addItem(self._t("cfg.role_follow_turn", base=base_txt), "")
+                c.addItem(self._t("cfg.role_follow_turn"), "")
             else:
-                c.addItem(self._t("cfg.role_follow_base", base=base_txt), "")
+                c.addItem(self._t("cfg.role_follow_base", base=base) if base
+                          else self._t("cfg.n.MODELS.base"), "")
             for a in rows:
                 c.addItem(a, a)
             if dflt == "seeing":
@@ -1230,11 +1450,9 @@ class ConfigEditorDialog(QDialog):
         if not _had_base:
             self._base_alias = alias
         self._seeded_alias = alias
-        note = QLabel(self._t("cfg.pool_seeded_other", alias=alias, base=self._base_alias)
-                      if _had_base else self._t("cfg.pool_seeded", alias=alias))
-        note.setWordWrap(True)
-        note.setStyleSheet("color:#fbbf24; font-size:12px;")
-        self._pool_notes.insertWidget(2, note)
+        self._pool_notes.addWidget(kit.label(
+            self._t("cfg.pool_seeded_other", alias=alias, base=self._base_alias)
+            if _had_base else self._t("cfg.pool_seeded", alias=alias), 13, kit.AMBER, 500, True))
 
     def _model_section(self, name):
         if not name:
@@ -1290,7 +1508,9 @@ class ConfigEditorDialog(QDialog):
             b = row.get("badge")
             if b is not None:
                 b.blockSignals(True)
-                b.setChecked(bool(base) and row["name"].text().strip() == base)
+                on = bool(base) and row["name"].text().strip() == base
+                b.setChecked(on)
+                b.setText(self._t("cfg.is_base") if on else self._t("cfg.make_base"))
                 b.setEnabled(row["enabled"].isChecked())
                 b.blockSignals(False)
 
@@ -1312,7 +1532,7 @@ class ConfigEditorDialog(QDialog):
                 self._t("cfg.row_lent_by", handle=via) if via
                 else self._host_of(url) if url else self._t("cfg.row_default_server")]
         if vis == 1:
-            bits.append("👁 " + self._t("cfg.row_sees"))
+            bits.append(self._t("cfg.row_sees"))
         elif vis == 2:
             bits.append(self._t("cfg.row_blind"))
         if not fields["council"][0].isChecked():
@@ -1322,64 +1542,64 @@ class ConfigEditorDialog(QDialog):
         return "  ·  ".join(bits)
 
     def _add_model_row(self, name, enabled, data, section=None, expanded=False):
-        box = QWidget()
-        box.setObjectName("poolrow")
-        box.setStyleSheet("QWidget#poolrow { background:#0e171a; border:1px solid #1d2f36; "
-                          "border-radius:8px; }")
-        bl = QVBoxLayout(box)
-        bl.setContentsMargins(10, 6, 10, 6)
+        box = SP.Lined()
+        box.lay.setContentsMargins(18, 12, 18, 12)
         top = QHBoxLayout()
+        top.setSpacing(10)
+        words = QVBoxLayout()
+        words.setSpacing(1)
+        first = QHBoxLayout()
+        first.setSpacing(6)
         nm = QLineEdit(name)
         nm.setPlaceholderText(self._t("cfg.model_alias"))
-        nm.setMaximumWidth(150)
-        nm.setStyleSheet("font-weight:700;")
-        badge = QRadioButton(self._t("cfg.row_base_badge"))
-        badge.setAutoExclusive(False)
-        badge.setToolTip(self._t("cfg.model_is_base_hint"))
+        nm.setStyleSheet(
+            f"QLineEdit {{ background:transparent; border:1px solid transparent; border-radius:6px; "
+            f"padding:0 5px; margin-left:-6px; min-height:24px; font-size:14px; font-weight:600; "
+            f"color:{kit.INK}; }} QLineEdit:hover {{ border-color:{kit.LINE3}; }} "
+            f"QLineEdit:focus {{ border-color:{kit.ACC}; background:{kit.RAISED}; }}")
+
+        def _fit(_t=""):
+            nm.setFixedWidth(min(260, max(50, nm.fontMetrics().horizontalAdvance(
+                nm.text() or nm.placeholderText()) + 22)))
+        nm.textChanged.connect(_fit)
+        _fit()
+        badge = QPushButton(self._t("cfg.make_base"))
+        badge.setCheckable(True)
+        badge.setCursor(Qt.CursorShape.PointingHandCursor)
+        badge.setToolTip("<p>" + _h.escape(self._t("cfg.model_is_base_hint")) + "</p>")
         badge.setStyleSheet(
-            "QRadioButton { color:#e6edf7; font-weight:800; } "
-            "QRadioButton:disabled { color:#8a9898; } "
-            "QRadioButton::indicator { width:14px; height:14px; border-radius:8px; "
-            "border:2px solid #8a9898; background:#0b1214; } "
-            "QRadioButton::indicator:checked { border:2px solid #93c5fd; background:#3a3322; } "
-            "QRadioButton::indicator:disabled { border-color:#1d2f36; }")
-        summary = QLabel("")
-        summary.setStyleSheet("color:#d3dcdb;")
-        chk = QCheckBox(self._t("cfg.enabled"))
+            f"QPushButton {{ background:transparent; color:{kit.INK2}; border:1px solid transparent; "
+            f"border-radius:10px; padding:0 8px; min-height:19px; max-height:19px; font-size:12px; "
+            f"font-weight:500; }} QPushButton:hover {{ color:{kit.INK}; border-color:{kit.LINE3}; }} "
+            f"QPushButton:checked {{ background:#3a3322; color:{kit.ACC}; border-color:#5a4c2c; "
+            f"font-weight:600; }} QPushButton:disabled {{ color:transparent; border-color:transparent; }}")
+        first.addWidget(nm)
+        first.addWidget(badge)
+        first.addStretch(1)
+        words.addLayout(first)
+        summary = kit.label("", 13, kit.INK2)
+        summary.setMinimumWidth(10)
+        words.addWidget(summary)
+        top.addLayout(words, 1)
+        chk = kit.Switch()
         chk.setChecked(enabled)
-        chk.setToolTip(self._t("cfg.row_enabled_tip"))
+        chk.setToolTip("<p>" + _h.escape(self._t("cfg.row_enabled_tip")) + "</p>")
         chk.toggled.connect(lambda _=None: self._refresh_base_combo())
         nm.textChanged.connect(lambda _=None: self._refresh_base_combo())
-        _icon_css = ("QPushButton { padding:0; font-size:14px; } "
-                     "QPushButton:checked { background:#3a3322; border-color:#eecb88; }")
-        ed = QPushButton()
-        ed.setIcon(line_icon("edit", "#d3dcdb", 16, self.devicePixelRatioF()))
-        ed.setFixedSize(34, 30)
-        ed.setStyleSheet(_icon_css)
+        ed = kit.button(self._t("cfg.details"), "quiet", px=30, tip=self._t("cfg.row_edit"))
         ed.setCheckable(True)
-        ed.setToolTip(self._t("cfg.row_edit"))
-        tst = QPushButton()
-        tst.setIcon(line_icon("plug", "#d3dcdb", 16, self.devicePixelRatioF()))
-        tst.setFixedSize(34, 30)
-        tst.setStyleSheet(_icon_css)
-        tst.setToolTip(self._t("cfg.test_conn"))
-        rm = QPushButton()
-        rm.setIcon(line_icon("trash", "#f87171", 16, self.devicePixelRatioF()))
-        rm.setFixedSize(34, 30)
-        rm.setStyleSheet(_icon_css)
-        rm.setToolTip(self._t("cfg.row_remove"))
-        top.addWidget(nm)
-        top.addWidget(badge)
-        top.addWidget(summary, 1)
-        top.addWidget(chk)
         top.addWidget(ed)
-        top.addWidget(tst)
-        top.addWidget(rm)
-        bl.addLayout(top)
+        top.addWidget(chk)
+        box.lay.addLayout(top)
         details = QWidget()
-        form = left_form(QFormLayout(details))
-        form.setContentsMargins(0, 6, 0, 2)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        dv = QVBoxLayout(details)
+        dv.setContentsMargins(0, 12, 0, 4)
+        dv.setSpacing(12)
+        form = left_form(QFormLayout())
+        dv.addLayout(form)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setHorizontalSpacing(20)
+        form.setVerticalSpacing(8)
         fields, labels = {}, {}
         for key, kind in MODEL_FIELDS:
             cur = str(data.get(key, "")).strip()
@@ -1387,7 +1607,8 @@ class ConfigEditorDialog(QDialog):
                 w = QLineEdit(cur)
                 w.setEchoMode(QLineEdit.EchoMode.Password)
             elif kind == "int":
-                w = AutoSpinBox(self._t("cfg.auto"))
+                w = SP.Number(self._t("cfg.z_auto"), self._t("cfg.u_tokens"))
+                w.setAlignment(Qt.AlignmentFlag.AlignLeft)
                 w.setRange(0, 4000000)
                 try:
                     w.setValue(int(float(cur or 0)))
@@ -1400,14 +1621,11 @@ class ConfigEditorDialog(QDialog):
                 w.setCurrentIndex(0 if cur == "" else
                                   1 if cur.lower() in ("true", "1", "yes", "on")
                                   else 2)
-            elif kind == "bool":
-                w = QCheckBox()
-                w.setChecked(cur.lower() not in ("false", "0", "no", "off"))
-                w.setToolTip(self._t(f"cfg.h.MODEL.{key}"))
-            elif kind == "flag":
-                w = QCheckBox()
-                w.setChecked(cur.lower() in ("true", "1", "yes", "on"))
-                w.setToolTip(self._t(f"cfg.h.MODEL.{key}"))
+            elif kind in ("bool", "flag"):
+                w = kit.Switch()
+                w.setChecked(cur.lower() not in ("false", "0", "no", "off") if kind == "bool"
+                             else cur.lower() in ("true", "1", "yes", "on"))
+                w.setToolTip("<p>" + _h.escape(self._t(f"cfg.h.MODEL.{key}")) + "</p>")
             elif kind == "ro":
                 w = QLineEdit(cur)
                 w.setReadOnly(True)
@@ -1419,12 +1637,23 @@ class ConfigEditorDialog(QDialog):
             elif key == "extra_body":
                 w.setPlaceholderText(self._t("cfg.extra_body_hint"))
                 w.setToolTip(self._t("cfg.h.API.extra_body"))
-            _lbl = QLabel(self._t(f"cfg.mf.{key}"))
+            _lbl = kit.label(self._t(f"cfg.mf.{key}"), 13, kit.INK2)
             _lbl.setToolTip(key)
+            _lbl.setMinimumWidth(170)
             form.addRow(_lbl, w)
             fields[key] = (w, kind)
             labels[key] = _lbl
-        bl.addWidget(details)
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        tst = kit.button(self._t("cfg.test"), icon="plug", px=30, tip=self._t("cfg.test_conn"))
+        rm = kit.button(self._t("cfg.row_remove"), "danger", px=30)
+        said = kit.label("", 13, kit.INK, 400, True)
+        said.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        foot.addWidget(tst)
+        foot.addWidget(said, 1)
+        foot.addWidget(rm)
+        dv.addLayout(foot)
+        box.lay.addWidget(details)
         _via = str(data.get("via", "")).strip()
         for key in (("base_url", "api_key", "extra_body", "lend") if _via else ("via",)):
             labels[key].hide()
@@ -1442,10 +1671,12 @@ class ConfigEditorDialog(QDialog):
         details.setVisible(open_)
         ed.setChecked(open_)
         ed.toggled.connect(details.setVisible)
+        ed.toggled.connect(lambda on: ed.setText(self._t("cfg.details_close" if on else "cfg.details")))
+        ed.setText(self._t("cfg.details_close" if open_ else "cfg.details"))
         self._pool_box.addWidget(box)
         row = {"widget": box, "name": nm, "enabled": chk, "fields": fields,
                "orig": name, "orig_section": section, "test": tst,
-               "badge": badge, "summary": summary, "details": details, "edit": ed}
+               "badge": badge, "summary": summary, "details": details, "edit": ed, "said": said}
         tst.clicked.connect(lambda _=False, r=row: self._test_model_row(r))
         badge.clicked.connect(lambda _=False, r=row: self._elect_row(r))
 
@@ -1455,22 +1686,19 @@ class ConfigEditorDialog(QDialog):
             box.setParent(None)
             self._model_rows.remove(row)
             self._refresh_base_combo()
+            self._count.start()
         rm.clicked.connect(_remove)
         self._model_rows.append(row)
+        return row
 
-    def _kv_tab(self, section, note_key):
+    def _kv_box(self, section, note_key):
         inner = QWidget()
         lay = QVBoxLayout(inner)
-        if section == "MCP_SERVERS":
-            lay.addWidget(self._mcp_panel())
-            adv = QLabel(self._t("cfg.mcp_advanced"))
-            adv.setStyleSheet("color:#e6edf7; font-size:13px; font-weight:600; margin-top:14px;")
-            lay.addWidget(adv)
-        note = QLabel(self._t(note_key))
-        note.setWordWrap(True)
-        note.setStyleSheet("color:#e6edf7; font-size:12px;")
-        lay.addWidget(note)
+        lay.setContentsMargins(18, 14, 18, 14)
+        lay.setSpacing(8)
+        lay.addWidget(kit.label(self._t(note_key), 13, kit.INK2, 400, True))
         rows_box = QVBoxLayout()
+        rows_box.setSpacing(6)
         lay.addLayout(rows_box)
         rows = []
         self._kv_sections[section] = {"rows": rows, "removed": []}
@@ -1484,9 +1712,7 @@ class ConfigEditorDialog(QDialog):
             ke.setMaximumWidth(220)
             ve = QLineEdit(val)
             ve.setPlaceholderText(self._t("cfg.kv_value"))
-            rm = QPushButton()
-            rm.setIcon(line_icon("trash", "#f87171", 16, self.devicePixelRatioF()))
-            rm.setFixedWidth(36)
+            rm = kit.button("", "danger", icon="trash", tip=self._t("cfg.mcp_remove"))
             h.addWidget(ke)
             h.addWidget(ve, 1)
             h.addWidget(rm)
@@ -1499,16 +1725,34 @@ class ConfigEditorDialog(QDialog):
                     self._kv_sections[section]["removed"].append(row["orig"])
                 w.setParent(None)
                 rows.remove(row)
+                self._count.start()
             rm.clicked.connect(_rm)
+            self._listen_all(w)
 
         if self._cp.has_section(section):
             for k, val in self._cp.items(section):
                 add_row(k, str(val))
-        btn = QPushButton("＋ " + self._t("cfg.add_entry"))
-        btn.clicked.connect(lambda: add_row())
-        lay.addWidget(btn)
-        lay.addStretch(1)
-        return self._scroll(inner)
+        btn = kit.button(self._t("cfg.add_entry"), "quiet", icon="plus", slot=add_row)
+        lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignLeft)
+        return inner
+
+    def _mcp_tab(self):
+        page, col = self._page("mcp")
+        col.addWidget(self._mcp_panel())
+        adv = self._panel("cfg.mcp_advanced")
+        adv.add(self._kv_box("MCP_SERVERS", "cfg.mcpservers_note"))
+        col.addWidget(adv)
+        col.addStretch(1)
+        return page
+
+    def _run(self, work, done):
+        def back(res):
+            if not sip.isdeleted(self):
+                done(res)
+        if self.w is not None and hasattr(self.w, "_bg"):
+            self.w._bg(work, back)
+        else:
+            back(work())
 
     def _mcp_api(self, path, body=None, timeout=60):
         import requests
@@ -1520,47 +1764,56 @@ class ConfigEditorDialog(QDialog):
         except Exception as e:
             return {"ok": False, "error": str(e)[:200]}
 
+    def _mcp_ask(self):
+        self._mcp_asked = True
+        self._google_refresh()
+        self._mcp_refresh()
+
     def _mcp_panel(self):
         box = QWidget()
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(24)
         v.addWidget(self._google_panel())
-        title = QLabel(self._t("cfg.mcp_servers"))
-        title.setStyleSheet("color:#e6edf7; font-size:13px; font-weight:600;")
-        v.addWidget(title)
+        servers = SP.Panel(self._t("cfg.mcp_servers"))
         self._mcp_list = QVBoxLayout()
-        v.addLayout(self._mcp_list)
-        add = QLabel(self._t("cfg.mcp_add"))
-        add.setStyleSheet("color:#e6edf7; font-size:13px; font-weight:600; margin-top:10px;")
-        v.addWidget(add)
-        form = QHBoxLayout()
+        self._mcp_list.setSpacing(0)
+        holder = QWidget()
+        self._mcp_list.setContentsMargins(0, 0, 0, 0)
+        holder.setLayout(self._mcp_list)
+        servers.add(holder)
+        v.addWidget(servers)
+        self._mcp_list.addWidget(SP.Row("", self._t("cfg.asking")))
+        new = QWidget()
+        nv = QVBoxLayout(new)
+        nv.setContentsMargins(18, 14, 18, 14)
+        nv.setSpacing(8)
+        nv.addWidget(kit.label(self._t("cfg.mcp_add"), 14, kit.INK, 500))
         self._mcp_new_name = QLineEdit()
         self._mcp_new_name.setPlaceholderText(self._t("cfg.mcp_add_name"))
-        self._mcp_new_name.setMaximumWidth(160)
         self._mcp_new_value = QLineEdit()
         self._mcp_new_value.setPlaceholderText(self._t("cfg.mcp_add_value"))
         self._mcp_new_key = QLineEdit()
         self._mcp_new_key.setPlaceholderText(self._t("cfg.mcp_add_key"))
         self._mcp_new_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self._mcp_new_key.setMaximumWidth(180)
-        go = QPushButton(self._t("cfg.mcp_connect"))
-        go.clicked.connect(self._mcp_add_connect)
+        go = kit.button(self._t("cfg.mcp_connect"), slot=self._mcp_add_connect)
         self._mcp_new_value.returnPressed.connect(self._mcp_add_connect)
-        form.addWidget(self._mcp_new_name)
-        form.addWidget(self._mcp_new_value, 1)
-        form.addWidget(self._mcp_new_key)
-        form.addWidget(go)
-        v.addLayout(form)
-        own = QPushButton(self._t("cfg.mcp_own_client"))
-        own.setFlat(True)
-        own.setCursor(Qt.CursorShape.PointingHandCursor)
-        own.setStyleSheet("QPushButton{color:#8fb8ff; font-size:12px; text-align:left;"
-                          " border:none; padding:2px 0;}")
-        v.addWidget(own, 0, Qt.AlignmentFlag.AlignLeft)
+        one, two = QHBoxLayout(), QHBoxLayout()
+        for r in (one, two):
+            r.setSpacing(8)
+            nv.addLayout(r)
+        one.addWidget(self._mcp_new_name, 2)
+        one.addWidget(self._mcp_new_value, 5)
+        two.addWidget(self._mcp_new_key, 1)
+        two.addWidget(go)
+        own = kit.button(self._t("cfg.mcp_own_client"), "quiet", px=28)
+        nv.addWidget(own, 0, Qt.AlignmentFlag.AlignLeft)
         self._mcp_own_row = QWidget()
         ov = QVBoxLayout(self._mcp_own_row)
         ov.setContentsMargins(0, 0, 0, 0)
+        ov.setSpacing(8)
         orow = QHBoxLayout()
+        orow.setSpacing(8)
         self._mcp_new_cid = QLineEdit()
         self._mcp_new_cid.setPlaceholderText(self._t("cfg.mcp_client_id"))
         self._mcp_new_csecret = QLineEdit()
@@ -1570,39 +1823,39 @@ class ConfigEditorDialog(QDialog):
         orow.addWidget(self._mcp_new_csecret, 1)
         ov.addLayout(orow)
         import hoplita_mcp_remote as _rm
-        hint = QLabel(self._t("cfg.mcp_own_client_hint", redirect=_rm.REDIRECT_URI))
-        hint.setWordWrap(True)
+        hint = kit.label(self._t("cfg.mcp_own_client_hint", redirect=_rm.REDIRECT_URI),
+                         13, kit.INK2, 400, True)
         hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        hint.setStyleSheet("color:#a9b6b5; font-size:12px;")
         ov.addWidget(hint)
         self._mcp_own_row.setVisible(False)
-        own.clicked.connect(lambda: self._mcp_own_row.setVisible(
-            self._mcp_own_row.isHidden()))
-        v.addWidget(self._mcp_own_row)
-        self._mcp_msg = QLabel("")
-        self._mcp_msg.setWordWrap(True)
-        self._mcp_msg.setStyleSheet("color:#e6edf7; font-size:12px;")
-        v.addWidget(self._mcp_msg)
-        self._mcp_refresh()
+        own.clicked.connect(lambda: self._mcp_own_row.setVisible(self._mcp_own_row.isHidden()))
+        nv.addWidget(self._mcp_own_row)
+        self._mcp_msg = kit.label("", 13, kit.INK, 400, True)
+        nv.addWidget(self._mcp_msg)
+        servers.add(SP.Lined(new))
+        if self.w is None:
+            self._mcp_ask()
         return box
 
     def _google_panel(self):
+        panel = SP.Panel("Google")
         box = QWidget()
         self._g_box = QVBoxLayout(box)
-        self._g_box.setContentsMargins(0, 0, 0, 14)
-        self._g_msg = QLabel("")
-        self._g_msg.setWordWrap(True)
-        self._g_msg.setStyleSheet("color:#e6edf7; font-size:12px;")
-        self._google_refresh()
-        return box
+        self._g_box.setContentsMargins(18, 14, 18, 14)
+        self._g_box.setSpacing(10)
+        self._g_msg = kit.label("", 13, kit.INK, 400, True)
+        self._g_box.addWidget(kit.label(self._t("cfg.asking"), 13, kit.INK2))
+        panel.add(box)
+        return panel
 
-    def _g_label(self, text, style="color:#e6edf7; font-size:12px;"):
-        lab = QLabel(text)
-        lab.setWordWrap(True)
-        lab.setStyleSheet(style)
-        return lab
+    def _g_label(self, text, colour=kit.INK):
+        return kit.label(text, 13, colour, 400, True)
 
     def _google_refresh(self, st=None):
+        if st is None:
+            self._run(lambda: self._mcp_api("/agent/google", timeout=8),
+                      lambda r: self._google_refresh(r or {}))
+            return
         lay = self._g_box
         while lay.count():
             it = lay.takeAt(0)
@@ -1615,22 +1868,20 @@ class ConfigEditorDialog(QDialog):
                     c = _clear.takeAt(0)
                     if c.widget() is not None:
                         c.widget().setParent(None)
-        st = st or self._mcp_api("/agent/google", timeout=8)
-        lay.addWidget(self._g_label("Google", "color:#e6edf7; font-size:13px; font-weight:600;"))
-        if not st or "products" not in st:
+        if "products" not in st:
             lay.addWidget(self._g_label(self._t("cfg.mcp_no_mcp")))
             return
         self._g_state = st
         if not st.get("client") or getattr(self, "_g_change_client", False):
             lay.addWidget(self._g_label(self._t("cfg.g_client_hint", redirect=_REDIRECT()),
-                                        "color:#a9b6b5; font-size:12px;"))
+                                        kit.INK2))
             row = QHBoxLayout()
             self._g_cid = QLineEdit()
             self._g_cid.setPlaceholderText(self._t("cfg.mcp_client_id"))
             self._g_csec = QLineEdit()
             self._g_csec.setPlaceholderText(self._t("cfg.mcp_client_secret"))
             self._g_csec.setEchoMode(QLineEdit.EchoMode.Password)
-            go = QPushButton(self._t("cfg.g_save_client"))
+            go = kit.button(self._t("cfg.g_save_client"), px=30)
             go.clicked.connect(self._google_save_client)
             row.addWidget(self._g_cid, 1)
             row.addWidget(self._g_csec, 1)
@@ -1641,8 +1892,8 @@ class ConfigEditorDialog(QDialog):
             cid = st.get("client_id", "")
             row.addWidget(self._g_label(self._t("cfg.g_client_is", id=cid[:12] + "…" + cid[-28:]
                                                 if len(cid) > 44 else cid),
-                                        "color:#a9b6b5; font-size:12px;"), 1)
-            ch = QPushButton(self._t("cfg.g_change_client"))
+                                        kit.INK2), 1)
+            ch = kit.button(self._t("cfg.g_change_client"), px=30)
             ch.clicked.connect(lambda: (setattr(self, "_g_change_client", True),
                                         self._google_refresh(self._g_state)))
             row.addWidget(ch)
@@ -1675,11 +1926,10 @@ class ConfigEditorDialog(QDialog):
                     bad[e] = a.get("error") or a.get("state")
         for i, email in enumerate(st.get("accounts") or []):
             row = QHBoxLayout()
-            n = QLabel(email)
-            n.setStyleSheet("color:#e6edf7; font-weight:600;")
+            n = kit.label(email, 14, kit.INK, 500)
             row.addWidget(n)
             if i == 0 and len(st["accounts"]) > 1:
-                row.addWidget(self._g_label(self._t("cfg.g_default"), "color:#a9b6b5; font-size:12px;"))
+                row.addWidget(self._g_label(self._t("cfg.g_default"), kit.INK2))
             row.addStretch(1)
             if email in bad:
                 why = str(bad[email] or "")
@@ -1687,45 +1937,47 @@ class ConfigEditorDialog(QDialog):
                                                       "401", "invalid_grant"))
                 warn = self._g_label(self._t("cfg.g_needs_sign_in") if auth
                                      else self._t("cfg.g_account_error", e=why[:160]),
-                                     "color:#f2c46d; font-size:12px;")
+                                     kit.AMBER)
                 warn.setToolTip(why)
                 warn.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 row.addWidget(warn, 1)
                 if auth:
-                    b = QPushButton(self._t("cfg.mcp_sign_in"))
+                    b = kit.button(self._t("cfg.mcp_sign_in"), px=30)
                     b.clicked.connect(self._google_add_account)
                     row.addWidget(b)
             if i > 0:
-                b = QPushButton(self._t("cfg.g_make_default"))
+                b = kit.button(self._t("cfg.g_make_default"), px=30)
                 b.clicked.connect(lambda _=False, e=email: self._google_post("/agent/google/default", {"email": e}))
                 row.addWidget(b)
-            b = QPushButton(self._t("cfg.mcp_remove"))
+            b = kit.button(self._t("cfg.mcp_remove"), px=30)
             b.clicked.connect(lambda _=False, e=email: self._google_post("/agent/google/remove", {"email": e}))
             row.addWidget(b)
             lay.addLayout(row)
         row = QHBoxLayout()
-        add = QPushButton(self._t("cfg.g_add_account"))
+        add = kit.button(self._t("cfg.g_add_account"), px=30)
         add.setEnabled(bool(st.get("client")) and any(d.get("on") for d in st["products"].values()))
         add.clicked.connect(self._google_add_account)
         row.addWidget(add)
         if not st.get("accounts"):
-            row.addWidget(self._g_label(self._t("cfg.g_no_accounts"), "color:#a9b6b5; font-size:12px;"), 1)
+            row.addWidget(self._g_label(self._t("cfg.g_no_accounts"), kit.INK2), 1)
         else:
             row.addStretch(1)
         lay.addLayout(row)
         lay.addWidget(self._g_msg)
 
-    def _google_post(self, path, body, wait_text=None):
+    def _google_post(self, path, body, wait_text=None, then=None):
         if wait_text:
             self._g_msg.setText(wait_text)
-            QApplication.processEvents()
-        r = self._mcp_api(path, body, timeout=120)
-        if not r.get("ok"):
-            self._g_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:240]))
-            return r
-        self._g_msg.setText("")
-        self._google_refresh(r)
-        return r
+
+        def done(r):
+            if not r.get("ok"):
+                self._g_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:240]))
+                return
+            self._g_msg.setText("")
+            self._google_refresh(r)
+            if then is not None:
+                then(r)
+        self._run(lambda: self._mcp_api(path, body, timeout=120), done)
 
     def _google_save_client(self):
         cid, sec = self._g_cid.text().strip(), self._g_csec.text().strip()
@@ -1757,9 +2009,8 @@ class ConfigEditorDialog(QDialog):
                             "not_end": self._t("web.not_end")})
         if not dlg.exec() or not dlg.end_url:
             return
-        r = self._google_post("/agent/google/code", {"url": dlg.end_url}, self._t("cfg.g_connecting"))
-        if r.get("ok"):
-            self._g_msg.setText(self._t("cfg.g_added", email=r.get("email", "")))
+        self._google_post("/agent/google/code", {"url": dlg.end_url}, self._t("cfg.g_connecting"),
+                          lambda r: self._g_msg.setText(self._t("cfg.g_added", email=r.get("email", ""))))
 
     def _mcp_state_text(self, info):
         state = info.get("state") or ("connected" if info.get("connected") else "failed")
@@ -1770,27 +2021,18 @@ class ConfigEditorDialog(QDialog):
         return state, txt
 
     def _mcp_refresh(self):
+        self._run(lambda: (self._mcp_api("/agent/mcp_ext", timeout=6) or {}).get("servers"),
+                  self._mcp_show)
+
+    def _mcp_show(self, st):
         while self._mcp_list.count():
             it = self._mcp_list.takeAt(0)
             if it.widget():
                 it.widget().setParent(None)
-        st = (self._mcp_api("/agent/mcp_ext", timeout=6) or {}).get("servers")
-        if st is None:
-            lab = QLabel(self._t("cfg.mcp_no_mcp"))
-            lab.setStyleSheet("color:#e6edf7; font-size:12px;")
-            self._mcp_list.addWidget(lab)
-            return
         if not st:
-            lab = QLabel(self._t("cfg.mcp_none"))
-            lab.setStyleSheet("color:#e6edf7; font-size:12px;")
-            self._mcp_list.addWidget(lab)
+            self._mcp_list.addWidget(SP.Row("", self._t("cfg.mcp_no_mcp" if st is None else "cfg.mcp_none")))
+            return
         for name, info in sorted(st.items()):
-            row = QWidget()
-            h = QHBoxLayout(row)
-            h.setContentsMargins(0, 2, 0, 2)
-            n = QLabel(name)
-            n.setStyleSheet("color:#e6edf7; font-weight:600; min-width:110px;")
-            h.addWidget(n)
             val = ""
             try:
                 val = self._cp.get("MCP_SERVERS", name, fallback="") or ""
@@ -1798,29 +2040,30 @@ class ConfigEditorDialog(QDialog):
                 pass
             if val.startswith(("http:http", "sse:http")):
                 val = val.split(":", 1)[1] + ("  (SSE)" if val.startswith("sse:") else "")
-            a = QLabel(val or info.get("transport", ""))
-            a.setStyleSheet("color:#a9b6b5; font-size:12px;")
-            h.addWidget(a, 1)
             state, txt = self._mcp_state_text(info)
             if info.get("own_client"):
                 txt += " · " + self._t("cfg.mcp_own_client_tag")
-            lab = QLabel(txt)
-            lab.setStyleSheet("color:#e6edf7; font-size:12px; padding:0 8px;")
+            side = QWidget()
+            h = QHBoxLayout(side)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(8)
+            lab = kit.label(txt, 13, {"connected": kit.GREEN, "sign_in": kit.AMBER,
+                                      "failed": kit.RED}.get(state, kit.INK2), 500)
             if info.get("error"):
                 lab.setToolTip(info["error"])
             h.addWidget(lab)
             if state in ("sign_in", "failed") and info.get("state"):
-                b = QPushButton(self._t("cfg.mcp_sign_in"))
+                b = kit.button(self._t("cfg.mcp_sign_in"), px=30)
                 b.clicked.connect(lambda _=False, nm=name, l=lab: self._mcp_sign_in(nm, l))
                 h.addWidget(b)
             if info.get("state") == "connected":
-                b = QPushButton(self._t("cfg.mcp_sign_out"))
+                b = kit.button(self._t("cfg.mcp_sign_out"), px=30)
                 b.clicked.connect(lambda _=False, nm=name: self._mcp_sign_out(nm))
                 h.addWidget(b)
-            rm = QPushButton(self._t("cfg.mcp_remove"))
+            rm = kit.button(self._t("cfg.mcp_remove"), "danger", px=30)
             rm.clicked.connect(lambda _=False, nm=name: self._mcp_remove(nm))
             h.addWidget(rm)
-            self._mcp_list.addWidget(row)
+            self._mcp_list.addWidget(SP.Row(name, val or info.get("transport", ""), side))
 
     def _mcp_add_connect(self):
         name = self._mcp_new_name.text().strip()
@@ -1829,11 +2072,13 @@ class ConfigEditorDialog(QDialog):
             self._mcp_msg.setText(self._t("cfg.mcp_add_need"))
             return
         self._mcp_msg.setText(self._t("cfg.mcp_connecting", name=name))
-        QApplication.processEvents()
-        r = self._mcp_api("/agent/mcp_ext/save", {
-            "name": name, "value": value, "key": self._mcp_new_key.text(),
-            "client_id": self._mcp_new_cid.text().strip(),
-            "client_secret": self._mcp_new_csecret.text().strip()}, timeout=90)
+        body = {"name": name, "value": value, "key": self._mcp_new_key.text(),
+                "client_id": self._mcp_new_cid.text().strip(),
+                "client_secret": self._mcp_new_csecret.text().strip()}
+        self._run(lambda: self._mcp_api("/agent/mcp_ext/save", body, timeout=90),
+                  lambda r: self._mcp_added(r, name, value))
+
+    def _mcp_added(self, r, name, value):
         if not r.get("ok"):
             self._mcp_msg.setText(self._t("cfg.mcp_sign_in_failed", e=str(r.get("error", "?"))[:200]))
             return
@@ -1845,11 +2090,9 @@ class ConfigEditorDialog(QDialog):
                          else "http:" + value)
         except Exception:
             pass
-        self._mcp_new_name.clear()
-        self._mcp_new_value.clear()
-        self._mcp_new_key.clear()
-        self._mcp_new_cid.clear()
-        self._mcp_new_csecret.clear()
+        for f in (self._mcp_new_name, self._mcp_new_value, self._mcp_new_key, self._mcp_new_cid,
+                  self._mcp_new_csecret):
+            f.clear()
         state, txt = self._mcp_state_text(r)
         self._mcp_msg.setText(f"{name}: {txt}")
         self._mcp_refresh()
@@ -1916,72 +2159,69 @@ class ConfigEditorDialog(QDialog):
     def _others_tab(self):
         covered_keys = {(s, k) for s, k, _, _ in ALL_SPECS} | ROLE_KEYS
         skip_sections = {"MODELS", "MCP_SERVERS", "GOOGLE"} | OWN_ALL
-        inner = QWidget()
-        lay = QVBoxLayout(inner)
-        lay.setSpacing(12)
-        note = QLabel(self._t("cfg.others_note"))
-        note.setWordWrap(True)
-        note.setStyleSheet("color:#e6edf7; font-size:12px;")
-        lay.addWidget(note)
+        page, col = self._page("others")
         n = 0
         for section in self._cp.sections():
             if section in skip_sections or section.upper().startswith("MODEL:"):
                 continue
-            pend = [k for k in self._cp.options(section)
-                    if (section, k) not in covered_keys]
+            pend = [k for k in self._cp.options(section) if (section, k) not in covered_keys]
             if not pend:
                 continue
-            card, form = self._section_card(section)
+            panel = SP.Panel(section)
             for k in pend:
-                cur = str(self._cp.get(section, k, fallback="")).strip()
-                kind = ("bool" if cur.lower() in ("true", "false") else
-                        "int" if re.fullmatch(r"\d+", cur) else "str")
-                self._add_row(form, section, k, kind,
-                              (0, 4000000) if kind == "int" else None)
+                panel.add(self._loose(section, k))
                 n += 1
-            lay.addWidget(card)
-        lay.addStretch(1)
-        return self._scroll(inner), n
-
+            col.addWidget(panel)
+        col.addStretch(1)
+        return page if n else None
 
     def _raw_tab(self):
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(40, 22, 40, 24)
+        v.setSpacing(4)
+        v.addWidget(kit.label(self._t("cfg.tab_raw"), 20, kit.INK, 600))
+        v.addWidget(kit.label(self._t("cfg.s.raw"), 13, kit.INK2, 400, True))
+        where = kit.label(self._path, 13, kit.INK2)
+        where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        v.addWidget(where)
+        if not self._parse_ok:
+            v.addSpacing(8)
+            v.addWidget(kit.label(self._t("cfg.parse_error", err=self._parse_err), 13, kit.RED, 500, True))
+        v.addSpacing(12)
         self.raw_edit = QPlainTextEdit()
         self.raw_edit.setPlainText(self._raw)
-        mono = "Consolas" if platform.system() == "Windows" else "DejaVu Sans Mono"
-        f = QFont(mono, 10)
-        f.setStyleHint(QFont.StyleHint.Monospace)
-        self.raw_edit.setFont(f)
+        self.raw_edit.setFont(kit.font(13, mono=True))
+        self.raw_edit.setStyleSheet("QPlainTextEdit { font-family:'JetBrains Mono','DejaVu Sans Mono',"
+                                    "Menlo,Consolas,monospace; font-size:13px; }")
         self.raw_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        return self.raw_edit
-
-    def _test_conn(self, section, k_url, k_key, k_model):
-        w_url = self._widgets[(section, k_url)][0]
-        w_key = self._widgets[(section, k_key)][0]
-        w_mod = self._widgets[(section, k_model)][0]
-        url = w_url.text().strip() or (self._cp.get("API", "base_url", fallback="").strip())
-        key = w_key.text().strip() or (self._cp.get("API", "api_key", fallback="").strip())
-        model = (w_mod.currentText() if isinstance(w_mod, QComboBox) else w_mod.text()).strip()
-        self._test_endpoint(url, key, model)
+        v.addWidget(self.raw_edit, 1)
+        return page
 
     def _test_model_row(self, row):
         _via = row["fields"]["via"][0].text().strip()
         if _via:
             import hoplita_llmcfg
             _alias = row["fields"]["model"][0].text().strip() or row["name"].text().strip()
-            self._test_endpoint(hoplita_llmcfg.lend_url(self._cp, _via, _alias), "", _alias)
+            self._test_endpoint(hoplita_llmcfg.lend_url(self._cp, _via, _alias), "", _alias, row["said"])
             return
         url = row["fields"]["base_url"][0].text().strip() \
             or (self._cp.get("API", "base_url", fallback="").strip())
         key = row["fields"]["api_key"][0].text().strip() \
             or (self._cp.get("API", "api_key", fallback="").strip())
-        self._test_endpoint(url, key, row["fields"]["model"][0].text().strip())
+        self._test_endpoint(url, key, row["fields"]["model"][0].text().strip(), row["said"])
 
-    def _test_endpoint(self, url, key, model):
+    def _test_endpoint(self, url, key, model, said):
         import requests
+
+        def say(text, colour=kit.INK):
+            if not sip.isdeleted(said):
+                said.setText(text)
+                said.setStyleSheet(f"color:{colour}; font-size:13px; background:transparent;")
         if not url:
-            self.status.setText("⚠ " + self._t("cfg.test_no_url"))
+            say(self._t("cfg.test_no_url"), kit.AMBER)
             return
-        self.status.setText("⏳ " + self._t("cfg.testing", url=url))
+        say(self._t("cfg.testing", url=url), kit.INK2)
         headers = {"Authorization": f"Bearer {key}"} if key else {}
 
         def work():
@@ -1997,23 +2237,15 @@ class ConfigEditorDialog(QDialog):
 
         def done(res):
             if not isinstance(res, dict) or not res.get("ok"):
-                self.status.setText("❌ " + self._t("cfg.test_fail",
-                                                   err=(res or {}).get("msg", "?")))
-                return
-            txt = "✅ " + self._t("cfg.test_ok", n=res["n"])
-            if res.get("has") is True:
-                txt += " · " + self._t("cfg.test_model_ok", model=model)
+                say(self._t("cfg.test_fail", err=(res or {}).get("msg", "?")), kit.RED)
             elif res.get("has") is False:
-                txt += " · ⚠ " + self._t("cfg.test_model_missing", model=model)
-            if res.get("sample"):
-                txt += f"\n{res['sample']}"
-            self.status.setText(txt)
-
-        par = self.parent()
-        if hasattr(par, "_bg"):
-            par._bg(work, done)
-        else:
-            done(work())
+                say(self._t("cfg.test_model_missing", model=model)
+                    + (f" {res['sample']}" if res.get("sample") else ""), kit.AMBER)
+            elif res.get("has"):
+                say(self._t("cfg.test_model_ok", model=model), kit.GREEN)
+            else:
+                say(self._t("cfg.test_ok", n=res["n"]), kit.GREEN)
+        self._run(work, done)
 
     def _value_of(self, w, kind):
         if kind in ("bool", "flag"):
@@ -2063,6 +2295,8 @@ class ConfigEditorDialog(QDialog):
 
     def _save(self):
         text = self.raw_edit.toPlainText()
+        if self.w is not None and not self._changes():
+            return
         if text.strip() != self._raw.strip():
             base = text
         else:
@@ -2138,5 +2372,8 @@ class ConfigEditorDialog(QDialog):
             QMessageBox.critical(self, self._t("cfg.unreadable_title"),
                                  self._t("cfg.unreadable_body", why=_bad))
             return
-        self._on_saved(base)
-        self.accept()
+        if self._on_saved(base) is False or self.w is None:
+            return
+        self._repaired = False
+        self.build()
+        self.notice.say(self._t("cfg.saved"), secs=2.5)

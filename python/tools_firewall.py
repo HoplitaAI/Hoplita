@@ -18,6 +18,7 @@ _SYSTEM = {"run_command", "exec_command", "terminal_open", "terminal_type",
            "hands_click", "hands_type", "hands_key", "edit_my_config",
            "mail_send"}
 
+import kit
 from tool_families import (_EXACT, _PREFIX, _FED_ACCOUNT, _FED_CONTACTS,
                            _FED_INBOX, _SUBJECT, OTHER, _ORDER,
                            tool_category, group_tools)
@@ -232,9 +233,9 @@ class ToolPicker(QWidget):
                 f"padding:1px 6px; }}")
             _bl.addWidget(bg)
         _bl.addStretch()
-        _bw.setFixedWidth(120)
+        _bw.setFixedWidth(92)
         rl.addWidget(_bw)
-        d = QLabel(desc[:130] + ("…" if len(desc) > 130 else ""))
+        d = kit.Elided(desc[:400])
         d.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         d.setToolTip(desc[:600])
         d.setSizePolicy(QSizePolicy.Policy.Ignored,

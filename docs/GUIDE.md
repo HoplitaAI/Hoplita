@@ -224,7 +224,7 @@ The full reference, every key with its real default, is **[docs/CONFIG.md](CONFI
 
 ### [API]
 
-The default connection. Once a pool base is elected (`[MODELS] base`) it chooses **no model**: its fields fill whatever the base leaves empty, and it is the base only while no pool model is elected. The config dialog does not show it; it writes what each model inherited from it onto that model's own line.
+The default connection. Once a pool base is elected (`[MODELS] base`) it chooses **no model**: its fields fill whatever the base leaves empty, and it is the base only while no pool model is elected. **Configuration** does not show it; it writes what each model inherited from it onto that model's own line.
 
 | Key | Description | Default |
 |-----|-------------|---------|
@@ -377,7 +377,7 @@ The first engine `scrape_url` tries (also behind `/includeurl`, `/includeurls` a
 ### [MCP_SERVERS] — external MCPs
 
 This is how you add an external MCP server: one entry `name = transport:command_or_url`
-(also editable in the config dialog's **MCPs** tab). Changes made by hand or in the dialog need an MCP restart; one the assistant makes for you (`edit_my_config`, after you approve it) connects the server on the spot.
+(also editable in **Configuration → Connections**). Changes made by hand or in that page need an MCP restart; one the assistant makes for you (`edit_my_config`, after you approve it) connects the server on the spot.
 Extra parameters: `name_key` and `name_whatever`, passed to a stdio server as environment variables.
 
 ```ini
@@ -402,7 +402,7 @@ github_key = ghp-xxxxx
 - `stdio:command` — spawns a subprocess, JSON-RPC over stdin/stdout
 - `http:url` — a remote server over Streamable HTTP, through the official MCP SDK (`mcp`)
 - `sse:url` — a remote server over SSE; it tries Streamable HTTP first, then SSE, then the plain JSON POST of the oldest servers, so a line written for any of them works
-- **Configuration → MCPs** lists the servers with their state (connected and how many tools, asking for a sign-in, not connected), with **Sign in**, **Sign out** and **Remove** on each, and **Add a server**: a name, its address (or `stdio:<command>`) and a key if it gives one, then **Connect** — written and connected at once, no restart.
+- **Configuration → Connections** lists the servers with their state (connected and how many tools, asking for a sign-in, not connected), with **Sign in**, **Sign out** and **Remove** on each, and **Add a server**: a name, its address (or `stdio:<command>`) and a key if it gives one, then **Connect** — written and connected at once, no restart.
 - A remote server that asks for a **sign-in** (OAuth) waits for it without holding the start-up, and the window says so. **Connect**, or **Sign in** on its line, opens the provider's page in the window's own browser (it is a Chromium): sign in there and the redirect is caught by itself, code and all, so nothing is copied or pasted, whichever machine the MCP runs on. Its tools arrive at once, no restart; the tokens are kept in the encrypted store and refreshed by themselves. A provider that refuses embedded browsers (Google often does) can be opened in your own browser from the same dialog, pasting back the address it ends on.
 - `name_key` is sent as a bearer token to a remote server (no sign-in then)
 
@@ -803,12 +803,14 @@ before stopping and handing you the disagreement.
 
 **When a turn is stuck, it is offered.** The model can convene a council on its own with `call_council`. With two or more models and the tool not blocked, the metacognition's first question in a stall offers it explicitly: tell them what you are doing, what keeps happening and what you have, and ask whether to stop or what else to try. It is offered, not forced, because the question alone often unblocks the turn. One model talking to itself is no council, so with a single model it is not offered.
 
-Conversations save themselves. **History** on the federation line lists them, newest
-first, each with its size and date: Restore opens one in a new tab, Delete
-removes it from every machine, and the bar above deletes by date. The star on
-a card keeps that conversation at the top of the list whatever its date, on
-every machine of yours, and the prune leaves it alone: the one with the rules
-you keep coming back to never sinks under a thousand passing chats.
+Conversations save themselves. **History**, in the left column, is their page:
+the list by when each was last used, and beside it the one you picked, read
+before it is opened. The search looks at titles and at what was said. **Open**
+brings one back in a tab, **Delete** takes it from every machine of yours; the
+row closes where it stood and there is a moment to **Undo**, before anything is
+told to the server. **Clean up** marks in the list what it would take by date.
+The star keeps a conversation at the top whatever its date, on every machine
+of yours, and the clean-up leaves it alone.
 
 ## The machine over the transcript
 
@@ -1718,7 +1720,7 @@ Everything that follows from the same rule:
 
 HOPLITA can use **several models at once**, each on its own endpoint, assigning the most suitable one to each task. The **base model** — elected in the pool (`[MODELS] base`), or `[API]` while none is — is the default brain and has priority.
 
-**Which models, and who uses which.** The config dialog opens on «Models»: first **Your models**, one line per model (name, model, server, whether it sees images, active, the BASE badge; ✎ opens its details, 🔌 tests it), then **Who uses which model**: the base model, whether the chat picks by itself (router), and each job that can use another model — browser and backup browser, background work (memory, curation, lessons, digesting large tool results), planner, answer reviewer, the one that takes over when stuck, the one that describes pictures for a model that cannot see them — plus the hands, said in words; then **Pictures**, the picture model on its own server. Each follows the base (or the conversation's model) until you pick another; the desktop hands always run on the conversation's model. In the INI a role names a pool alias: `[BROWSER] model = coder`. `[API]` is not shown: when the dialog opens, what a pool model inherited from it is written on that model's own line, and its model becomes a pool model. The other tabs are subjects — Conversation, Plans, Web, Search, Hands, Memory, App — not INI sections; then **MCPs** (the external MCP servers), **Other** (any remaining key of your config.ini, when there is one) and **INI** (the raw file). GUI, MCP and CLI resolve all of this through one rule (`hoplita_llmcfg.resolve_endpoint`).
+**Which models, and who uses which.** **Configuration** opens on «Models»: first **Your models**, one line per model (name, model, server, whether it sees images, on or off, which is the base; a click opens its details, **Test it** asks it something), then **Who uses which model**: the base model, whether the chat picks by itself (router), and each job that can use another model — browser and backup browser, background work (memory, curation, lessons, digesting large tool results), planner, answer reviewer, the one that takes over when stuck, the one that describes pictures for a model that cannot see them — plus the hands, said in words; then **Pictures**, the picture model on its own server. Each follows the base (or the conversation's model) until you pick another; the desktop hands always run on the conversation's model. In the INI a role names a pool alias: `[BROWSER] model = coder`. `[API]` is not shown: when the page opens, what a pool model inherited from it is written on that model's own line, and its model becomes a pool model. The other subjects — Conversation, Plans, Web, Search, Hands, Memory, App — are not INI sections; then **Connections** (the external MCP servers and Google), **Other** (any remaining key of your config.ini, when there is one) and **The file**. A search over all of them finds a setting by its name, by what it does or by its key in the file. What you change is counted and marked until you save it, and saving leaves you where you were. GUI, MCP and CLI resolve all of this through one rule (`hoplita_llmcfg.resolve_endpoint`).
 
 **Configuration:** the pool in `[MODELS]` + `[MODEL:name]` sections with a plain-language `profile` (see the config section). Adding a model = adding its section, no code changes.
 
@@ -1787,11 +1789,9 @@ reported, never papered over with a lesson. Keys in `docs/CONFIG.md`,
 `[REVIEW]`; from the chat, `/review`.
 
 A turn that went well can be kept too. Its panel (the **view** on the turn's
-tool line) keeps its height for the reasoning and the tool usage; **Route** on
-its bar swaps them for the turn's route in boxes, and back: the **planned route**, the intent list
-as the model set it, where each goal names the tool it plans for, and **the
-chain that worked**, the calls that brought something, in order, leaving
-out what failed, came back empty or repeated. **Keep as skill** and **Keep
+tool line) opens with the plan, the intent list as the model set it, and at its
+foot offers to keep what worked: the calls that brought something, in order,
+leaving out what failed, came back empty or repeated. **Keep as skill** and **Keep
 as lesson** have the model write the route up for this kind of task; it
 waits in **Memory → Proposals**, marked as a route you kept, for you to read
 and apply.
@@ -2016,7 +2016,7 @@ remote = sse:http://localhost:9100/sse
 ```
 
 - Supports stdio (subprocess), Streamable HTTP and SSE, with OAuth sign-in for remote servers
-- **Configuration → MCPs** lists the servers with their state, **Sign in**, **Sign out** and **Remove**; **Add a server** takes a name and an address and connects it at once. A server that asks for a sign-in opens its page in the window's own browser.
+- **Configuration → Connections** lists the servers with their state, **Sign in**, **Sign out** and **Remove**; **Add a server** takes a name and an address and connects it at once. A server that asks for a sign-in opens its page in the window's own browser.
 - **Google** (Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat) has a section of its own there, for several accounts: one OAuth client made in Google's console, the products ticked, and **Add a Google account** once per account. With more than one account, each tool takes the account to use. Step by step in `docs/CONFIG.md`, `[MCP_SERVERS]`.
 - Generic env vars: `name_xxx` → `NAME_XXX`; `name_key` → `NAME_API_KEY`
 - Stdio processes are restarted automatically if they die

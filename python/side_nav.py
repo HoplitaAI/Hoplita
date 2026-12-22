@@ -34,6 +34,14 @@ def line_icon(name, colour, px=16, dpr=1.0):
     return QIcon(pix)
 
 
+def icon_url(name):
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (os.path.join(here, "icons", name), os.path.join(here, "..", "icons", name)):
+        if os.path.exists(p):
+            return 'url("%s")' % p.replace(os.sep, "/")
+    return "none"
+
+
 def _tinted(icon, colour, px):
     pix = icon.pixmap(QSize(px, px))
     if pix.isNull():
@@ -93,6 +101,7 @@ class NavRow(QPushButton):
         super().__init__("  " + text, parent)
         self._on = False
         self.gliding = False
+        self._dot = False
         self._icon = icon or QIcon()
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(ROW_H)
@@ -124,8 +133,19 @@ class NavRow(QPushButton):
             f"min-height:{ROW_H}px; max-height:{ROW_H}px; }} "
             f"QPushButton:hover {{ background:{ON}; color:{INK}; }}")
 
+    def set_dot(self, on):
+        self._dot = bool(on)
+        self.update()
+
     def paintEvent(self, ev):
         super().paintEvent(ev)
+        if self._dot:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(ACC))
+            p.drawEllipse(QRectF(self.width() - 20, self.height() / 2 - 3.5, 7, 7))
+            p.end()
         if self._on and not self.gliding:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -150,6 +170,8 @@ class SideNav(QWidget):
         self._tabs = tabs
         self._badges = {}
         self.rows = []
+        self._as = {}
+        self._own = {}
         self._run = None
         self._mark = QWidget(self)
         self._mark.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -188,6 +210,14 @@ class SideNav(QWidget):
         tabs.currentChanged.connect(lambda _i: self.mark())
         self.rebuild()
 
+    def own_row(self, page, row):
+        self._own[page] = row
+        self.rebuild()
+
+    def as_page(self, page, of):
+        self._as[page] = of
+        self.rebuild()
+
     def rebuild(self):
         while self._pages.count():
             w = self._pages.takeAt(0).widget()
@@ -199,6 +229,8 @@ class SideNav(QWidget):
             if not self._tabs.isTabVisible(i):
                 continue
             page = self._tabs.widget(i)
+            if page in self._own or page in self._as:
+                continue
             row = NavRow(self._tabs.tabText(i), self._tabs.tabIcon(i))
             row.setToolTip(self._tabs.tabToolTip(i))
             row.clicked.connect(lambda _=False, p=page: self._go(p))
@@ -215,8 +247,10 @@ class SideNav(QWidget):
 
     def mark(self):
         cur = self._tabs.currentWidget()
-        was = next((r for _p, r in self.rows if r._on), None)
-        for page, row in self.rows:
+        cur = self._as.get(cur, cur)
+        every = self.rows + list(self._own.items())
+        was = next((r for _p, r in every if r._on), None)
+        for page, row in every:
             row.set_on(page is cur)
         now = self.row_of(cur)
         if was is not None and now is not None and was is not now and self.isVisible():
@@ -227,7 +261,7 @@ class SideNav(QWidget):
         if self._run is not None:
             self._run.stop()
             self._mark.hide()
-        for _p, row in self.rows:
+        for _p, row in self.rows + list(self._own.items()):
             row.gliding = False
         if not living.ENABLED:
             return
@@ -258,7 +292,7 @@ class SideNav(QWidget):
         run.start()
 
     def row_of(self, page):
-        return next((r for p, r in self.rows if p is page), None)
+        return self._own.get(page) or next((r for p, r in self.rows if p is page), None)
 
     def set_badge(self, page, on):
         self._badges[page] = bool(on)

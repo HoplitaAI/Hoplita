@@ -1485,6 +1485,7 @@ class FederationWidget(QWidget):
         leave_btn.clicked.connect(self._on_leave)
         bar.addWidget(leave_btn)
         contacts_lay.addLayout(bar)
+        self._inside_only = (add_btn, box_child_btn, leave_btn)
 
         _SCROLL = ("QScrollBar:vertical { background:transparent; width:8px; "
                    "margin:0; }"
@@ -1508,10 +1509,14 @@ class FederationWidget(QWidget):
         self.list.itemDoubleClicked.connect(lambda it: self._edit_permissions(
             it.data(Qt.ItemDataRole.UserRole)))
         contacts_lay.addWidget(self.list, 1)
+        from side_nav import EmptyState
+        self._nobody = EmptyState(self.list, t("fed.nobody"), t("fed.nobody_hint"))
+        self._registered = None
 
         hint = QLabel(t("fed.list_hint"))
         hint.setStyleSheet("QLabel { color:#e6edf7; font-size:12px; }")
         contacts_lay.addWidget(hint)
+        self._inside_only += (hint,)
 
         page_act = QWidget()
         act_lay = QVBoxLayout(page_act)
@@ -1669,10 +1674,21 @@ class FederationWidget(QWidget):
             if self.header.text() != html:
                 self.header.setText(html)
         if data.get("error"):
+            self.header.show()
             _set(f"⚠ {data['error']}")
             return
-        if not data.get("registered"):
-            _set(t("fed.no_identity"))
+        inside = bool(data.get("registered"))
+        if inside != self._registered:
+            self._registered = inside
+            self._nobody.title.setText(t("fed.nobody" if inside else "fed.outside"))
+            self._nobody.hint.setText(t("fed.nobody_hint" if inside else "fed.outside_hint"))
+            self.header.setVisible(inside)
+            for b in self._inside_only:
+                b.setVisible(inside)
+            self._contacts_snapshot = None
+            if not inside:
+                self.list.clear()
+        if not inside:
             return
         sess = data.get("session")
         sess_txt = (t("fed.session_active") if sess == "ok"
@@ -1699,7 +1715,8 @@ class FederationWidget(QWidget):
             self._contacts_who = who
         self.list.clear()
         if data.get("error"):
-            self.list.addItem(QListWidgetItem(f"⚠ {data['error']}"))
+            if self._registered:
+                self.list.addItem(QListWidgetItem(f"⚠ {data['error']}"))
             return
         if _ws_down:
             warn = QListWidgetItem("⚠ " + t("fed.ws_down",

@@ -13,6 +13,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 import configparser
 import hashlib
+import html as _html
 import subprocess
 
 try:
@@ -67,7 +68,7 @@ _CODE_FG = "#e6edf7"
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QGraphicsDropShadowEffect, QLineEdit, QTextEdit, QTabWidget,
-    QSplitter, QComboBox, QSlider, QSpinBox, QListWidget, QFrame,
+    QSplitter, QComboBox, QSlider, QSpinBox, QTimeEdit, QListWidget, QFrame,
     QListWidgetItem, QDialog, QDialogButtonBox, QMessageBox, QPlainTextEdit,
     QFileDialog, QScrollArea, QCalendarWidget,
     QSystemTrayIcon, QMenu, QInputDialog,
@@ -75,14 +76,9 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTabBar, QStyle, QStyleOptionButton, QSizePolicy
 )
 from PyQt6.QtCore import (
-    Qt, QThread, pyqtSignal, QObject, QTimer, QPoint, QPropertyAnimation, QEasingCurve, QSettings, QPointF
+    Qt, QThread, pyqtSignal, QObject, QTimer, QPoint, QPropertyAnimation, QEasingCurve, QSettings, QPointF, QTime
 )
 
-_SESS_CARD_CSS = (
-    "#sesscard{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
-    "stop:0 #131f23, stop:1 #0b1214);border:1px solid %s;"
-    "border-radius:12px;}"
-    "#sesscard:hover{border-color:#eecb88;}")
 if sys.platform == "darwin" and os.environ.get("XDG_CONFIG_HOME"):
     from PyQt6.QtCore import QSettings as _QS
     _QS.setDefaultFormat(_QS.Format.IniFormat)
@@ -121,6 +117,10 @@ _TASK_PRIORITY_LEGACY = {
     "normal": "Media", "Normal": "Media", "NORMAL": "Media",
     "low": "Baja", "Low": "Baja", "LOW": "Baja",
 }
+
+
+def task_priority_labels():
+    return [t("todo.prio_high"), t("todo.prio_medium"), t("todo.prio_low")]
 
 
 def normalize_task_priority(p, default="Media"):
@@ -619,7 +619,7 @@ class ChatInput(QTextEdit):
         self.setAcceptDrops(True)
         self.setAcceptRichText(False)
         self.setTabChangesFocus(True)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.pending_files = []
         self._min_h, self._max_h = 40, 150
@@ -668,6 +668,8 @@ class ChatInput(QTextEdit):
     def _autosize(self):
         h = int(self.document().size().height()) + 16
         self.setFixedHeight(max(self._min_h, min(self._max_h, h)))
+        self.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded if h > self._max_h else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_V and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
@@ -2027,15 +2029,8 @@ def _page_title(text):
     return lb
 
 
-def _icon_url(name):
-    here = os.path.dirname(os.path.abspath(__file__))
-    for p in (os.path.join(here, "icons", name), os.path.join(here, "..", "icons", name)):
-        if os.path.exists(p):
-            return 'url("%s")' % p.replace(os.sep, "/")
-    return "none"
-
-
 def app_stylesheet():
+    from side_nav import icon_url
     u = UI
     return f"""
         QMainWindow, QWidget {{ background: {u['bg']}; color: {u['ink']}; }}
@@ -2065,10 +2060,10 @@ def app_stylesheet():
         QTabBar::tab:hover {{ color: {u['ink']}; }}
         QComboBox {{ background: {u['panel']}; color: {u['ink']}; border: 1px solid {u['line2']}; border-radius: 8px; padding: 7px 14px; }}
         QComboBox::drop-down {{ border: none; background: transparent; width: 24px; }}
-        QComboBox::down-arrow {{ image: {_icon_url('arrow_down.svg')}; width: 14px; height: 14px; }}
+        QComboBox::down-arrow {{ image: {icon_url('arrow_down.svg')}; width: 14px; height: 14px; }}
         QSpinBox::up-button, QSpinBox::down-button {{ border: none; background: transparent; width: 18px; }}
-        QSpinBox::up-arrow {{ image: {_icon_url('arrow_up.svg')}; width: 10px; height: 10px; }}
-        QSpinBox::down-arrow {{ image: {_icon_url('arrow_down.svg')}; width: 10px; height: 10px; }}
+        QSpinBox::up-arrow {{ image: {icon_url('arrow_up.svg')}; width: 10px; height: 10px; }}
+        QSpinBox::down-arrow {{ image: {icon_url('arrow_down.svg')}; width: 10px; height: 10px; }}
         QComboBox QAbstractItemView {{ background: {u['panel2']}; color: {u['ink']}; selection-background-color: {u['line2']}; }}
         QSlider::groove:horizontal {{ background: {u['line']}; height: 6px; border-radius: 4px; }}
         QSlider::handle:horizontal {{ background: {u['acc']}; width: 16px; height: 16px; margin: -5px 0; border-radius: 8px; }}
@@ -2109,7 +2104,7 @@ def app_stylesheet():
         QCheckBox, QRadioButton {{ color: {u['ink']}; background: transparent; }}
         QCheckBox::indicator {{ width: 16px; height: 16px; }}
         QCheckBox::indicator:unchecked {{ border: 1px solid {u['line3']}; border-radius: 4px; background: {u['panel']}; }}
-        QCheckBox::indicator:checked {{ border: 1px solid {u['acc']}; border-radius: 4px; background: {u['acc']}; image: {_icon_url('tick_dark.svg')}; }}
+        QCheckBox::indicator:checked {{ border: 1px solid {u['acc']}; border-radius: 4px; background: {u['acc']}; image: {icon_url('tick_dark.svg')}; }}
         #input_area {{ background: {u['bg']}; border-top: none; }}
         #title_bar {{ background: {u['bg']}; border-bottom: 1px solid {u['line']}; }}
         #title_label {{ background: transparent; }}
@@ -3945,7 +3940,9 @@ class ChatAssistantWindow(QMainWindow):
     def _init_ui(self):
         from PyQt6.QtCore import Qt as _Qt
         import mac_dialogs
+        import sheet
         mac_dialogs.install()
+        sheet.install()
         self.setWindowTitle(t("app.title") + " · " + HOPLITA_LABEL)
         self.setWindowFlag(_Qt.WindowType.FramelessWindowHint, True)
         self.setAttribute(_Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -5115,7 +5112,7 @@ class ChatAssistantWindow(QMainWindow):
                 pass
         threading.Thread(target=_go, daemon=True).start()
 
-    def thread_msg(self, text, sender="system", keep=False):
+    def thread_msg(self, text, sender="system", keep=False, more=""):
         tid = getattr(self._tls, "tab_id", None) or ""
         rid = 0 if keep else getattr(self._tls, "tu_rid", 0)
         if sender == "thought" and not rid:
@@ -5125,8 +5122,7 @@ class ChatAssistantWindow(QMainWindow):
             if rec is not None:
                 kind = (f"thought/{len(str(text))}" if sender == "thought"
                         else sender or "system")
-                rec["lines"].append((datetime.now().strftime("%H:%M:%S"),
-                                     kind, str(text)))
+                self._tu_put(rec, kind, str(text), more)
                 if sender == "error":
                     rec["errors"] = int(rec.get("errors", 0)) + 1
                 self.signals.message_tab.emit(str(rid), "tool_usage", tid)
@@ -5370,6 +5366,7 @@ enabled = true
 
     def closeEvent(self, event):
         if getattr(self, "_really_quit", False):
+            self._settle_history()
             event.accept()
             return
         if self.tray_icon and self.tray_icon.isVisible():
@@ -5380,7 +5377,16 @@ enabled = true
                 self._extract_pending(reason="close")
             except Exception:
                 pass
+            self._settle_history()
             event.accept()
+
+    def _settle_history(self):
+        page = getattr(self, "history_page", None)
+        if page is not None:
+            try:
+                page.settle(wait=True)
+            except Exception as e:
+                print(f"[HISTORY] {e}", file=sys.stderr)
 
 
     def _setup_ui(self):
@@ -7156,7 +7162,7 @@ enabled = true
         header.setContentsMargins(16, 12, 16, 6)
         header.addWidget(_page_title(t("tools.title")))
         header.addStretch()
-        refresh_btn = QPushButton()
+        refresh_btn = QPushButton(t("cron.update"))
         refresh_btn.setIcon(self._svg_icon("refresh", UI["ink2"], 16))
         refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         refresh_btn.setToolTip(t("tools.refresh_tip"))
@@ -7377,8 +7383,7 @@ enabled = true
         self.history_row = NavRow(t("strip.history"),
                                   self._svg_icon("strip_history", UI["ink2"], 16))
         self.history_row.setToolTip(t("sess.history_tip"))
-        self.history_row.clicked.connect(
-            lambda _=False: self._nav_to_chat(self._open_sessions_dialog))
+        self.history_row.clicked.connect(lambda _=False: self._open_history())
         self.nav.actions.addWidget(self.history_row)
         self.nav.resized.connect(self._tabs_refit_soon)
 
@@ -7836,7 +7841,7 @@ enabled = true
         self._strip_tight = 0 < self.tabs.width() < 1000
 
         def _strip_btn(key, text, tip, slot, on=False, attention=False):
-            b = QPushButton(text)
+            b = QPushButton(text if self._strip_tight else " " + text)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setToolTip(tip)
             b.setStyleSheet(self._ghost_css(on, attention))
@@ -8430,6 +8435,8 @@ enabled = true
             if x < min(rec["w"], wd.minimumSizeHint().width(), host.width()):
                 x = host.width()
             w = min(rec["w"], x)
+            if wd is getattr(self, "turn_view", None) and host.width() < 900 and x - w < 340:
+                w = x
             x -= w
             if rec["anim"] is not None:
                 wd.resize(w, h)
@@ -9533,320 +9540,14 @@ enabled = true
         except Exception:
             return ""
 
-    def _open_sessions_dialog(self):
-        def work():
-            return self._mcp_call_json("chat_session_list", {})
-
-        def done(res):
-            sessions = (res or {}).get("sessions") if isinstance(res, dict) else None
-            self._show_sessions_dialog(sessions or [])
-
-        self._bg(work, done)
-
-    def _show_sessions_dialog(self, sessions):
-        dlg = QDialog(self)
-        dlg.setWindowTitle(t("sess.dialog_title"))
-        dlg.resize(540, 640)
-        dlg.setStyleSheet("QDialog{background:#0b1214;}")
-        outer = QVBoxLayout(dlg)
-        outer.setContentsMargins(18, 16, 18, 14)
-        outer.setSpacing(10)
-        head = QLabel(t("sess.dialog_title"))
-        head.setStyleSheet(
-            "QLabel{color:#f4ead8;font-size:16px;font-weight:600;"
-            "letter-spacing:0.8px;background:transparent;border:none;}")
-        outer.addWidget(head)
-        hint = QLabel(t("sess.dialog_hint"))
-        hint.setWordWrap(True)
-        hint.setStyleSheet("QLabel{color:#e6edf7;font-size:12px;"
-                           "background:transparent;border:none;}")
-        outer.addWidget(hint)
-        import review_tray as _rv
-        _tray = QPushButton(t("review.menu_tray"))
-        _tray.setIcon(self._svg_icon("search", UI["ink2"], 16))
-        _tray.setObjectName("sesstray")
-        _tray.setCursor(Qt.CursorShape.PointingHandCursor)
-        _tray.setStyleSheet(
-            "QPushButton{background:transparent;border:none;color:#eecb88;"
-            "font-size:12px;text-align:left;padding:0;}"
-            "QPushButton:hover{color:#f6dfae;}")
-        _tray.clicked.connect(lambda: (dlg.accept(), _rv.open_tray(self)))
-        outer.addWidget(_tray, 0, Qt.AlignmentFlag.AlignLeft)
-        if not sessions:
-            empty = QLabel(t("sess.empty"))
-            empty.setStyleSheet("QLabel{color:#8a9898;padding:22px;}")
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            outer.addWidget(empty)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea{border:none;background:transparent;}")
-        inner = QWidget()
-        inner.setStyleSheet("background:transparent;")
-        il = QVBoxLayout(inner)
-        il.setSpacing(8)
-        il.setContentsMargins(0, 0, 6, 0)
-        _icon_css = (
-            "QPushButton{background:#0b1214;border:1px solid #1d2f36;"
-            "border-radius:8px;color:#d3dcdb;font-size:13px;min-height:0;"
-            "padding:3px 0;}"
-            "QPushButton:hover{border-color:%s;color:#f4f7fc;}")
-        cards = {}
-        _starred_n = sum(1 for s in sessions if s.get("starred"))
-        _group_css = ("QLabel{color:#e6edf7;font-size:12px;font-weight:600;"
-                      "letter-spacing:1.2px;background:transparent;border:none;"
-                      "padding:6px 2px 0;}")
-        if _starred_n:
-            _gh = QLabel(t("sess.starred_head").upper())
-            _gh.setObjectName("sessgroup")
-            _gh.setStyleSheet(_group_css)
-            il.addWidget(_gh)
-        for i, s in enumerate(sessions):
-            if _starred_n and i == _starred_n:
-                _gh = QLabel(t("sess.recent_head").upper())
-                _gh.setObjectName("sessgroup")
-                _gh.setStyleSheet(_group_css)
-                il.addWidget(_gh)
-            _star = bool(s.get("starred"))
-            row = QWidget()
-            row.setObjectName("sesscard")
-            row.setProperty("sess_uuid", s.get("uuid"))
-            row.base_border = "#4d4120" if _star else "#1d2f36"
-            row.setStyleSheet(_SESS_CARD_CSS % row.base_border)
-            cards[s.get("uuid")] = row
-            rl = QVBoxLayout(row)
-            rl.setContentsMargins(14, 10, 14, 9)
-            rl.setSpacing(3)
-            _tl = QHBoxLayout()
-            _tl.setSpacing(6)
-            if _star:
-                _sg = QLabel("★")
-                _sg.setObjectName("sessstarmark")
-                _sg.setStyleSheet("QLabel{color:#f5b800;font-size:14px;"
-                                  "background:transparent;border:none;}")
-                _tl.addWidget(_sg, 0, Qt.AlignmentFlag.AlignTop)
-            title = QLabel(s.get("title") or t("sess.untitled"))
-            title.setTextFormat(Qt.TextFormat.PlainText)
-            title.setToolTip(s.get("title") or t("sess.untitled"))
-            title.setWordWrap(True)
-            title.setStyleSheet(
-                "QLabel{color:#f2e8d5;font-size:14px;font-weight:600;"
-                "letter-spacing:0.4px;background:transparent;border:none;}")
-            _tl.addWidget(title, 1)
-            rl.addLayout(_tl)
-            _rv_state = {"queued": "review.state_queued",
-                         "reviewing": "review.state_reviewing",
-                         "done": "review.state_done",
-                         "failed": "review.state_failed"}.get(s.get("review") or "")
-            meta = QLabel(f"{s.get('n', 0)} msgs · "
-                          f"{(s.get('updated_at') or '')[:16].replace('T', ' ')}"
-                          + (f" · 🔍 {t(_rv_state)}" if _rv_state else ""))
-            meta.setStyleSheet("QLabel{color:#e6edf7;font-size:12px;"
-                               "background:transparent;border:none;}")
-            rl.addWidget(meta)
-            uid = s.get("uuid")
-            acts = QHBoxLayout()
-            acts.setSpacing(6)
-            rest = QPushButton()
-            rest.setIcon(self._svg_icon("folder", UI["ink2"], 16))
-            rest.setToolTip(t("sess.restore"))
-            rest.setFixedSize(38, 26)
-            rest.setCursor(Qt.CursorShape.PointingHandCursor)
-            rest.setStyleSheet(_icon_css % "#eecb88")
-            rest.clicked.connect(lambda _=False, u=uid, pd=s.get("pinned_device"):
-                                 (self._restore_session(u, pin=pd), dlg.accept()))
-            acts.addWidget(rest)
-            dele = QPushButton()
-            dele.setIcon(self._svg_icon("trash", "#f87171", 16))
-            dele.setToolTip(t("ui.delete"))
-            dele.setFixedSize(38, 26)
-            dele.setCursor(Qt.CursorShape.PointingHandCursor)
-            dele.setStyleSheet(_icon_css % "#ef4444")
-            dele.clicked.connect(lambda _=False, u=uid:
-                                 self._delete_session(u, dlg))
-            acts.addWidget(dele)
-            star = QPushButton("★" if _star else "☆")
-            star.setObjectName("sessstar")
-            star.setToolTip(t("sess.unstar") if _star else t("sess.star"))
-            star.setFixedSize(38, 26)
-            star.setCursor(Qt.CursorShape.PointingHandCursor)
-            star.setStyleSheet(_icon_css % "#f5b800")
-            star.clicked.connect(lambda _=False, u=uid, on=not _star:
-                                 self._star_session(u, on, dlg))
-            acts.addWidget(star)
-            _rs = s.get("review") or ""
-            _queued = _rs in ("queued", "reviewing")
-            rv = QPushButton()
-            rv.setIcon(self._svg_icon("search", UI["acc"] if _queued else UI["ink2"], 16))
-            rv.setObjectName("sessreview")
-            rv.setToolTip(t("review.card_off") if _queued else t("review.card_on"))
-            rv.setFixedSize(38, 26)
-            rv.setCursor(Qt.CursorShape.PointingHandCursor)
-            rv.setStyleSheet(_icon_css % "#eecb88"
-                             + ("QPushButton{border-color:#eecb88;}" if _queued else ""))
-            rv.setEnabled(_rs != "reviewing")
-            rv.clicked.connect(lambda _=False, u=uid, ti=s.get("title") or "",
-                               on=not _queued: _rv.mark_session(
-                                   self, u, ti, on,
-                                   done=lambda: (dlg.accept(), self._open_sessions_dialog())))
-            acts.addWidget(rv)
-            acts.addStretch()
-            rl.addLayout(acts)
-            il.addWidget(row)
-        il.addStretch()
-        scroll.setWidget(inner)
-        if sessions:
-            outer.addWidget(self._sessions_prune_bar(sessions, dlg, cards))
-        outer.addWidget(scroll, 1)
-        close = QPushButton(t("btn.cancel"))
-        close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.setStyleSheet(
-            "QPushButton{background:#0b1214;border:1px solid #1d2f36;"
-            "border-radius:8px;padding:7px 18px;color:#a9b6b5;}"
-            "QPushButton:hover{border-color:#eecb88;color:#e6edf7;}")
-        _cl = QHBoxLayout()
-        _cl.addStretch()
-        _cl.addWidget(close)
-        outer.addLayout(_cl)
-        close.clicked.connect(dlg.reject)
-        dlg.exec()
-
-    def _star_session(self, uuid, on, dlg):
-        def work():
-            return self._mcp_call_json("chat_session_star",
-                                       {"uuid": uuid, "starred": bool(on)})
-
-        def done(res):
-            if isinstance(res, dict) and res.get("error"):
-                self.add_message(t("sess.star_fail", err=res["error"]), "system")
-            dlg.accept()
-            self._open_sessions_dialog()
-
-        self._bg(work, done)
-
-    def _sessions_prune_bar(self, sessions, dlg, cards):
-        from PyQt6.QtWidgets import QDateEdit
-        from PyQt6.QtCore import QDate, QSettings
-        keep = {getattr(c, "session_uuid", None)
-                for c in (getattr(self, "_chat_ctxs", {}) or {}).values()}
-        keep |= {x.get("uuid") for x in sessions if x.get("pinned_device")}
-        keep |= {x.get("uuid") for x in sessions if x.get("starred")}
-        try:
-            keep.add(QSettings("hoplita", "hoplita").value("cron_session_uuid", ""))
-        except Exception:
-            pass
-        keep.discard(None)
-        keep.discard("")
-        box = QFrame()
-        box.setObjectName("prunebar")
-        box.setStyleSheet(
-            "#prunebar{background:#0b1214;border:1px solid #1d2f36;"
-            "border-radius:8px;}"
-            "QLabel{color:#e6edf7;font-size:12px;background:transparent;border:none;}"
-            "QDateEdit{background:#0b1214;border:1px solid #1d2f36;"
-            "border-radius:8px;color:#f4f7fc;padding:3px 6px;}")
-        v = QVBoxLayout(box)
-        v.setContentsMargins(12, 9, 12, 9)
-        v.setSpacing(7)
-        _btn_css = ("QPushButton{background:#0b1214;border:1px solid #1d2f36;"
-                    "border-radius:8px;color:#d3dcdb;padding:4px 10px;}"
-                    "QPushButton:hover{border-color:#eecb88;color:#f4f7fc;}")
-        r1 = QHBoxLayout()
-        r1.setSpacing(6)
-        r1.addWidget(QLabel(t("sess.prune_older")))
-        today = QDate.currentDate()
-        start = QDate(2000, 1, 1)
-        d_from, d_to = QDateEdit(), QDateEdit()
-        for d in (d_from, d_to):
-            d.setCalendarPopup(True)
-            d.setDisplayFormat("yyyy-MM-dd")
-            d.setMinimumDate(start)
-            d.setMaximumDate(today)
-        d_from.setSpecialValueText(t("sess.prune_start"))
-        d_from.setDate(start)
-        d_to.setDate(today.addYears(-1))
-        for key, back in (("sess.prune_1m", lambda d: d.addMonths(-1)),
-                          ("sess.prune_6m", lambda d: d.addMonths(-6)),
-                          ("sess.prune_1y", lambda d: d.addYears(-1))):
-            b = QPushButton(t(key))
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(_btn_css)
-            b.clicked.connect(lambda _=False, f=back: (
-                d_from.setDate(start), d_to.setDate(f(today))))
-            r1.addWidget(b)
-        r1.addStretch()
-        v.addLayout(r1)
-        r2 = QHBoxLayout()
-        r2.setSpacing(6)
-        r2.addWidget(QLabel(t("sess.prune_from")))
-        r2.addWidget(d_from)
-        r2.addWidget(QLabel(t("sess.prune_to")))
-        r2.addWidget(d_to)
-        r2.addStretch()
-        go = QPushButton()
-        go.setCursor(Qt.CursorShape.PointingHandCursor)
-        go.setStyleSheet(
-            "QPushButton{background:#2a1418;border:1px solid #7f1d1d;"
-            "border-radius:8px;color:#fecaca;padding:5px 12px;}"
-            "QPushButton:hover{border-color:#ef4444;color:#fff1f1;}"
-            "QPushButton:disabled{background:#0b1214;border-color:#1d2f36;"
-            "color:#8a9898;}")
-        r2.addWidget(go)
-        v.addLayout(r2)
-        kept = QLabel()
-        kept.setStyleSheet("QLabel{color:#a9b6b5;font-size:12px;}")
-        v.addWidget(kept)
-
-        def _range():
-            lo = "" if d_from.date() == start else d_from.date().toString("yyyy-MM-dd")
-            return lo, d_to.date().toString("yyyy-MM-dd")
-
-        def _refresh(*_):
-            lo, hi = _range()
-            n = msgs = held = 0
-            for x in sessions:
-                day = (x.get("updated_at") or x.get("created_at") or "")[:10]
-                inside = bool(day) and (not lo or day >= lo) and day <= hi
-                if inside and x.get("uuid") in keep:
-                    held += 1
-                    inside = False
-                n += inside
-                msgs += x.get("n", 0) if inside else 0
-                c = cards.get(x.get("uuid"))
-                if c is not None:
-                    c.setStyleSheet(_SESS_CARD_CSS % (
-                        "#7f1d1d" if inside else getattr(c, "base_border", "#1d2f36")))
-            go.setEnabled(n > 0)
-            go.setText(t("sess.prune_go", n=n, msgs=msgs) if n else t("sess.prune_none"))
-            kept.setText(t("sess.prune_kept", k=held) if held else "")
-            kept.setVisible(bool(held))
-
-        def _go():
-            lo, hi = _range()
-            go.setEnabled(False)
-
-            def work():
-                return self._mcp_call_json("chat_session_prune", {
-                    "from": lo, "to": hi, "keep": sorted(keep)})
-
-            def done(res):
-                res = res if isinstance(res, dict) else {}
-                if res.get("error"):
-                    self.add_message(t("sess.prune_fail", err=res["error"]), "system")
-                else:
-                    self.add_message(t("sess.prune_done", n=res.get("n", 0),
-                                       msgs=res.get("messages_purged", 0)), "system")
-                dlg.accept()
-                self._open_sessions_dialog()
-
-            self._bg(work, done)
-
-        d_from.dateChanged.connect(_refresh)
-        d_to.dateChanged.connect(_refresh)
-        go.clicked.connect(_go)
-        _refresh()
-        return box
+    def _open_history(self):
+        if getattr(self, "history_page", None) is None:
+            from history_page import HistoryPage
+            self.history_page = HistoryPage(self)
+            self.history_page.leave.connect(self._nav_to_chat)
+            self.nav.own_row(self.history_page, self.history_row)
+            self.tabs.addTab(self.history_page, t("strip.history"))
+        self.tabs.setCurrentWidget(self.history_page)
 
     def _tab_by_session_uuid(self, uuid):
         for c in self._chat_ctxs.values():
@@ -10040,24 +9741,6 @@ enabled = true
 
         self._bg(work, done)
 
-    def _delete_session(self, uuid, dlg):
-        _extra = []
-        for _tid, _c in (getattr(self, "_chat_ctxs", {}) or {}).items():
-            if getattr(_c, "session_uuid", "") != uuid:
-                continue
-            _extra += [i for i in (getattr(_c, "sync_id", "") or "",
-                                   str(_tid or "")) if i]
-
-        def work():
-            return self._mcp_call_json("chat_session_delete",
-                                       {"uuid": uuid, "conv_ids": _extra})
-
-        def done(_res):
-            dlg.accept()
-            self._open_sessions_dialog()
-
-        self._bg(work, done)
-
     def _canvas_default_title(self, html):
         import re as _re
         for pat in (r"<title[^>]*>(.*?)</title>", r"<h1[^>]*>(.*?)</h1>",
@@ -10137,8 +9820,8 @@ enabled = true
             row.setStyleSheet("QWidget { background:#070c0d; border:1px solid #0e171a; border-radius:8px; }")
             il.addWidget(row)
         il.addStretch(); scroll.setWidget(inner); outer.addWidget(scroll, 1)
-        close = QPushButton(t("btn.cancel")); close.clicked.connect(dlg.reject)
-        outer.addWidget(close)
+        close = QPushButton(t("btn.close")); close.clicked.connect(dlg.reject)
+        outer.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
         dlg.exec()
 
     def _restore_canvas(self, uuid):
@@ -10863,7 +10546,7 @@ enabled = true
         self.upload_btn.clicked.connect(self.on_upload_clicked)
         il.addWidget(self.upload_btn)
 
-        self.token_label = QLabel("— / —")
+        self.token_label = QLabel()
         self.token_label.setObjectName("token_label")
         self.token_label.setToolTip(t("ui.token_tip"))
         il.addWidget(self.token_label)
@@ -10929,33 +10612,25 @@ enabled = true
         proj_layout.addSpacing(10)
         proj_layout.addWidget(QLabel(t("lbl.projects")))
 
-        proj_btns = QHBoxLayout()
-        new_proj_btn = QPushButton()
-        new_proj_btn.setIcon(self._svg_icon("plus", "#e6edf7", 18))
-        new_proj_btn.setToolTip(t("btn.new_project"))
-        new_proj_btn.setMaximumWidth(40)
+        new_proj_btn = QPushButton(t("btn.new_project"))
+        new_proj_btn.setIcon(self._svg_icon("plus", "#e6edf7", 16))
         new_proj_btn.clicked.connect(self._todo_add_project)
-        proj_btns.addWidget(new_proj_btn)
-        rename_proj_btn = QPushButton()
-        rename_proj_btn.setIcon(self._svg_icon("edit", "#e6edf7", 18))
-        rename_proj_btn.setToolTip(t("btn.rename_project"))
-        rename_proj_btn.setMaximumWidth(40)
-        rename_proj_btn.clicked.connect(self._todo_rename_project)
-        proj_btns.addWidget(rename_proj_btn)
-        del_proj_btn = QPushButton()
-        del_proj_btn.setIcon(self._svg_icon("trash", "#fca5a5", 18))
-        del_proj_btn.setToolTip(t("ui.del_project_tip"))
-        del_proj_btn.setMaximumWidth(40)
-        del_proj_btn.clicked.connect(self._todo_delete_project)
-        proj_btns.addWidget(del_proj_btn)
-        proj_btns.addStretch()
-        proj_layout.addLayout(proj_btns)
+        proj_layout.addWidget(new_proj_btn)
 
         self.todo_projects_list = QListWidget()
         self.todo_projects_list.currentRowChanged.connect(self._on_project_selected)
         self.todo_projects_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.todo_projects_list.customContextMenuRequested.connect(self._project_context_menu)
         proj_layout.addWidget(self.todo_projects_list, 1)
+        proj_btns = QHBoxLayout()
+        for key, tip, slot in (("btn.rename", "btn.rename_project", self._todo_rename_project),
+                               ("ui.delete", "ui.del_project_tip", self._todo_delete_project)):
+            b = QPushButton(t(key))
+            b.setToolTip(t(tip))
+            b.setStyleSheet("QPushButton { padding:4px 6px; }")
+            b.clicked.connect(slot)
+            proj_btns.addWidget(b)
+        proj_layout.addLayout(proj_btns)
 
         splitter.addWidget(proj_widget)
 
@@ -10975,6 +10650,9 @@ enabled = true
         task_header.addWidget(new_task_btn)
         task_layout.addLayout(task_header)
         self.tasks_list = QListWidget()
+        from task_rows import TaskRows
+        self.tasks_list.setItemDelegate(TaskRows(self.tasks_list))
+        self.tasks_list.setMouseTracking(True)
         self.tasks_list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.tasks_list,
                   activated=lambda: self._delete_selected_tasks())
@@ -12335,6 +12013,8 @@ enabled = true
         v.addWidget(head)
         lst = QListWidget()
         v.addWidget(lst, 1)
+        from side_nav import EmptyState
+        none = EmptyState(lst, t("code.cowork_loading"))
         state = QLabel(t("code.cowork_loading"))
         state.setStyleSheet("QLabel { color:#e6edf7; font-size:12px; }")
         v.addWidget(state)
@@ -12356,11 +12036,11 @@ enabled = true
         row = QHBoxLayout()
         row.addStretch()
         _ob = QPushButton(t("code.projects_open"))
-        _ob.setIcon(self._svg_icon("folder", UI["ink2"], 16))
-        _ob.setStyleSheet(
-            "QPushButton { background:#2a2618; color:#eecb88; border:1px solid "
-            "#eecb88; border-radius:8px; padding:6px 16px; font-weight:700; }")
+        import kit
+        kit.main(_ob)
         _ob.clicked.connect(_open)
+        _ob.setEnabled(False)
+        lst.itemSelectionChanged.connect(lambda: _ob.setEnabled(bool(lst.selectedItems())))
         row.addWidget(_ob)
         _cl = QPushButton(t("btn.close"))
         _cl.clicked.connect(dlg.reject)
@@ -12389,7 +12069,8 @@ enabled = true
             if not ok:
                 state.setText(t("msg.error", e=err))
             elif not rows:
-                state.setText(t("code.projects_none"))
+                none.title.setText(t("code.projects_none"))
+                state.hide()
             else:
                 state.setText(t("code.projects_count", n=len(rows)))
 
@@ -14549,6 +14230,7 @@ enabled = true
 
         cat_widget = QWidget()
         cat_widget.setMaximumWidth(200)
+        cat_widget.setMinimumWidth(160)
         cat_layout = QVBoxLayout(cat_widget)
         cat_layout.setContentsMargins(4, 4, 4, 4)
         cat_layout.addWidget(QLabel(f"<b>{t('notes.categories')}</b>"))
@@ -14589,10 +14271,23 @@ enabled = true
         clear_cat_btn = QPushButton(t("notes.clear_category"))
         clear_cat_btn.setToolTip(t("ui.clear_cat_tip"))
         clear_cat_btn.clicked.connect(self._clear_category)
-        clear_cat_btn.setStyleSheet("QPushButton { color: #f87171; }")
+        clear_cat_btn.setStyleSheet("QPushButton { color:#f08a7e; } QPushButton:disabled { color:#5d6d6d; }")
         sel_row.addWidget(clear_cat_btn)
         list_layout.addLayout(sel_row)
         splitter.addWidget(list_widget)
+
+        def _what_can_be_done(*_a):
+            from PyQt6 import sip
+            if any(sip.isdeleted(x) for x in (self.notes_list, sel_all_btn, clear_cat_btn, del_note_btn)):
+                return
+            some = self.notes_list.count() > 0
+            sel_all_btn.setEnabled(some)
+            clear_cat_btn.setEnabled(some)
+            del_note_btn.setEnabled(bool(self.notes_list.selectedItems()))
+        for sig in (self.notes_list.model().rowsInserted, self.notes_list.model().rowsRemoved,
+                    self.notes_list.model().modelReset, self.notes_list.itemSelectionChanged):
+            sig.connect(_what_can_be_done)
+        _what_can_be_done()
 
         editor_widget = QWidget()
         editor_layout = QVBoxLayout(editor_widget)
@@ -14618,6 +14313,8 @@ enabled = true
             "solid #1d2f36; border-radius:8px; padding:4px 8px; "
             "min-height:0; font-size:12px; }")
         title_row.addWidget(clear_att_btn)
+        clear_att_btn.hide()
+        self.note_unclip_btn = clear_att_btn
         editor_layout.addLayout(title_row)
         self.current_attachment = None
 
@@ -14707,13 +14404,11 @@ enabled = true
         new_note_btn.setToolTip(t("notes.new_note"))
         new_note_btn.clicked.connect(self._clear_note_editor)
         btn_row.addWidget(new_note_btn)
-        add_note_btn = QPushButton(t("notes.add_note"))
-        add_note_btn.setIcon(self._svg_icon("plus", UI["ink2"], 16))
-        add_note_btn.clicked.connect(self.add_note_from_ui)
-        btn_row.addWidget(add_note_btn)
-        save_note_btn = QPushButton(t("notes.save_changes"))
+        save_note_btn = QPushButton(t("btn.save_note"))
         save_note_btn.setIcon(self._svg_icon("strip_save", UI["ink2"], 16))
         save_note_btn.clicked.connect(self._save_current_note)
+        import kit
+        kit.main(save_note_btn)
         btn_row.addWidget(save_note_btn)
         btn_row.addStretch()
         editor_layout.addLayout(btn_row)
@@ -15121,11 +14816,11 @@ enabled = true
         if att and isinstance(att, dict) and att.get("filename"):
             self.current_attachment = att
             size_kb = att.get("size", 0) / 1024
-            self.attached_file_label.setText(
+            self._say_attached(
                 f"📎 {att['filename']} ({size_kb:.1f} KB)")
         else:
             self.current_attachment = None
-            self.attached_file_label.clear()
+            self._say_attached()
 
     def _clear_note_editor(self):
         self._current_note_id = None
@@ -15141,7 +14836,7 @@ enabled = true
         from PyQt6.QtGui import QTextCharFormat as _QTCF
         self.note_content_text.setCurrentCharFormat(_QTCF())
         self.current_attachment = None
-        self.attached_file_label.clear()
+        self._say_attached()
         if hasattr(self, "notes_list"):
             self.notes_list.blockSignals(True)
             self.notes_list.clearSelection()
@@ -15150,7 +14845,10 @@ enabled = true
         self.note_title_entry.setFocus()
 
     def _save_current_note(self):
-        if not self._current_note_id or not self.selected_category:
+        if not self._current_note_id:
+            self.add_note_from_ui()
+            return
+        if not self.selected_category:
             return
         title = self.note_title_entry.text().strip()
         content = self._note_editor_markdown().strip()
@@ -15213,7 +14911,7 @@ enabled = true
                 "content": content,
             })
         self.current_attachment = None
-        self.attached_file_label.clear()
+        self._say_attached()
 
     @staticmethod
     def _note_save_failure(res):
@@ -15563,6 +15261,15 @@ enabled = true
         self.signals.message_tab.emit(str(rid), "tool_usage", tab or "")
         return rid
 
+    TU_MORE = 20000
+
+    def _tu_put(self, rec, kind, text, more=""):
+        lines, at = rec["lines"], rec.setdefault("at", [])
+        if more and len(more) > 200:
+            rec.setdefault("more", {})[len(lines)] = more[:self.TU_MORE]
+        at.append(round(time.time() - rec.get("t0", time.time()), 2))
+        lines.append((datetime.now().strftime("%H:%M:%S"), kind, text))
+
     def _sub_tu_line(self, sid, kind, text):
         rid = self._sub_tu(sid)
         rec = self._tu_store().get(rid)
@@ -15577,7 +15284,7 @@ enabled = true
             rec["errors"] = int(rec.get("errors", 0)) + 1
         else:
             kind = "system"
-        rec["lines"].append((datetime.now().strftime("%H:%M:%S"), kind, text))
+        self._tu_put(rec, kind, text)
         self.signals.message_tab.emit(str(rid), "tool_usage", rec.get("tab") or "")
 
     def _sub_tu_end(self, sid, failed=False, error=""):
@@ -15587,8 +15294,7 @@ enabled = true
             return
         if failed:
             rec["errors"] = int(rec.get("errors", 0)) + 1
-            rec["lines"].append((datetime.now().strftime("%H:%M:%S"), "error",
-                                 error or t("agents.sub_failed")))
+            self._tu_put(rec, "error", error or t("agents.sub_failed"))
         rec["done"] = True
         rec["secs"] = round(time.time() - rec.get("t0", time.time()), 1)
         self.signals.message_tab.emit(str(rid), "tool_usage", rec.get("tab") or "")
@@ -15671,7 +15377,8 @@ enabled = true
         txt = (t("tu.summary", n=n, s=f"{secs:.0f}") if n
                else t("tu.summary_none", s=f"{secs:.0f}"))
         if rec.get("errors"):
-            txt += t("tu.errors", n=int(rec["errors"]))
+            n = int(rec["errors"])
+            txt += t("tu.error_one") if n == 1 else t("tu.errors", n=n)
         return txt
 
     def _tu_link_html(self, rid, hide=False):
@@ -15766,8 +15473,9 @@ enabled = true
         rec["label"] = new
 
     def _tu_heading(self, rec):
-        when = datetime.fromtimestamp(rec.get("t0") or time.time()).strftime("%H:%M:%S")
-        return f"{when}  \u00b7  {self._tu_summary(rec)}"
+        when = datetime.fromtimestamp(rec.get("t0") or time.time()).strftime("%H:%M")
+        who = rec.get("label") or self._tu_label(rec, rec.get("tab") or self._active_tab_id)
+        return f"{who}  \u00b7  {when}"
 
     def _tu_flip(self, rid, hide):
         rec = self._tu_store().get(rid)
@@ -15793,7 +15501,7 @@ enabled = true
 
     @staticmethod
     def _tu_for_save(rec):
-        out = {k: v for k, v in rec.items() if k != "open"}
+        out = {k: v for k, v in rec.items() if k not in ("open", "more")}
         out["lines"] = [(ts, kind, "" if str(kind).startswith("thought") else text)
                         for ts, kind, text in (rec.get("lines") or [])]
         return out
@@ -15849,6 +15557,7 @@ enabled = true
             idx = self.tabs.insertTab(1, self.turn_view, t("tu.tab"))
             self.tabs.setTabIcon(idx, self._svg_icon("tab_tools", UI["ink2"], 16))
             self.turn_view.setVisible(True)
+            self.nav.as_page(self.turn_view, self._chat_page_widget)
             self.tabs.setCurrentIndex(idx)
         else:
             idx = self.tabs.indexOf(self.turn_view)
@@ -16452,10 +16161,14 @@ enabled = true
         dlg.setWindowTitle(t("gui.new_task_in", project=project))
         dlg.resize(500, 450)
         layout = QVBoxLayout(dlg)
+        title_entry = QLineEdit()
+        title_entry.setPlaceholderText(t("ui.title"))
+        layout.addWidget(QLabel(t("todo.title_field")))
+        layout.addWidget(title_entry)
         pr_row = QHBoxLayout()
         pr_row.addWidget(QLabel(t("todo.priority")))
         pr_combo = QComboBox()
-        pr_combo.addItems(list(TASK_PRIORITIES))
+        pr_combo.addItems(task_priority_labels())
         pr_combo.setCurrentIndex(1)
         pr_row.addWidget(pr_combo, 1)
         pr_row.addWidget(QLabel(t("lbl.project")))
@@ -16466,10 +16179,6 @@ enabled = true
         proj_combo.setCurrentIndex(idx if idx >= 0 else 0)
         pr_row.addWidget(proj_combo, 1)
         layout.addLayout(pr_row)
-        title_entry = QLineEdit()
-        title_entry.setPlaceholderText(t("ui.title"))
-        layout.addWidget(QLabel(t("todo.title_field")))
-        layout.addWidget(title_entry)
         levels = self._task_level_fields(layout, project, line=line, parent=parent)
         desc_edit = QTextEdit()
         desc_edit.setAcceptRichText(False)
@@ -16478,15 +16187,15 @@ enabled = true
         layout.addWidget(desc_edit, 1)
         urls_entry = QLineEdit()
         urls_entry.setPlaceholderText(t("gui.rag_urls_placeholder"))
-        layout.addWidget(QLabel("RAG URLs:"))
+        layout.addWidget(QLabel(t("todo.links")))
         layout.addWidget(urls_entry)
         prog_row = QHBoxLayout()
-        prog_label = QLabel("Progress: 0%")
+        prog_label = QLabel(t("todo.progress", n=0))
         prog_row.addWidget(prog_label)
         prog_slider = QSlider(Qt.Orientation.Horizontal)
         prog_slider.setRange(0, 100)
         prog_slider.setSingleStep(5)
-        prog_slider.valueChanged.connect(lambda v: prog_label.setText(f"Progress: {v}%"))
+        prog_slider.valueChanged.connect(lambda v: prog_label.setText(t("todo.progress", n=v)))
         prog_row.addWidget(prog_slider, 1)
         layout.addLayout(prog_row)
         btns = QDialogButtonBox(
@@ -16499,7 +16208,7 @@ enabled = true
             if not title:
                 QMessageBox.warning(self, t("dlg.missing_title"), t("dlg.title_required"))
                 return
-            _args = (pr_combo.currentText(), title,
+            _args = (TASK_PRIORITIES[pr_combo.currentIndex()], title,
                      desc_edit.toPlainText().strip(), urls_entry.text().strip(),
                      prog_slider.value(), proj_combo.currentText())
             _lu, _pu, _newl = levels()
@@ -16533,6 +16242,10 @@ enabled = true
         dlg.setWindowTitle(t("gui.new_appt_in", project=project))
         dlg.resize(500, 450)
         layout = QVBoxLayout(dlg)
+        title_entry = QLineEdit()
+        title_entry.setPlaceholderText(t("ui.title"))
+        layout.addWidget(QLabel(t("todo.title_field")))
+        layout.addWidget(title_entry)
         date_row = QHBoxLayout()
         date_row.addWidget(QLabel(t("lbl.date")))
         date_edit = self._apt_date_edit(preset_date if isinstance(preset_date, str) else None)
@@ -16552,10 +16265,6 @@ enabled = true
         proj_combo.setCurrentIndex(idx if idx >= 0 else 0)
         urg_row.addWidget(proj_combo, 1)
         layout.addLayout(urg_row)
-        title_entry = QLineEdit()
-        title_entry.setPlaceholderText(t("ui.title"))
-        layout.addWidget(QLabel(t("todo.title_field")))
-        layout.addWidget(title_entry)
         desc_edit = QTextEdit()
         desc_edit.setAcceptRichText(False)
         desc_edit.setPlaceholderText(t("ui.description"))
@@ -16563,7 +16272,7 @@ enabled = true
         layout.addWidget(desc_edit, 1)
         urls_entry = QLineEdit()
         urls_entry.setPlaceholderText(t("gui.rag_urls_placeholder"))
-        layout.addWidget(QLabel("RAG URLs:"))
+        layout.addWidget(QLabel(t("todo.links")))
         layout.addWidget(urls_entry)
         btns = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -16808,20 +16517,26 @@ enabled = true
         for x in tasks:
             kids.setdefault(x.get("parent") if x.get("parent") in uu else "", []).append(x)
 
+        import task_rows as TR
+
         def _task_item(task, depth):
             pr = normalize_task_priority(task.get("priority"))
             emoji = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}.get(pr, "⚪")
             p = task.get("progress", 0); bar = "█" * int(p / 10) + "░" * (10 - int(p / 10))
             pad = "      " * depth + ("↳ " if depth > 1 or (depth and not lines) else "")
-            text = f"{pad}{emoji} [{pr}] {task['title']} - {p}% {bar}"
+            text = f"{pad}{emoji} [{task_priority_labels()[TASK_PRIORITIES.index(pr)]}] {task['title']} - {p}% {bar}"
             if task['description']: text += f"\n{pad}  {task['description'][:80]}"
             item = QListWidgetItem(text); item.setData(Qt.ItemDataRole.UserRole, task)
+            nth = TASK_PRIORITIES.index(pr)
+            item.setData(TR.DEPTH, max(0, depth - _base))
+            item.setData(TR.NOTE, (("high", "medium", "low")[nth], task_priority_labels()[nth]))
             self.tasks_list.addItem(item)
             for c in kids.get(task.get("uuid"), []):
                 _task_item(c, depth + 1)
 
-        def _heading(text, data):
+        def _heading(text, data, state=""):
             h = QListWidgetItem(text)
+            h.setData(TR.NOTE, (state, data.get("title") or t("proj.col_loose")))
             h.setData(Qt.ItemDataRole.UserRole, data)
             f = h.font(); f.setBold(True); h.setFont(f)
             h.setFlags(Qt.ItemFlag.ItemIsEnabled)
@@ -16835,7 +16550,7 @@ enabled = true
         _base = 1 if lines else 0
         for l in lines:
             _heading(f"▸ {l.get('title', '')}  ·  {_states.get(l.get('state'), l.get('state'))}",
-                     dict(l, kind="line"))
+                     dict(l, kind="line"), _states.get(l.get("state"), ""))
             for x in tops:
                 if x.get("line") == l.get("uuid"):
                     _task_item(x, _base)
@@ -17179,7 +16894,7 @@ enabled = true
         date_edit = self._apt_date_edit(apt.get("date")); date_row.addWidget(date_edit, 1); layout.addLayout(date_row)
         title_entry = QLineEdit(apt["title"]); layout.addWidget(QLabel(t("todo.title_field"))); layout.addWidget(title_entry)
         desc_edit = QTextEdit(); desc_edit.setAcceptRichText(False); desc_edit.setPlainText(apt["description"]); layout.addWidget(QLabel(t("todo.description"))); layout.addWidget(desc_edit, 1)
-        urls_entry = QLineEdit(apt["rag_urls"]); layout.addWidget(QLabel("RAG URLs:")); layout.addWidget(urls_entry)
+        urls_entry = QLineEdit(apt["rag_urls"]); layout.addWidget(QLabel(t("todo.links"))); layout.addWidget(urls_entry)
         urgency_row = QHBoxLayout(); urgency_row.addWidget(QLabel(t("todo.urgency"))); urgency_combo = QComboBox()
         urgency_combo.addItems(urgency_labels())
         urgency_combo.setCurrentIndex(APT_URGENCY_KEYS.index(
@@ -17216,7 +16931,7 @@ enabled = true
         dlg = QDialog(self); dlg.setWindowTitle(t("dlg.edit_task", title=task["title"])); dlg.resize(500, 450)
         layout = QVBoxLayout(dlg)
         pr_row = QHBoxLayout(); pr_row.addWidget(QLabel(t("todo.priority"))); pr_combo = QComboBox()
-        pr_combo.addItems(list(TASK_PRIORITIES))
+        pr_combo.addItems(task_priority_labels())
         pr_combo.setCurrentIndex(TASK_PRIORITIES.index(
             normalize_task_priority(task.get("priority"))))
         pr_row.addWidget(pr_combo, 1)
@@ -17232,11 +16947,11 @@ enabled = true
         title_entry = QLineEdit(task["title"]); layout.addWidget(QLabel(t("todo.title_field"))); layout.addWidget(title_entry)
         levels = self._task_level_fields(layout, task.get("project", "general"), task=task)
         desc_edit = QTextEdit(); desc_edit.setAcceptRichText(False); desc_edit.setPlainText(task["description"]); layout.addWidget(QLabel(t("todo.description"))); layout.addWidget(desc_edit, 1)
-        urls_entry = QLineEdit(task["rag_urls"]); layout.addWidget(QLabel("RAG URLs:")); layout.addWidget(urls_entry)
-        prog_row = QHBoxLayout(); prog_label = QLabel(f"Progress: {task.get('progress',0)}%"); prog_row.addWidget(prog_label)
+        urls_entry = QLineEdit(task["rag_urls"]); layout.addWidget(QLabel(t("todo.links"))); layout.addWidget(urls_entry)
+        prog_row = QHBoxLayout(); prog_label = QLabel(t("todo.progress", n=task.get("progress", 0))); prog_row.addWidget(prog_label)
         prog_slider = QSlider(Qt.Orientation.Horizontal); prog_slider.setRange(0, 100); prog_slider.setSingleStep(5)
         prog_slider.setValue(task.get("progress", 0))
-        prog_slider.valueChanged.connect(lambda v: prog_label.setText(f"Progress: {v}%"))
+        prog_slider.valueChanged.connect(lambda v: prog_label.setText(t("todo.progress", n=v)))
         prog_row.addWidget(prog_slider, 1); layout.addLayout(prog_row)
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject); layout.addWidget(btns)
@@ -17249,7 +16964,7 @@ enabled = true
             payload = {"title": title_entry.text(),
                        "description": desc_edit.toPlainText(),
                        "progress": prog_slider.value(),
-                       "priority": pr_combo.currentText(),
+                       "priority": TASK_PRIORITIES[pr_combo.currentIndex()],
                        "rag_urls": urls_entry.text()}
             if target_proj == cur_proj:
                 payload["parent"] = _pu
@@ -17282,7 +16997,7 @@ enabled = true
             else:
                 _lv = ({"line": payload["line"], "parent": payload["parent"]}
                        if target_proj == cur_proj else {})
-                self.todo_manager.update_task(task["id"], priority=pr_combo.currentText(), title=title_entry.text(),
+                self.todo_manager.update_task(task["id"], priority=TASK_PRIORITIES[pr_combo.currentIndex()], title=title_entry.text(),
                     description=desc_edit.toPlainText(), rag_urls=urls_entry.text(),
                     progress=prog_slider.value(), project=target_proj, **_lv)
             self.refresh_todo_lists()
@@ -17430,6 +17145,11 @@ enabled = true
         try: self.categories_list.customContextMenuRequested.disconnect()
         except: pass
         self.categories_list.customContextMenuRequested.connect(self._cat_context_menu)
+        if not current and prev is None and not self.note_title_entry.text():
+            for i in range(self.categories_list.count()):
+                if counts.get(self.categories_list.item(i).data(Qt.ItemDataRole.UserRole)):
+                    self.categories_list.setCurrentRow(i)
+                    break
 
         if current and prev is not None:
             prev_counts = dict(prev[1])
@@ -17701,7 +17421,7 @@ enabled = true
         content = self._note_editor_markdown().strip()
         _cat, _adj = self.selected_category, self.current_attachment
         self.note_title_entry.clear(); self.note_content_text.clear()
-        self.current_attachment = None; self.attached_file_label.clear()
+        self.current_attachment = None; self._say_attached()
         self._busy(True, t("msg.saving"))
         self._bg(lambda: self.notes_manager.add_note(_cat, title, content, _adj),
                  lambda _r: (self._busy(False), self.refresh_notes_display()))
@@ -17817,10 +17537,14 @@ enabled = true
             if os.path.getsize(path) > 5 * 1024 * 1024: QMessageBox.warning(self, t("dlg.error"), t("err.file_too_big")); return
             self.current_attachment = self.encode_file_to_base64(path)
             if self.current_attachment:
-                self.attached_file_label.setText(f"📎 {self.current_attachment['filename']} ({self.current_attachment['size']/1024:.1f} KB)")
+                self._say_attached(f"📎 {self.current_attachment['filename']} ({self.current_attachment['size']/1024:.1f} KB)")
+
+    def _say_attached(self, text=""):
+        self.attached_file_label.setText(text)
+        self.note_unclip_btn.setVisible(bool(text))
 
     def clear_attachment(self):
-        self.current_attachment = None; self.attached_file_label.clear()
+        self.current_attachment = None; self._say_attached()
 
     def encode_file_to_base64(self, filepath):
         try:
@@ -19492,78 +19216,20 @@ enabled = true
             QMessageBox.warning(self, t("dlg.error"), str(e))
 
     def open_config_editor(self):
-        try:
-            from config_editor import ConfigEditorDialog
-            ConfigEditorDialog(self, self._get_config_path(), t,
-                               self._write_config).exec()
+        if getattr(self, "settings_page", None) is None:
+            from config_editor import SettingsPage
+            self.settings_page = SettingsPage(self, self._get_config_path(), t, self._save_settings)
+            self.settings_page.leave.connect(self._nav_to_chat)
+            self.settings_page.dirty.connect(self.api_button.set_dot)
+            self.nav.own_row(self.settings_page, self.api_button)
+            self.tabs.addTab(self.settings_page, t("ui.config_button"))
+        self.tabs.setCurrentWidget(self.settings_page)
+
+    def _save_settings(self, text):
+        ok = self._write_config(text)
+        if ok:
             self._refresh_tools_list()
-            return
-        except Exception as e:
-            print(f"[CONFIG] form editor unavailable ({e}) → raw editor",
-                  file=sys.stderr)
-
-        from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QPlainTextEdit,
-                                      QPushButton, QLabel)
-        from PyQt6.QtGui import QFont, QShortcut, QKeySequence
-        from PyQt6.QtCore import Qt
-
-        config_path = self._get_config_path()
-        try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                content = f.read()
-        except Exception as e:
-            self.add_message(t("err.reading_config", path=config_path, e=str(e)), "error")
-            return
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle(t("dlg.edit_config"))
-        dlg.resize(900, 650)
-        dlg.setModal(True)
-
-        layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(12, 12, 12, 12)
-
-        info = QLabel(
-            f"📁 <b>{config_path}</b><br>"
-            "Saving (Ctrl+S) applies changes in Qt and sends a reload to the MCP server. "
-            "<b>[MCP_SERVERS]</b> requires restarting the MCP."
-        )
-        info.setTextFormat(Qt.TextFormat.RichText)
-        info.setStyleSheet("color: #e6edf7; font-size: 12px; padding: 4px;")
-        info.setWordWrap(True)
-        layout.addWidget(info)
-
-        edit = QPlainTextEdit()
-        edit.setPlainText(content)
-        mono_family = "Consolas" if platform.system() == "Windows" else "DejaVu Sans Mono"
-        font = QFont(mono_family, 10)
-        font.setStyleHint(QFont.StyleHint.Monospace)
-        edit.setFont(font)
-        edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        edit.setTabStopDistance(32)
-        layout.addWidget(edit, 1)
-
-        btns = QHBoxLayout()
-        btns.addStretch(1)
-        cancel_btn = QPushButton(t("btn.cancel"))
-        save_btn = QPushButton(t("ui.save_reload"))
-        save_btn.setIcon(self._svg_icon("strip_save", UI["ink2"], 16))
-        save_btn.setDefault(True)
-        btns.addWidget(cancel_btn)
-        btns.addWidget(save_btn)
-        layout.addLayout(btns)
-
-        def do_save():
-            if self._write_config(edit.toPlainText()):
-                dlg.accept()
-
-        save_btn.clicked.connect(do_save)
-        cancel_btn.clicked.connect(dlg.reject)
-
-        QShortcut(QKeySequence("Ctrl+S"), dlg).activated.connect(do_save)
-        QShortcut(QKeySequence("Escape"), dlg).activated.connect(dlg.reject)
-
-        dlg.exec()
+        return ok
 
     def _inject_into_turn(self, turn_id, msg, kind="user"):
         try:
@@ -19613,6 +19279,8 @@ enabled = true
                 self._cfg_sig = _sig
                 self.reload_config(push_to_mcp=True)
                 self.add_message(t("cfg.reloaded_from_disk"), "system")
+                if getattr(self, "settings_page", None) is not None:
+                    self.settings_page.file_changed()
             except Exception as e:
                 print(f"[CONFIG] reload failed: {e}", file=sys.stderr)
         QTimer.singleShot(400, _reload)
@@ -19996,7 +19664,8 @@ enabled = true
             result_str = json.dumps(result, ensure_ascii=False)
             preview = result_str[:200]
             marker = "❌" if result.get("exit_code", 0) != 0 else "✅"
-            self.thread_msg(t("msg.terminal_result", marker=marker, dur=dur, preview=preview), "system")
+            self.thread_msg(t("msg.terminal_result", marker=marker, dur=dur, preview=preview), "system",
+                            more=result_str)
             return result_str
         if tool_name in ("render_html", "dashboard_render") and self.dashboard is not None:
             html = arguments.get("html", "")
@@ -20110,9 +19779,10 @@ enabled = true
         result_preview = str(result)[:200] if result else t("err.empty")
         if result and (str(result).lstrip().startswith("❌")
                        or "error" in str(result)[:50].lower()):
-            self.thread_msg(f"❌ {tool_name} [{dur}s]: {result_preview}", "system")
+            self.thread_msg(f"❌ {tool_name} [{dur}s]: {result_preview}", "system", more=str(result))
         else:
-            self.thread_msg(f"✅ {tool_name} [{dur}s]: {result_preview}", "system")
+            self.thread_msg(f"✅ {tool_name} [{dur}s]: {result_preview}", "system",
+                            more=str(result or ""))
         _no_log = {
             "add_note", "search_notes", "delete_note", "list_categories",
             "set_cron_context", "list_cron_jobs",
@@ -21382,7 +21052,8 @@ enabled = true
                         tool_idx += 1
                         name = ev.get("tool", "")
                         _src = self._picture_sources_label(name, ev.get("args") or {})
-                        self.thread_msg(f"  {tool_idx}. {name}{_src}({str(ev.get('args') or {})[:80]}...)")
+                        self.thread_msg(f"  {tool_idx}. {name}{_src}({str(ev.get('args') or {})[:300]}...)",
+                                        more=str(ev.get("args") or {}))
                         self._machine_emit("call", tool=name, args=str(ev.get("args") or {})[:200])
                         self._tu_tools(tool_idx)
                         _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
@@ -21464,7 +21135,7 @@ enabled = true
                             self.thread_msg(
                                 f"{'❌' if _failed else '✅'} {ev.get('tool', '?')} "
                                 f"[{float(ev.get('duration_s') or 0):.1f}s]: {_prev[:200]}",
-                                "error" if _failed else "system")
+                                "error" if _failed else "system", more=_prev)
                     elif et == "reply":
                         self._engine_session_keep(tab, ev)
                         self._tu_chain(ev.get("chain") or [], payload, ev.get("reply") or "")
@@ -22150,7 +21821,7 @@ enabled = true
 
         self.cron_daily_widget = QWidget()
         dl = QVBoxLayout(self.cron_daily_widget); dl.setContentsMargins(0,0,0,0)
-        dl.addWidget(QLabel("Times (HH:MM, one per line):"))
+        dl.addWidget(QLabel(t("cron.times")))
         self.cron_daily_times_text = QTextEdit()
         self.cron_daily_times_text.setAcceptRichText(False)
         self.cron_daily_times_text.setPlaceholderText("09:00\n13:00\n18:00")
@@ -22187,15 +21858,21 @@ enabled = true
         self.cron_own_tab_check.setToolTip(t("cron.own_tab_tip"))
         fl.addWidget(self.cron_own_tab_check)
 
+        def _name(text, _w=max(self.fontMetrics().horizontalAdvance(t(k)) for k in (
+                "cron.target", "cron.model", "cron.ctx_attach")) + 10):
+            lb = QLabel(text)
+            lb.setMinimumWidth(_w)
+            return lb
+
         tgt_row = QHBoxLayout()
-        tgt_row.addWidget(QLabel(t("cron.target")))
+        tgt_row.addWidget(_name(t("cron.target")))
         self.cron_target_combo = QComboBox()
         tgt_row.addWidget(self.cron_target_combo, 1)
         fl.addLayout(tgt_row)
         self._populate_cron_targets()
 
         mdl_row = QHBoxLayout()
-        mdl_row.addWidget(QLabel(t("cron.model")))
+        mdl_row.addWidget(_name(t("cron.model")))
         self.cron_model_combo = QComboBox()
         self.cron_model_combo.setToolTip(t("cron.model_tip"))
         mdl_row.addWidget(self.cron_model_combo, 1)
@@ -22203,7 +21880,7 @@ enabled = true
         self._populate_cron_models()
 
         ctx_row = QHBoxLayout()
-        ctx_row.addWidget(QLabel(t("cron.ctx_attach")))
+        ctx_row.addWidget(_name(t("cron.ctx_attach")))
         self.cron_ctx_combo = QComboBox()
         self.cron_ctx_combo.setToolTip(t("cron.ctx_tip"))
         ctx_row.addWidget(self.cron_ctx_combo, 1)
@@ -22216,9 +21893,12 @@ enabled = true
 
         btn_row = QHBoxLayout()
         self.cron_save_btn = QPushButton(t("cron.add_job")); self.cron_save_btn.setIcon(self._svg_icon("plus", UI["ink2"], 16)); self.cron_save_btn.clicked.connect(self._save_cron_job)
+        import kit
+        kit.main(self.cron_save_btn)
         btn_row.addWidget(self.cron_save_btn)
-        cron_clear_btn = QPushButton(t("cron.new")); cron_clear_btn.setIcon(self._svg_icon("plus", UI["ink2"], 16)); cron_clear_btn.clicked.connect(self._clear_cron_form)
-        btn_row.addWidget(cron_clear_btn)
+        self.cron_clear_btn = QPushButton(t("cron.new_job")); self.cron_clear_btn.setIcon(self._svg_icon("plus", UI["ink2"], 16)); self.cron_clear_btn.clicked.connect(self._clear_cron_form)
+        self.cron_clear_btn.hide()
+        btn_row.addWidget(self.cron_clear_btn)
         fl.addLayout(btn_row)
 
         self._editing_cron_job_id = None
@@ -22232,7 +21912,7 @@ enabled = true
         from side_nav import EmptyState
         self._jobs_empty = EmptyState(self.cron_jobs_list, t("empty.jobs"), t("empty.jobs_hint"))
         rl.addWidget(QLabel(f"<b>{t('cron.log')}</b>"))
-        self.cron_log_display = QTextEdit(); self.cron_log_display.setReadOnly(True)
+        self.cron_log_display = QTextEdit(); self.cron_log_display.setPlaceholderText(t("cron.log_hint")); self.cron_log_display.setReadOnly(True)
         self.cron_log_display.setFont(QFont("Consolas" if IS_WINDOWS else "Monospace", 10))
         self.cron_log_display.setMaximumHeight(250); rl.addWidget(self.cron_log_display)
         splitter.addWidget(rw)
@@ -22248,14 +21928,14 @@ enabled = true
         dlg = QDialog(self); dlg.setWindowTitle(t("dlg.datetime")); dlg.setMinimumSize(350, 350)
         lay = QVBoxLayout(dlg); cal = QCalendarWidget(); lay.addWidget(cal)
         tr = QHBoxLayout(); tr.addWidget(QLabel(t("cron.time")))
-        hs = QSpinBox(); hs.setRange(0,23); hs.setValue(datetime.now().hour); tr.addWidget(hs)
-        tr.addWidget(QLabel(":")); ms = QSpinBox(); ms.setRange(0,59); ms.setSingleStep(5); tr.addWidget(ms)
+        at = QTimeEdit(QTime(datetime.now().hour, 0)); at.setDisplayFormat("HH:mm"); at.setButtonSymbols(QTimeEdit.ButtonSymbols.NoButtons); tr.addWidget(at)
+        tr.addStretch()
         lay.addLayout(tr)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(dlg.accept); bb.rejected.connect(dlg.reject); lay.addWidget(bb)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             d = cal.selectedDate()
-            self.cron_fixed_entry.setText(f"{d.year():04d}-{d.month():02d}-{d.day():02d} {hs.value():02d}:{ms.value():02d}")
+            self.cron_fixed_entry.setText(f"{d.year():04d}-{d.month():02d}-{d.day():02d} {at.time().toString('HH:mm')}")
 
     def _populate_cron_models(self):
         combo = getattr(self, "cron_model_combo", None)
@@ -22423,6 +22103,7 @@ enabled = true
         self._editing_cron_job_id = None
         self.cron_form_label.setText(f"<b>{t('cron.new_job')}</b>")
         self.cron_save_btn.setText(t("ui.add_job"))
+        self.cron_clear_btn.hide()
         self.cron_name_entry.clear()
         self.cron_instruction_text.clear()
         self.cron_fixed_entry.clear()
@@ -22443,8 +22124,9 @@ enabled = true
 
     def _load_cron_job_to_form(self, job):
         self._editing_cron_job_id = job["id"]
-        self.cron_form_label.setText(f"<b>✏️ EDITING: {job['name']}</b>")
+        self.cron_form_label.setText(f"<b>{t('cron.editing', name=_html.escape(job['name']))}</b>")
         self.cron_save_btn.setText(t("btn.save_changes"))
+        self.cron_clear_btn.show()
         self.cron_name_entry.setText(job["name"])
         instr = job.get("instruction", "")
         has_alert = instr.startswith("__ALERT_ON_COMPLETE__\n")
@@ -22545,7 +22227,7 @@ enabled = true
         for e in reversed(log[-20:]):
             s = "✅" if e["status"] == "ok" else "❌"
             lines.append(f"[{e.get('timestamp','')[:19]}] {s} {e.get('result','')[:200]}")
-        self.cron_log_display.setPlainText("\n".join(lines) if lines else "No executions")
+        self.cron_log_display.setPlainText("\n".join(lines) if lines else t("cron.no_runs"))
 
     def _cron_context_menu(self, pos):
         item = self.cron_jobs_list.itemAt(pos)
@@ -22835,14 +22517,19 @@ enabled = true
 
     def _show_credentials_dialog(self):
         dlg = QDialog(self)
-        dlg.setWindowTitle("🔐 " + t("gui.cred_manager_title"))
+        dlg.setWindowTitle(t("gui.cred_manager_title"))
         dlg.setMinimumSize(640, 560)
         lay = QVBoxLayout(dlg)
 
         from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView
         table = QTableWidget()
         table.setColumnCount(5)
-        table.setHorizontalHeaderLabels(["Site", "User", "URL", "OTP", "Notes"])
+        table.setHorizontalHeaderLabels([t(k) for k in ("cred.h_name", "cred.h_user", "cred.h_url",
+                                                        "cred.h_2fa", "cred.h_notes")])
+        table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        table.verticalHeader().hide()
+        from side_nav import EmptyState
+        EmptyState(table, t("cred.none"), t("cred.none_hint"))
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -22900,8 +22587,8 @@ enabled = true
         fl.addRow(t("cred.site"), site_e)
         fl.addRow(t("cred.url"), url_e)
         _rows = {
-            "web": [("User:", user_e), ("Password:", pass_e),
-                    ("2FA Seed:", otp_e), ("Current OTP:", otp_display)],
+            "web": [(t("cred.user"), user_e), (t("cred.password"), pass_e),
+                    (t("cred.seed"), otp_e), (t("cred.code_now"), otp_display)],
             "apikey": [(t("cred.key"), key_e)],
             "card": [(t("cred.number"), num_e), (t("cred.expiry"), exp_e),
                      (t("cred.cvv"), cvv_e), (t("cred.holder"), hold_e)],
@@ -22912,14 +22599,14 @@ enabled = true
         for _pares in _rows.values():
             for _lbl, _w in _pares:
                 fl.addRow(_lbl, _w)
-        fl.addRow("Notes:", notes_e)
+        fl.addRow(t("cred.notes"), notes_e)
         lay.addWidget(form)
 
         def _apply_kind():
             k = kind_c.currentData() or "web"
             for _kk, _pares in _rows.items():
                 for _lbl, _w in _pares:
-                    vis = (_kk == k)
+                    vis = (_kk == k) and (_w is not otp_display or bool(otp_e.text().strip()))
                     _w.setVisible(vis)
                     _l = fl.labelForField(_w)
                     if _l is not None:
@@ -22931,6 +22618,7 @@ enabled = true
                 _ul.setText(t("cred.mail_server") if k == "mail" else t("cred.url"))
 
         kind_c.currentIndexChanged.connect(lambda _i: _apply_kind())
+        otp_e.textChanged.connect(lambda _s: _apply_kind())
         _apply_kind()
 
         def update_otp():
@@ -22959,15 +22647,18 @@ enabled = true
 
         btn_row = QHBoxLayout()
         save_btn = QPushButton(t("cron.save"))
-        save_btn.setIcon(self._svg_icon("strip_save", UI["ink2"], 16))
+        import kit
+        kit.main(save_btn)
         del_btn = QPushButton(t("cron.delete"))
         del_btn.setIcon(self._svg_icon("trash", UI["red"], 16))
         show_btn = QPushButton(t("creds.view_password"))
         show_btn.setIcon(self._svg_icon("eye", UI["ink2"], 16))
         close_btn = QPushButton(t("creds.close"))
+        del_btn.setEnabled(False)
 
         def on_select():
             rows = table.selectedItems()
+            del_btn.setEnabled(bool(rows))
             if rows:
                 r = rows[0].row()
                 creds = self.cred_manager.get_all()

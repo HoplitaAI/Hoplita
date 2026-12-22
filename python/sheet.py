@@ -1,0 +1,233 @@
+import sys
+import types
+
+from PyQt6 import sip
+from PyQt6.QtCore import QEvent, QRectF, Qt, QVariantAnimation
+from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtWidgets import (QCalendarWidget, QColorDialog, QDialog, QDialogButtonBox, QFileDialog,
+                             QFontDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
+                             QPushButton, QWidget)
+
+import kit
+
+_real = None
+_SYSTEM = (QFileDialog, QColorDialog, QFontDialog)
+
+
+class _Scrim(QWidget):
+
+    def __init__(self, host):
+        super().__init__(host)
+        self._a = 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        host.installEventFilter(self)
+        self.setGeometry(host.rect())
+        self.show()
+        self.raise_()
+        self._run = QVariantAnimation(self)
+        self._run.setDuration(kit.ms(140))
+        self._run.setStartValue(0.0)
+        self._run.setEndValue(1.0)
+        self._run.valueChanged.connect(self._to)
+        self._run.start()
+
+    def _to(self, v):
+        self._a = v
+        self.update()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.Resize and not sip.isdeleted(self):
+            self.setGeometry(obj.rect())
+        return False
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(2, 5, 6, int(165 * self._a)))
+        p.drawRoundedRect(QRectF(self.rect()), 14, 14)
+        p.end()
+
+
+class _Card(QWidget):
+
+    def __init__(self, dlg):
+        super().__init__(dlg)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        dlg.installEventFilter(self)
+        self.setGeometry(dlg.rect())
+        self.lower()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.Resize and not sip.isdeleted(self):
+            self.setGeometry(obj.rect())
+        return False
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(kit.LINE3), 1))
+        p.setBrush(QColor(kit.PANEL))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 14, 14)
+        p.end()
+
+
+def _words(title):
+    head, _, rest = title.partition(" ")
+    return rest.strip() if rest and head and not any(c.isalnum() or c in "'\"«(¿¡" for c in head) else title
+
+
+class _Head(QWidget):
+
+    def __init__(self, dlg):
+        super().__init__(dlg)
+        self.setStyleSheet("background:transparent;")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(20, 14, 10, 0)
+        h.setSpacing(12)
+        self.title = kit.label(_words(dlg.windowTitle()), 16, kit.INK, 600, True)
+        h.addWidget(self.title, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.x = kit.button("", "quiet", icon="close", px=30, slot=dlg.reject)
+        self.x.setAutoDefault(False)
+        self.x.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        h.addWidget(self.x, 0, Qt.AlignmentFlag.AlignTop)
+        dlg.windowTitleChanged.connect(lambda s: self.title.setText(_words(s)))
+
+    def mousePressEvent(self, ev):
+        win = self.window().windowHandle()
+        if ev.button() == Qt.MouseButton.LeftButton and win is not None:
+            win.startSystemMove()
+
+
+def _host(dlg):
+    p = dlg.parentWidget()
+    w = p.window() if p is not None else None
+    return w if w is not None and w is not dlg and w.isVisible() and not w.isMinimized() else None
+
+
+def dress(dlg):
+    if dlg.property("sheet") or dlg.layout() is None:
+        return
+    dlg.setProperty("sheet", "1")
+    dlg.setWindowFlags(dlg.windowFlags() | Qt.WindowType.FramelessWindowHint)
+    dlg.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    dlg.setStyleSheet(dlg.styleSheet() + f"""
+        QDialog[sheet="1"] {{ background:transparent; border:none; }}
+        QDialog[sheet="1"] QLabel {{ background:transparent; }}
+        QDialog[sheet="1"] QSizeGrip {{ image:none; background:transparent; width:16px; height:16px; }}
+        QDialog[sheet="1"] QDialogButtonBox, QDialog[sheet="1"] {{ button-layout:3; }}""")
+    _Card(dlg).show()
+    if isinstance(dlg, QMessageBox):
+        dlg.setIcon(QMessageBox.Icon.NoIcon)
+        lay = dlg.layout()
+        lay.setContentsMargins(20, 8, 20, 18)
+        for lb in dlg.findChildren(QLabel):
+            if lb.objectName() in ("qt_msgbox_label", "qt_msgbox_informativelabel"):
+                lb.setMinimumWidth(340)
+                lb.setStyleSheet(f"color:{kit.TEXT}; font-size:13px; padding:0;")
+                lb.setContentsMargins(0, 0, 0, 0)
+                lb.setIndent(0)
+    else:
+        lay = dlg.layout()
+        m = lay.contentsMargins()
+        lay.setContentsMargins(max(m.left(), 20), max(m.top(), 10), max(m.right(), 20),
+                               max(m.bottom(), 18))
+        if dlg.minimumSize() != dlg.maximumSize():
+            dlg.setSizeGripEnabled(True)
+    lay.setMenuBar(_Head(dlg))
+    if isinstance(dlg, QMessageBox):
+        lay.activate()
+        words = dlg.findChild(QLabel, "qt_msgbox_label")
+        if words is not None:
+            m = lay.contentsMargins()
+            lay.setContentsMargins(max(0, m.left() - (words.x() - 20)), m.top(), m.right(), m.bottom())
+    for b in dlg.findChildren(QPushButton):
+        box = b.parentWidget()
+        R = QDialogButtonBox.ButtonRole
+        role = box.buttonRole(b) if isinstance(box, QDialogButtonBox) else None
+        if role == R.YesRole or isinstance(dlg, QMessageBox) and role in (R.NoRole, R.RejectRole):
+            accepts = role == R.YesRole and b.isDefault()
+        else:
+            accepts = b.isDefault() or role == R.AcceptRole
+        if accepts and not b.styleSheet():
+            kit.main(b)
+    for cal in dlg.findChildren(QCalendarWidget):
+        kit.calendar(cal)
+
+
+def _exec(dlg):
+    host = None
+    if not isinstance(dlg, _SYSTEM) and not getattr(dlg, "own_frame", False):
+        host = _host(dlg)
+    if host is None:
+        return _real(dlg)
+    dress(dlg)
+    scrim = _Scrim(host)
+    try:
+        return _real(dlg)
+    finally:
+        if not sip.isdeleted(scrim):
+            scrim.hide()
+            scrim.deleteLater()
+
+
+def _ask(icon):
+    B = QMessageBox.StandardButton
+
+    def static(parent, title, text, buttons=B.Ok, defaultButton=B.NoButton):
+        box = QMessageBox(parent)
+        box.setIcon(icon)
+        box.setWindowTitle(title)
+        box.setText(text)
+        box.setStandardButtons(buttons)
+        if defaultButton == B.NoButton and buttons == B.Yes | B.No:
+            defaultButton = B.No
+        if defaultButton != B.NoButton:
+            box.setDefaultButton(defaultButton)
+        box.exec()
+        hit = box.clickedButton()
+        return B.Cancel if hit is None else box.standardButton(hit)
+    return static
+
+
+def _get_text(parent, title, label, echo=QLineEdit.EchoMode.Normal, text="", *_a, **_k):
+    d = QInputDialog(parent)
+    d.setInputMode(QInputDialog.InputMode.TextInput)
+    d.setWindowTitle(title)
+    d.setLabelText(label)
+    d.setTextEchoMode(echo)
+    d.setTextValue(text or "")
+    d.resize(420, d.sizeHint().height())
+    ok = d.exec() == QDialog.DialogCode.Accepted
+    return (d.textValue() if ok else ""), ok
+
+
+def _get_item(parent, title, label, items, current=0, editable=True, *_a, **_k):
+    d = QInputDialog(parent)
+    d.setWindowTitle(title)
+    d.setLabelText(label)
+    d.setComboBoxItems(list(items))
+    d.setComboBoxEditable(editable)
+    if 0 <= current < len(items):
+        d.setTextValue(items[current])
+    d.resize(420, d.sizeHint().height())
+    ok = d.exec() == QDialog.DialogCode.Accepted
+    return (d.textValue() if ok else (items[current] if items else "")), ok
+
+
+def install():
+    global _real
+    if _real is not None or sys.platform == "darwin":
+        return
+
+    def put(cls, name, f):
+        if not isinstance(getattr(cls, name), types.FunctionType):
+            setattr(cls, name, staticmethod(f))
+    _real = QDialog.exec
+    QDialog.exec = _exec
+    I = QMessageBox.Icon
+    for name, icon in (("question", I.Question), ("warning", I.Warning),
+                       ("information", I.Information), ("critical", I.Critical)):
+        put(QMessageBox, name, _ask(icon))
+    put(QInputDialog, "getText", _get_text)
+    put(QInputDialog, "getItem", _get_item)

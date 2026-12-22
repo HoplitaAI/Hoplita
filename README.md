@@ -344,7 +344,7 @@ venv/bin/python hoplita-gui.py               # the desktop GUI
 
 ## Configure
 
-Press **Configuration** in the window. The dialog opens on **Models**: add one
+Press **Configuration** in the window. It opens on **Models**: add one
 model (name, model id, server URL, key) and it becomes the base everything runs
 on. Add a web search key under **Search**. Everything else has a working
 default. What the model must support and which search providers there are:
