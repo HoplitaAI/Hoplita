@@ -165,6 +165,10 @@ def _when(ts):
         return ""
 
 
+def _stands(a):
+    return (a.get("stands") or a.get("status") == "keep") and isinstance(a.get("value"), (int, float))
+
+
 def _gain(v):
     try:
         return f"{float(v):+.2f}%"
@@ -294,7 +298,7 @@ class _Curve(QWidget):
         self._hit = []
 
     def set_data(self, attempts, start, direction, unit, selected=None):
-        self._pts = [a for a in attempts if a.get("status") != "verify"]
+        self._pts = [a for a in attempts if a.get("status") != "verify" or a.get("stands")]
         self._start = start
         self._dir = direction or "max"
         self._unit = unit or ""
@@ -363,7 +367,7 @@ class _Curve(QWidget):
         started = False
         for i, a in enumerate(self._pts):
             v = a.get("value")
-            if a.get("status") == "keep" and isinstance(v, (int, float)):
+            if _stands(a):
                 best = v
             if best is None:
                 continue
@@ -383,8 +387,8 @@ class _Curve(QWidget):
             x = X(i)
             if isinstance(v, (int, float)):
                 y = Y(v)
-                rad = 5.0 if st == "keep" else 3.2
-                col = QColor(_OK if st == "keep" else "#8a9898")
+                rad = 5.0 if _stands(a) else 3.2
+                col = QColor(_OK if _stands(a) else "#8a9898")
                 p.setPen(QPen(QColor(_PANEL), 1.5))
                 p.setBrush(col)
                 p.drawEllipse(QPointF(x, y), rad, rad)
@@ -1416,12 +1420,23 @@ class AutoresearchWidget(QWidget):
 
     def _fill_better(self, d):
         rows = []
-        for a in reversed(d.get("series") or []):
-            if a.get("status") != "keep":
-                continue
-            rows.append((a.get("id"), f"✓  {_gain(a.get('gain_pct'))}   "
-                         f"{a.get('description') or t('ar.a_no_words')}\n"
-                         f"     {_when(a.get('ts'))}"))
+        for a in d.get("series") or []:
+            if a.get("status") == "keep":
+                rows.append((a.get("ts") or 0, a.get("id"),
+                             f"✓  {_gain(a.get('gain_pct'))}   "
+                             f"{a.get('description') or t('ar.a_no_words')}\n"
+                             f"     {_when(a.get('ts'))}"))
+        if not d.get("solo"):
+            own = {cl.get("seq") for cl in d.get("claims") or [] if cl.get("status") == "standard"}
+            for s in d.get("standards") or []:
+                if s.get("seq") and s["seq"] not in own:
+                    rows.append((s.get("ts") or 0, f"std{s['seq']}",
+                                 f"✓  {_gain(s.get('gain_pct'))}   "
+                                 f"{s.get('explanation') or t('ar.a_no_words')}\n"
+                                 f"     {s.get('author') or ''}, "
+                                 + t("ar.checked_by", who=", ".join(s.get("verifiers") or []))
+                                 + f" · {_when(s.get('ts'))}"))
+        rows = [r[1:] for r in sorted(rows, key=lambda r: r[0], reverse=True)]
         ids = [r[0] for r in rows]
         if [self.better_list.item(i).data(Qt.ItemDataRole.UserRole)
                 for i in range(self.better_list.count())] == ids and ids:
@@ -1479,10 +1494,10 @@ class AutoresearchWidget(QWidget):
         series = d.get("series") or []
         start = next((a.get("base_value") for a in series
                       if isinstance(a.get("base_value"), (int, float))), None)
-        keeps = [a for a in series if a.get("status") == "keep"
-                 and isinstance(a.get("value"), (int, float))]
+        keeps = [a for a in series if _stands(a)]
         now = keeps[-1]["value"] if keeps else start
-        measured = [a for a in series if isinstance(a.get("value"), (int, float))]
+        measured = [a for a in series if isinstance(a.get("value"), (int, float))
+                    and (a.get("status") != "verify" or _stands(a))]
         if start is None:
             self.h_value.setText(f"<span style='font-size:28px; font-weight:700; "
                                  f"color:{_INK_SOFT}'>—</span>")

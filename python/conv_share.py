@@ -405,6 +405,11 @@ def open_shared(w, conv, host, title, mode, html="", canvas="", switch=True, his
     return tid
 
 
+def _said_in(history, msg):
+    return sum(1 for m in history or [] if m.get("role") == "user"
+               and msg in str(m.get("content") or ""))
+
+
 def guest_send(w, tab, msg):
     tid = tab["id"]
     if msg.startswith("/"):
@@ -417,13 +422,17 @@ def guest_send(w, tab, msg):
         _say(w, tid, t("conv.watch_only"), "#f59e0b")
         return
     w._append_html_to_tab(tid, w._chat_frag(msg, GUEST_COLOR, t("label.user")))
-    tab["_said"] = msg
+    unheard = tab.setdefault("_unheard", [])
+    mine = (msg, _said_in(tab.get("_history"), msg) + sum(1 for m, _n in unheard if m == msg))
+    unheard.append(mine)
     w._session_waiting.add(tid)
     w._tabs_working_check()
 
     def done(r):
         r = r or {}
         if not r.get("ok"):
+            if mine in unheard:
+                unheard.remove(mine)
             w._session_waiting.discard(tid)
             w._tabs_working_check()
             _say(w, tid, t("conv.failed", e=r.get("error", "?")), "#f59e0b")
@@ -514,6 +523,10 @@ def on_event(w, peer, ev):
             tab = w._tab_by_id(tid)
         if ev.get("html"):
             w._chat_view(tid).load_html(ev["html"])
+            waiting = tab.get("_unheard") or []
+            waiting[:] = [(m, n) for m, n in waiting if _said_in(ev.get("history"), m) <= n]
+            for m, _n in waiting:
+                w._append_html_to_tab(tid, w._chat_frag(m, GUEST_COLOR, t("label.user")))
         if ev.get("canvas"):
             w._canvas(tid)["html"] = ev["canvas"]
         if "history" in ev:
@@ -536,7 +549,8 @@ def on_event(w, peer, ev):
             text = e.get("text", "")
             if author != host and text.startswith(f"[{author}] "):
                 text = text[len(author) + 3:]
-            if author != host and text == tab.get("_said"):
+            if author != host and any(
+                    text == m for m, _n in tab.get("_unheard") or []):
                 return
             w._append_html_to_tab(tid, w._chat_frag(text, GUEST_COLOR, author))
         elif k == "council":

@@ -183,6 +183,9 @@ class FedStatusLine(QWidget):
         self._fit()
 
     def _style(self, edge):
+        if edge == getattr(self, "_edge", None):
+            return
+        self._edge = edge
         self.setStyleSheet(
             f"#fed_status {{ background:#0b1214; border-bottom:1px solid {edge}; }} "
             f"#fed_status QLabel {{ color:#a9b6b5; background:transparent; "
@@ -223,8 +226,8 @@ class FedStatusLine(QWidget):
             if i < len(rows):
                 m.paint(*rows[i])
             m.setVisible(i < len(rows))
-        self._fit()
         self._style(_LEVEL_EDGE[self.level])
+        self.refit()
         tip = {"unfederated": t("fedline.unfederated_tip"),
                "unreachable": t("fedline.unreachable_tip",
                                 error=str((data or {}).get("error") or "")[:200]
@@ -239,7 +242,9 @@ class FedStatusLine(QWidget):
         live = [r for r in (live or []) if isinstance(r, dict)]
         today = today or {}
         if not live and not today:
-            self.lend.setVisible(False)
+            if not self.lend.isHidden():
+                self.lend.setVisible(False)
+                self.refit()
             return
         if live:
             what = ", ".join(f"{r.get('alias', '?')} → {r.get('peer', '?')}" for r in live[:3])
@@ -252,3 +257,4 @@ class FedStatusLine(QWidget):
                 for k, v in sorted(today.items())]
         self.lend.setToolTip(t("fedline.lent_tip", rows="<br>".join(rows) or "—"))
         self.lend.setVisible(True)
+        self.refit()

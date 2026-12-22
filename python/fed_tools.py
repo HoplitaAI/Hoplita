@@ -3203,6 +3203,19 @@ def tool_fed_accept_project(project_name=None, handle=None):
         cand = [p for p in cand if p["name"] == project_name]
     if handle:
         cand = [p for p in cand if p["from"] == handle]
+    if not cand and project_name:
+        try:
+            rows = fed.server_list_folders(
+                _store().data["server_url"],
+                _store().data["token"]).get("folders", [])
+        except fed.FedServerError as e:
+            return {"error": f"Could not list projects: {e}"}
+        done = _already_accepted(rows, handle, project_name, "project")
+        if done:
+            return {"ok": True, "project_name": project_name,
+                    "shared_with": done.get("with"), "pulled": 0,
+                    "message": f"Project '{project_name}' from "
+                               f"'{done.get('with')}' was already accepted."}
     if not cand:
         return {"error": "Could not find an incoming project"
                          + (f" named '{project_name}'" if project_name else "")
@@ -3392,6 +3405,17 @@ def _name_taken(kind, name, owner):
     return None
 
 
+def _already_accepted(folders, handle, name, kind):
+    if not name:
+        return None
+    return next((f for f in folders
+                 if f.get("folder_name") == name and f.get("role") == "peer"
+                 and f.get("status") == "accepted"
+                 and (not handle or f.get("with") == handle)
+                 and (f.get("kind", "folder") == "project") == (kind == "project")),
+                None)
+
+
 def tool_fed_accept_folder(handle, folder_name=None, folder_id=None):
     handle = _h(handle)
     try:
@@ -3407,6 +3431,14 @@ def tool_fed_accept_folder(handle, folder_name=None, folder_id=None):
                 if f.get("with") == handle and f.get("status") == "pending"
                 and f.get("kind", "folder") != "project"
                 and (folder_name is None or f.get("folder_name") == folder_name)]
+        done = None if cand else _already_accepted(folders, handle, folder_name,
+                                                   "folder")
+        if done:
+            return {"ok": True, "folder_name": folder_name,
+                    "folder_id": done.get("folder_id"), "shared_with": handle,
+                    "pulled": 0,
+                    "message": f"Folder '{folder_name}' from '{handle}' was "
+                               f"already accepted."}
         if not cand:
             return {"error": f"Could not find a pending note folder from '{handle}'"
                              + (f" named '{folder_name}'" if folder_name else "")

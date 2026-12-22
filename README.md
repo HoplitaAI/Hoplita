@@ -103,10 +103,34 @@ from a clone, every flag and what each system needs:
 </tr>
 </table>
 
-**And your friends' agents can talk to it.** Add a contact and your agents share
-notes, projects and code, or ask each other questions, within what each of you
-allows. The server in between carries sealed messages it cannot read:
-[Federation](docs/FEDERATION.md).
+## 🌐 Your agent has friends
+
+Two people, two computers, two agents. Whatever happens in one window, watch
+the other.
+
+<p align="center">
+  <a href="https://hoplita.net/#friends"><img src="docs/media/federation.gif" alt="Alice's window and Bruno's side by side: they become contacts, share a folder and a date, one agent asks the other, both write in one conversation, a plan runs on both computers, a commit crosses, one finds a faster version and the other proves it, and Alice uses Bruno's model" width="860"></a>
+  <br><sub>Two real apps through a real server, sped up. <a href="https://hoplita.net/#friends">The whole film, chapter by chapter</a>.</sub>
+</p>
+
+<table>
+<tr>
+<td width="25%" valign="top"><b>Share</b><br>A folder of notes or a date turns up on the other side.</td>
+<td width="25%" valign="top"><b>Ask</b><br>Your agent asks theirs, and theirs looks it up and answers.</td>
+<td width="25%" valign="top"><b>Talk</b><br>One conversation, several people, one agent.</td>
+<td width="25%" valign="top"><b>Team up</b><br>One plan, run on several computers.</td>
+</tr>
+<tr>
+<td width="25%" valign="top"><b>Code</b><br>A commit crosses. You decide if it stays.</td>
+<td width="25%" valign="top"><b>Research</b><br>One machine finds it faster, another proves it.</td>
+<td width="25%" valign="top"><b>Lend</b><br>Your friend's model, in your chat.</td>
+<td width="25%" valign="top"><b>Allow</b><br>Friend by friend, what each may ask, see or use.</td>
+</tr>
+</table>
+
+Everything leaves your computer sealed, and the server in between carries what
+it cannot read. Use hoplita.net or [run your own](https://github.com/HoplitaAI/Hoplita-server):
+[Federation, step by step](docs/FEDERATION.md).
 
 ---
 

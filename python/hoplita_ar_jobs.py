@@ -478,7 +478,9 @@ def verify_once(key, loop=None):
     entry = {"ts": time.time(), "status": "verify", "verify": item["id"],
              "author": item.get("author"), "improved": v["improved"],
              "gain_pct": v.get("gain_pct"), "why": v["why"],
-             "claim_status": r.get("status"), "standard": r.get("standard")}
+             "claim_status": r.get("status"), "standard": r.get("standard"),
+             "value": v.get("candidate_mean"), "base_value": v.get("standard_mean"),
+             **({"scale": res["scale"]} if res.get("scale") else {})}
     _store().log_attempt(key, entry)
     if r.get("standard"):
         _due.setdefault(key, {})["catch_up"] = True
@@ -564,14 +566,30 @@ def start_sync():
 SPARK_POINTS = 40
 
 
-def _story(key, card):
+def _series(key, card):
     series = _store().attempts(key, last=SERIES_POINTS, light=True)
+    better_max = card["metric"]["direction"] == "max"
+    best = None
+    for a in series:
+        v = a.get("value")
+        if not isinstance(v, (int, float)):
+            continue
+        if a.get("status") == "keep" or (
+                a.get("status") == "verify" and a.get("improved") and a.get("standard")
+                and (best is None or (v > best if better_max else v < best))):
+            a["stands"] = True
+            best = v
+    return series
+
+
+def _story(key, card):
+    series = _series(key, card)
     better_max = card["metric"]["direction"] == "max"
     start = next((a.get("base_value") for a in series
                   if isinstance(a.get("base_value"), (int, float))), None)
     best, line, kept = start, [], 0
     for a in series:
-        if a.get("status") == "keep" and isinstance(a.get("value"), (int, float)):
+        if a.get("stands"):
             kept += 1
             best = a["value"]
         if best is not None:
@@ -627,7 +645,7 @@ def show(key, last=10):
             "mine": rec.get("mine", False), "finished": rec.get("finished", False),
             "solo": _solo(rec["card"]), "standards": stds, "claims": _store().claims(key),
             "attempts": _store().attempts(key, last=last, light=True),
-            "series": _store().attempts(key, last=SERIES_POINTS, light=True),
+            "series": _series(key, rec["card"]),
             "loop": status(key),
             "platform_misses": misses(rec["card"])}
 

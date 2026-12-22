@@ -5612,6 +5612,7 @@ enabled = true
                 self._mcp_call,
                 models_fn=lambda: list(self._model_pool().keys()))
             self.federation_panel.open_session_requested.connect(self._open_chat_session)
+            self.federation_panel.contacts_changed.connect(self._fed_cache_refresh)
             self.federation_panel.config_changed.connect(
                 lambda: self.reload_config(push_to_mcp=False))
             _i = self.tabs.addTab(self.federation_panel, t("tabs.federation"))
@@ -12613,6 +12614,9 @@ enabled = true
             return
         self.code_cowork_where.setText(
             self._code_project or t("code.no_project"))
+        self._cowork_ask = _ask = getattr(self, "_cowork_ask", 0) + 1
+        note = note or getattr(self, "_cowork_note", "")
+        self._cowork_note = note
         for w in (self.code_cowork_peers, self.code_cowork_contacts,
                   self.code_cowork_inbox, self.code_cowork_incoming):
             w.clear()
@@ -12634,6 +12638,9 @@ enabled = true
             return out
 
         def done(res):
+            if _ask != self._cowork_ask:
+                return
+            self._cowork_note = ""
             res = res or {}
             okq, rq, _ = res.get("incoming", (False, {}, ""))
             _rows = (rq or {}).get("incoming", []) if okq else []
@@ -12714,7 +12721,7 @@ enabled = true
                 msgs.append(t("msg.error", e=errc))
             elif not live:
                 msgs.append(t("code.share_no_contacts"))
-            if oki and not rows:
+            if oki and not (rows or ri.get("offers") or ri.get("awaiting")):
                 msgs.append(t("code.share_no_incoming"))
             elif not oki:
                 msgs.append(t("msg.error", e=erri))
@@ -23056,6 +23063,15 @@ enabled = true
 
 
 
+def _app_palette(app):
+    from PyQt6.QtGui import QPalette, QColor
+    pal = app.palette()
+    pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#a9bdd6"))
+    pal.setColor(QPalette.ColorRole.Link, QColor("#7dd3fc"))
+    pal.setColor(QPalette.ColorRole.LinkVisited, QColor("#7dd3fc"))
+    app.setPalette(pal)
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="HOPLITA Harness, the window")
@@ -23098,10 +23114,7 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("HOPLITA Chat Assistant")
     app.setDesktopFileName("HOPLITA")
-    from PyQt6.QtGui import QPalette as _QPal, QColor as _QCol
-    _pal = app.palette()
-    _pal.setColor(_QPal.ColorRole.PlaceholderText, _QCol("#a9bdd6"))
-    app.setPalette(_pal)
+    _app_palette(app)
     app.setQuitOnLastWindowClosed(False)
     icon_path_win = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hoplita.png")
     try:

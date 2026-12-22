@@ -1398,6 +1398,7 @@ class _ContactDelegate(QStyledItemDelegate):
 class FederationWidget(QWidget):
     open_session_requested = pyqtSignal(str)
     config_changed = pyqtSignal()
+    contacts_changed = pyqtSignal()
 
     @property
     def _mcp_url(self):
@@ -1691,6 +1692,11 @@ class FederationWidget(QWidget):
         if snap == getattr(self, "_contacts_snapshot", None):
             return
         self._contacts_snapshot = snap
+        who = [(c.get("handle"), c.get("status")) for c in self._contacts]
+        if not data.get("error") and who != getattr(self, "_contacts_who", who):
+            self.contacts_changed.emit()
+        if not data.get("error"):
+            self._contacts_who = who
         self.list.clear()
         if data.get("error"):
             self.list.addItem(QListWidgetItem(f"⚠ {data['error']}"))
