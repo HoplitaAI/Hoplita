@@ -22130,16 +22130,17 @@ def _get_vault_password(note=""):
         from PyQt6.QtWidgets import QApplication, QInputDialog, QLineEdit
         app = QApplication.instance() or QApplication(sys.argv)
         app.setStyleSheet(
-            "QInputDialog, QDialog { background:#0f172a; }"
-            "QLabel { color:#e2e8f0; font-size:13px; }"
-            "QLineEdit { background:#1e293b; color:#e2e8f0; border:1px solid "
-            "#334155; border-radius:6px; padding:6px 10px; }"
-            "QPushButton { background:#3b82f6; color:white; border:none; "
-            "border-radius:6px; padding:6px 16px; font-weight:bold; }"
-            "QPushButton:hover { background:#2563eb; }")
+            "QInputDialog, QDialog { background:#0b1214; }"
+            "QLabel { color:#e6edf7; font-size:13px; }"
+            "QLineEdit { background:#0e171a; color:#e9efee; border:1px solid "
+            "#1d2f36; border-radius:8px; padding:8px 10px; font-size:13px; }"
+            "QLineEdit:focus { border-color:#eecb88; }"
+            "QPushButton { background:transparent; color:#e6edf7; border:1px solid #2a4049; "
+            "border-radius:8px; padding:6px 18px; font-weight:600; }"
+            "QPushButton:hover { background:#131f23; }")
         from PyQt6.QtCore import Qt as _Qt, QTimer as _QT
         dlg = QInputDialog()
-        dlg.setWindowTitle("HOPLITA MCP")
+        dlg.setWindowTitle("HOPLITA")
         dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
         dlg.setWindowFlag(_Qt.WindowType.WindowStaysOnTopHint, True)
 
@@ -22171,9 +22172,16 @@ def _get_vault_password(note=""):
             dlg.setTextValue("")
             dlg.setLabelText(label)
             from PyQt6.QtWidgets import QLabel as _QL
+            dlg.sizeHint()
             for _lb in dlg.findChildren(_QL):
                 _lb.setWordWrap(True)
             dlg.setFixedWidth(460)
+            if sys.platform != "darwin":
+                try:
+                    import sheet
+                    sheet.dress(dlg)
+                except Exception as e:
+                    print(f"[VAULT] plain dialog: {e}", file=sys.stderr)
             ok_pressed = dlg.exec() == 1
             if not ok_pressed:
                 print("❌ " + _t("mcp.vault_cancelled"), file=sys.stderr)
@@ -22181,17 +22189,17 @@ def _get_vault_password(note=""):
             return dlg.textValue()
 
         if not _new:
-            _r = _ask((note + "\n\n" if note else "") + "🔐 " + _t("mcp.vault_prompt_known"))
+            _r = _ask((note + "\n\n" if note else "") + _t("mcp.vault_prompt_known"))
             _dispose()
             return _r
         if _joins:
             import html as _html_mod
             dlg.setWindowTitle(_t("mcp.vault_join_title"))
-            _r = _ask('<p style="color:#93c5fd;font-weight:bold;font-size:15px;">'
+            _r = _ask('<p style="color:#e9efee;font-weight:bold;font-size:15px;">'
                         + _html_mod.escape(_t("mcp.vault_join_head")) + "</p><p>"
                         + _html_mod.escape(_t("mcp.vault_join")) + "</p>"
                         + ('<p style="color:#f87171;">' + _html_mod.escape(note) + "</p>" if note else "")
-                        + "<p>🔐 " + _html_mod.escape(_t("mcp.vault_join_prompt")) + "</p>")
+                        + "<p>" + _html_mod.escape(_t("mcp.vault_join_prompt")) + "</p>")
             _dispose()
             return _r
         import html as _html_mod
@@ -22202,8 +22210,8 @@ def _get_vault_password(note=""):
         _note = note
         while True:
             p1 = _ask(_warn + ('<p style="color:#f87171;">' + _html_mod.escape(_note) + "</p>" if _note else "")
-                      + "<p>🔐 " + _html_mod.escape(_t("mcp.vault_new_prompt")) + "</p>")
-            if p1 and p1 == _ask(_warn + "<p>🔐 " + _html_mod.escape(_t("mcp.vault_again")) + "</p>"):
+                      + "<p>" + _html_mod.escape(_t("mcp.vault_new_prompt")) + "</p>")
+            if p1 and p1 == _ask(_warn + "<p>" + _html_mod.escape(_t("mcp.vault_again")) + "</p>"):
                 _dispose()
                 return p1
             _note = _t("mcp.vault_mismatch")

@@ -6,7 +6,7 @@ from PyQt6.QtCore import QEvent, QRectF, Qt, QVariantAnimation
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (QCalendarWidget, QColorDialog, QDialog, QDialogButtonBox, QFileDialog,
                              QFontDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
-                             QPushButton, QWidget)
+                             QPushButton, QVBoxLayout, QWidget)
 
 import kit
 
@@ -106,6 +106,8 @@ def _host(dlg):
 
 
 def dress(dlg):
+    if isinstance(dlg, QInputDialog):
+        dlg.sizeHint()
     if dlg.property("sheet") or dlg.layout() is None:
         return
     dlg.setProperty("sheet", "1")
@@ -114,6 +116,8 @@ def dress(dlg):
     dlg.setStyleSheet(dlg.styleSheet() + f"""
         QDialog[sheet="1"] {{ background:transparent; border:none; }}
         QDialog[sheet="1"] QLabel {{ background:transparent; }}
+        QDialog[sheet="1"] QPushButton {{ color:{kit.TEXT}; }}
+        QDialog[sheet="1"] QPushButton:disabled {{ color:#5d6d6d; }}
         QDialog[sheet="1"] QSizeGrip {{ image:none; background:transparent; width:16px; height:16px; }}
         QDialog[sheet="1"] QDialogButtonBox, QDialog[sheet="1"] {{ button-layout:3; }}""")
     _Card(dlg).show()
@@ -145,8 +149,8 @@ def dress(dlg):
         box = b.parentWidget()
         R = QDialogButtonBox.ButtonRole
         role = box.buttonRole(b) if isinstance(box, QDialogButtonBox) else None
-        if role == R.YesRole or isinstance(dlg, QMessageBox) and role in (R.NoRole, R.RejectRole):
-            accepts = role == R.YesRole and b.isDefault()
+        if isinstance(dlg, QMessageBox):
+            accepts = len(dlg.buttons()) == 1 or b.isDefault() and role not in (R.NoRole, R.RejectRole)
         else:
             accepts = b.isDefault() or role == R.AcceptRole
         if accepts and not b.styleSheet():
@@ -155,13 +159,64 @@ def dress(dlg):
         kit.calendar(cal)
 
 
+class _Going(QWidget):
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(3)
+        self._at = 0.0
+        self._run = QVariantAnimation(self)
+        self._run.setDuration(1500)
+        self._run.setStartValue(0.0)
+        self._run.setEndValue(1.0)
+        self._run.setLoopCount(-1)
+        self._run.valueChanged.connect(self._to)
+
+    def _to(self, v):
+        self._at = v
+        self.update()
+
+    def showEvent(self, _ev):
+        self._run.start()
+
+    def hideEvent(self, _ev):
+        self._run.stop()
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(kit.LINE2))
+        p.drawRoundedRect(QRectF(self.rect()), 1.5, 1.5)
+        w = self.width() * .28
+        p.setBrush(QColor(kit.ACC))
+        p.setClipRect(self.rect())
+        p.drawRoundedRect(QRectF((self.width() + w) * self._at - w, 0, w, 3), 1.5, 1.5)
+        p.end()
+
+
+def waiting(title, hint):
+    dlg = QDialog()
+    dlg.setWindowTitle(title)
+    v = QVBoxLayout(dlg)
+    v.setSpacing(14)
+    v.addWidget(kit.label(hint, 13, kit.TEXT, 400, True))
+    v.addWidget(_Going())
+    dlg.setFixedWidth(440)
+    if sys.platform != "darwin":
+        dress(dlg)
+        dlg.layout().menuBar().x.hide()
+    dlg.setFixedHeight(dlg.layout().totalHeightForWidth(440))
+    return dlg
+
+
 def _exec(dlg):
-    host = None
-    if not isinstance(dlg, _SYSTEM) and not getattr(dlg, "own_frame", False):
-        host = _host(dlg)
-    if host is None:
+    if isinstance(dlg, _SYSTEM) or getattr(dlg, "own_frame", False):
         return _real(dlg)
     dress(dlg)
+    host = _host(dlg)
+    if host is None:
+        return _real(dlg)
     scrim = _Scrim(host)
     try:
         return _real(dlg)

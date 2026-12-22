@@ -3685,5 +3685,9 @@
   "cron.no_runs": "It has not run yet.",
   "cfg.h.MEMORY.auto_review": "Now and then the background model goes over the memory: it joins repeated lessons, drops rules that no longer hold and proposes changes to facts, which wait for your yes in Memory > Proposals. Off, nothing is tidied by itself.",
   "cfg.h.MEMORY.review_every_hours": "How long between one pass and the next. 7 d is weekly. If the app was closed when it was due, it runs soon after opening.",
-  "cfg.h.MEMORY.review_facts": "How many facts are looked at in each pass. By itself, a third of what is pending, so everything is seen in three passes."
+  "cfg.h.MEMORY.review_facts": "How many facts are looked at in each pass. By itself, a third of what is pending, so everything is seen in three passes.",
+  "alarm.title": "Alarm",
+  "alarm.ok": "Got it",
+  "alarm.open": "Open HOPLITA",
+  "alarm.job": "{name} has finished"
 }

@@ -3685,5 +3685,9 @@
   "cron.no_runs": "Aún no se ha ejecutado.",
   "cfg.h.MEMORY.auto_review": "De vez en cuando el modelo de fondo repasa la memoria: junta lecciones repetidas, quita reglas que ya no valen y propone cambios en los hechos, que esperan tu sí en Memoria > Propuestas. Apagado, nada se ordena solo.",
   "cfg.h.MEMORY.review_every_hours": "Cuánto pasa entre una pasada y la siguiente. 7 d es cada semana. Si la app estaba cerrada cuando tocaba, corre poco después de abrirla.",
-  "cfg.h.MEMORY.review_facts": "Cuántos hechos se miran en cada pasada. Por sí sola, un tercio de lo pendiente, así que en tres pasadas se ve todo."
+  "cfg.h.MEMORY.review_facts": "Cuántos hechos se miran en cada pasada. Por sí sola, un tercio de lo pendiente, así que en tres pasadas se ve todo.",
+  "alarm.title": "Alarma",
+  "alarm.ok": "Entendido",
+  "alarm.open": "Abrir HOPLITA",
+  "alarm.job": "{name} ha terminado"
 }

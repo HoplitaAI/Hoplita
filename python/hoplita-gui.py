@@ -2358,7 +2358,6 @@ class ChatAssistantWindow(QMainWindow):
     def _msg_queue(self, v): self._view_ctx().msg_queue = v
 
     def _wait_for_mcp(self, timeout_s=90):
-        from PyQt6.QtWidgets import QProgressDialog
         from PyQt6.QtCore import Qt as _Qt
         import time as _time
 
@@ -2366,13 +2365,9 @@ class ChatAssistantWindow(QMainWindow):
         if self._mcp_available:
             return
 
-        dlg = QProgressDialog(
-            t("gui.waiting_mcp") + "\n\n" + t("gui.waiting_mcp_hint"),
-            None, 0, 0)
-        dlg.setWindowTitle("HOPLITA")
+        import sheet
+        dlg = sheet.waiting(t("gui.waiting_mcp"), t("gui.waiting_mcp_hint"))
         dlg.setWindowModality(_Qt.WindowModality.ApplicationModal)
-        dlg.setMinimumDuration(0)
-        dlg.setCancelButton(None)
         dlg.setAttribute(_Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         dlg.setWindowFlag(_Qt.WindowType.WindowDoesNotAcceptFocus, True)
         dlg.show()
@@ -2391,8 +2386,10 @@ class ChatAssistantWindow(QMainWindow):
         _gave = os.path.join(hoplita_paths.hoplita_base(), "hoplita-mcp.gaveup")
         _why = ""
         while _time.time() < deadline:
-            _time.sleep(2)
-            _QApp.processEvents()
+            _next = _time.time() + 2
+            while _time.time() < _next:
+                _QApp.processEvents()
+                _time.sleep(0.03)
             self._check_mcp()
             if self._mcp_available:
                 break
@@ -3801,7 +3798,7 @@ class ChatAssistantWindow(QMainWindow):
         box.setInformativeText(message[:500])
         box.setIcon(QMessageBox.Icon.Question)
         yes = box.addButton(t("session.approve"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(t("session.reject"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(box.addButton(t("session.reject"), QMessageBox.ButtonRole.RejectRole))
         box.exec()
         self._approval_boxes.pop(aid, None)
         if box.property("expired"):
@@ -3889,7 +3886,7 @@ class ChatAssistantWindow(QMainWindow):
         box.setText(t("share.incoming_ask", who=sender, noun=noun, name=folder_name))
         box.setIcon(QMessageBox.Icon.Question)
         yes = box.addButton(t("share.accept"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(t("share.reject"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(box.addButton(t("share.reject"), QMessageBox.ButtonRole.RejectRole))
         box.exec()
         if box.clickedButton() != yes:
             return
@@ -4917,17 +4914,25 @@ class ChatAssistantWindow(QMainWindow):
 
     def _on_show_alert(self, title, message):
         _play_alert_sound_global()
-        if self.tray_icon and self.tray_icon.isVisible():
+        seen = self.isActiveWindow() or not QApplication.platformName().startswith("wayland")
+        if self.tray_icon and self.tray_icon.isVisible() \
+                and (getattr(self, "_hands_tab", None) is not None or not seen):
             self.tray_icon.showMessage(title, message, QSystemTrayIcon.MessageIcon.Warning, 15000)
         if getattr(self, "_hands_tab", None) is not None:
             self._hands_deferred_alerts.append((title, message))
             return
-        dlg = QMessageBox(self)
-        dlg.setWindowTitle(f"🔔 {title}")
-        dlg.setText(message)
-        dlg.setIcon(QMessageBox.Icon.Warning)
-        dlg.setStandardButtons(QMessageBox.StandardButton.Ok)
-        dlg.exec()
+        card = getattr(self, "_alarm", None)
+        if card is None:
+            from alarm import AlarmCard
+            card = self._alarm = AlarmCard(t)
+            card.opened.connect(self._come_forward)
+        card.ring(title, message, self if self.isVisible() and not self.isMinimized() else None)
+
+    def _come_forward(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     _hands_tab = None
     _hands_turn_id = ""
@@ -8875,6 +8880,8 @@ enabled = true
                 for e in evs if e.get("type") == "speak_done"))
         lay.addWidget(w)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        import sheet
+        sheet.dress(dlg)
         dlg.show()
 
     def _on_council_ack(self, box):
@@ -18722,7 +18729,7 @@ enabled = true
         elif msg.startswith("/alert "):
             text = msg[7:].strip()
             if text:
-                self.signals.show_alert.emit("🔔 Manual Alert", text)
+                self.signals.show_alert.emit(t("alarm.title"), text)
             else:
                 self.add_message(t("usage.alert"), "system")
         elif msg.startswith("/creds"):
@@ -22313,7 +22320,7 @@ enabled = true
             box.setText(t("cron.purge_confirm"))
             box.setIcon(QMessageBox.Icon.Warning)
             yes = box.addButton(t("btn.yes"), QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(t("btn.no"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(box.addButton(t("btn.no"), QMessageBox.ButtonRole.RejectRole))
             box.exec()
             if box.clickedButton() != yes:
                 return
@@ -22390,7 +22397,7 @@ enabled = true
             except Exception as e:
                 result = f"ERROR delegating to {target}: {e}"; raise
             if alert and result:
-                self.signals.show_alert.emit(f"⏰ CRON {target}", result[:500])
+                self.signals.show_alert.emit(t("alarm.job", name=target), result[:500])
             return result or "no result"
 
         result = ""
@@ -22421,7 +22428,7 @@ enabled = true
         except Exception as e:
             result = f"ERROR: {e}"; raise
         if alert and result:
-            self.signals.show_alert.emit("⏰ CRON Completed", result[:500])
+            self.signals.show_alert.emit(t("alarm.job", name=job.get("name") or "cron"), result[:500])
         if _live_uuid and result:
             self._cron_live_append(_live_uuid, instruction, result)
         return result or "no result"
