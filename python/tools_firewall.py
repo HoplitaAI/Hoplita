@@ -34,7 +34,7 @@ _TICK = next((p for p in (_os.path.join(_HERE, "icons", "tick.svg"),
                           _os.path.join(_HERE, "..", "icons", "tick.svg"))
               if _os.path.exists(p)), "")
 _TICK_CSS = """
-QCheckBox { spacing:0; margin:0 2px 0 0; }
+QCheckBox { spacing:0; margin:0 7px 0 0; }
 QCheckBox::indicator { width:17px; height:17px; border-radius:4px;
                        border:1px solid #2a4049; background:#0b1214; }
 QCheckBox::indicator:hover { border-color:#7aa2e8; }

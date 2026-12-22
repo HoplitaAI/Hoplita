@@ -232,7 +232,8 @@ def draw(job, ctx, project_of=None, wid=None, remember=None):
     remember = (not redraw) if remember is None else remember
     if not redraw:
         wid = create_board(root, {"kind": "commits", "head": last, "base": base}, name, project_of)
-        S.store().plan_put(wid, {"kind": "history", "since": since, "until": until, "parts": []})
+        S.store().plan_put(wid, {"kind": "history", "since": since, "until": until, "parts": [],
+                                 "drawing": True})
         job["whiteboardId"] = wid
     board = Board(wid)
     board.begin(ctx.focus("planning"))

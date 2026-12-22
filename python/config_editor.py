@@ -1559,10 +1559,11 @@ class SettingsPage(QWidget):
         nm = QLineEdit(name)
         nm.setPlaceholderText(self._t("cfg.model_alias"))
         nm.setStyleSheet(
-            f"QLineEdit {{ background:transparent; border:1px solid transparent; border-radius:6px; "
-            f"padding:0 5px; margin-left:-6px; min-height:24px; font-size:14px; font-weight:600; "
-            f"color:{kit.INK}; }} QLineEdit:hover {{ border-color:{kit.LINE3}; }} "
-            f"QLineEdit:focus {{ border-color:{kit.ACC}; background:{kit.RAISED}; }}")
+            f"QLineEdit {{ background:transparent; border:none; border-radius:0; "
+            f"border-bottom:1px solid transparent; padding:0; min-height:24px; font-size:14px; "
+            f"font-weight:600; color:{kit.INK}; }} "
+            f"QLineEdit:hover {{ border-bottom-color:{kit.LINE3}; }} "
+            f"QLineEdit:focus {{ border-bottom-color:{kit.ACC}; }}")
 
         def _fit(_t=""):
             nm.setFixedWidth(min(260, max(50, nm.fontMetrics().horizontalAdvance(
@@ -2234,15 +2235,27 @@ class SettingsPage(QWidget):
             try:
                 r = requests.get(url.rstrip("/") + "/models", headers=headers, timeout=8)
                 if r.status_code != 200:
-                    return {"ok": False, "msg": f"HTTP {r.status_code}"}
+                    why = {401: "cfg.test_key", 403: "cfg.test_key",
+                           404: "cfg.test_path"}.get(r.status_code)
+                    return {"ok": False, "why": why, "msg": f"HTTP {r.status_code}"}
                 names = [m.get("id", "") for m in (r.json().get("data") or [])]
                 return {"ok": True, "n": len(names), "has": (model in names) if model else None,
                         "sample": ", ".join(names[:6])}
+            except requests.exceptions.SSLError as e:
+                return {"ok": False, "msg": str(e)[:120]}
+            except requests.exceptions.Timeout:
+                return {"ok": False, "why": "cfg.test_silent"}
+            except requests.exceptions.ConnectionError as e:
+                gone = "resolve" in str(e).lower() or "getaddrinfo" in str(e).lower()
+                return {"ok": False, "why": "cfg.test_no_host" if gone else "cfg.test_nobody"}
             except Exception as e:
                 return {"ok": False, "msg": str(e)[:120]}
 
         def done(res):
-            if not isinstance(res, dict) or not res.get("ok"):
+            if isinstance(res, dict) and res.get("why"):
+                from urllib.parse import urlsplit
+                say(self._t(res["why"], host=urlsplit(url).netloc or url), kit.RED)
+            elif not isinstance(res, dict) or not res.get("ok"):
                 say(self._t("cfg.test_fail", err=(res or {}).get("msg", "?")), kit.RED)
             elif res.get("has") is False:
                 say(self._t("cfg.test_model_missing", model=model)

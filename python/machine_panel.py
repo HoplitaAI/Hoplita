@@ -11,7 +11,7 @@ _PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 _KEYS = {"turn": "mp.turn", "decode": "mp.decode", "prefill": "mp.prefill", "outside": "mp.outside", "context": "mp.context", "cache": "mp.cache",
          "table": "mp.table", "tools": "mp.tools",
-         "no_tools": "mp.no_tools", "idle": "mp.idle", "working": "mp.working",
+         "no_tools": "mp.no_tools", "idle": "mp.idle", "working": "mp.working", "preparing": "mp.preparing",
          "st_answering": "mp.st_answering", "st_said": "mp.st_said",
          "st_waiting": "mp.st_waiting"}
 
@@ -36,13 +36,20 @@ def fresh_state():
             "seats": [], "tools": [], "ntools": 0}
 
 
+def fresh_turn(t0):
+    return dict(running=True, t0=t0, now="", tools=[], ntools=0,
+                llm_s=0.0, prefill_n=0, prefill_s=0.0, outside_s=None,
+                prefill_approx=False, out_n=0, decode_n=0, decode_s=0.0)
+
+
 def apply_event(st, ev, now=None):
     now = now or time.time()
     et = ev.get("event")
-    if et == "turn_start":
-        st.update(running=True, t0=now, now="", tools=[], ntools=0,
-                  llm_s=0.0, prefill_n=0, prefill_s=0.0, outside_s=None,
-                  prefill_approx=False, out_n=0, decode_n=0, decode_s=0.0)
+    if et == "asked":
+        st.update(fresh_turn(now), asked=True, now="@preparing")
+    elif et == "turn_start":
+        t0 = st.get("t0") if st.get("asked") and st.get("running") else now
+        st.update(fresh_turn(t0), asked=False)
     elif et == "llm_call":
         st["now"] = str(ev.get("model") or "").rsplit("/", 1)[-1]
     elif et == "tokens":
@@ -99,7 +106,7 @@ def apply_event(st, ev, now=None):
                 if s.get("alias") == m:
                     s["state"] = "said"
     elif et in ("reply", "error", "cancelled"):
-        st["running"] = False
+        st["running"] = st["asked"] = False
         for x in st.get("tools") or []:
             x["t"] = x.get("t") or f"{max(0.0, now - (x.get('at') or now)):.1f}s"
         st["last_s"] = round(now - (st.get("t0") or now), 1)

@@ -89,7 +89,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
     if (S.prefill_s > 0 && S.prefill_n > 0) parts.push(`${esc(L.prefill || "reading")} <b>${S.prefill_approx ? "≈" : ""}${Math.round(S.prefill_n / S.prefill_s)}</b> tok/s`);
     if (S.outside_s != null && !S.running) parts.push(`${esc(L.outside || "outside")} <b>${Number(S.outside_s).toFixed(1)}</b> s`);
     $("split").innerHTML = parts.map(p => `<span>${p}</span>`).join("");
-    $("now").textContent = S.now || (S.running ? (L.working || "") : (L.idle || ""));
+    $("now").textContent = (S.now === "@preparing" ? L.preparing : S.now) || (S.running ? (L.working || "") : (L.idle || ""));
     $("nowdot").className = "dot" + (S.running ? " live" : "");
     const sp = (S.spark || []).slice(-36);
     const mx = Math.max(10, ...sp);

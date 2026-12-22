@@ -547,7 +547,7 @@ def draw(job, ctx, project_of=None):
                    "base": (job.get("ref") or "HEAD") + "~1"} if kind == "commit" else
                   {"kind": "commits", "head": "HEAD"})
     wid = create_board(root, target, os.path.basename(root), project_of)
-    S.store().plan_put(wid, {"kind": kind, "parts": []})
+    S.store().plan_put(wid, {"kind": kind, "parts": [], "drawing": True})
     job["whiteboardId"] = wid
     board = Board(wid)
     board.begin(ctx.focus("planning"))
@@ -573,7 +573,7 @@ def draw(job, ctx, project_of=None):
             _safe_insert(board, {"type": "markdown", "markdown": plan["story"]})
         for p in plan["parts"]:
             p["section_id"] = board.insert({"type": "section", "title": p["title"][:120], "children": []})["targetId"]
-        S.store().plan_put(wid, dict(plan, kind=kind))
+        S.store().plan_put(wid, dict(plan, kind=kind, drawing=True))
         briefs, explored = explore_all(ctx, root, pins, plan["parts"], kind, wid, board)
         job["explored"] = explored
         if ctx.cancelled():
@@ -589,6 +589,7 @@ def draw(job, ctx, project_of=None):
         _intro, prose = _write_prose(ctx, plan, briefs)
         for p in plan["parts"]:
             fill_section(board, p, briefs.get(p["id"]) or {}, prose.get(p["id"]))
+        S.store().plan_put(wid, dict(plan, kind=kind))
     finally:
         try:
             board.end()

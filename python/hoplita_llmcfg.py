@@ -419,7 +419,13 @@ def set_value(text, section, key, value):
         new[0] = _keep_inline_comment(lines[k], new[0])
         lines[k:end] = new
         return "\n".join(lines)
-    lines[head + 1:head + 1] = _value_lines(key, value)
+    at = head + 1
+    for n in range(head + 1, len(roles)):
+        if roles[n][0] == "header":
+            break
+        if roles[n][0] in ("key", "cont"):
+            at = n + 1
+    lines[at:at] = _value_lines(key, value)
     return "\n".join(lines)
 
 

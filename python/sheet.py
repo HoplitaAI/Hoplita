@@ -44,7 +44,11 @@ class _Scrim(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(2, 5, 6, int(165 * self._a)))
-        p.drawRoundedRect(QRectF(self.rect()), 14, 14)
+        host = self.parentWidget()
+        frame = host.centralWidget() if hasattr(host, "centralWidget") else None
+        m = getattr(frame, "_margin", 0) if getattr(frame, "_glow_enabled", False) else 0
+        r = getattr(frame, "_radius", 14) if m else 0 if frame is not None else 14
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(m, m, -m, -m), r, r)
         p.end()
 
 

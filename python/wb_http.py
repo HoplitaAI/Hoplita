@@ -87,6 +87,8 @@ def _decorate(snap):
 @router.get("/wb/api/list")
 def wb_list(project: str = None, root: str = None):
     try:
+        import wb_jobs
+        wb_jobs.drop_half_drawn()
         items = None
         if root and not project:
             import wb_tools
@@ -212,6 +214,7 @@ def wb_find(root: str, what: str, ref: str = None, since: str = "", until: str =
     import wb_jobs
     import wb_pipeline as P
     root = os.path.realpath(root.rstrip("/\\"))
+    wb_jobs.drop_half_drawn()
     running = next((j for j in wb_jobs.jobs(root) if j["what"] == what and j["state"] == "running"
                      and (what not in ("incoming", "commit") or (j.get("ref") or None) == (ref or None))
                      and (what != "history" or (j.get("since"), j.get("until")) == (since, until))), None)

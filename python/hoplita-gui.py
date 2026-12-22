@@ -1573,6 +1573,13 @@ class _GlowFrame(QWidget):
         from living import WindowLight
         self.light = WindowLight(self, margin)
         self._rest = None
+        self._corners = [_RoundCorner(self, rt, bt) for rt in (False, True) for bt in (False, True)]
+
+    def round_corners(self, on):
+        for c in self._corners:
+            c.setVisible(on)
+            if on:
+                c.place()
 
     def set_glow_enabled(self, on):
         if on != self._glow_enabled:
@@ -1582,20 +1589,24 @@ class _GlowFrame(QWidget):
     def paintEvent(self, event):
         if not self._glow_enabled:
             return
+        from PyQt6.QtGui import QPainter
+        p = QPainter(self)
+        self.paint_glow(p)
+        p.end()
+
+    def paint_glow(self, p):
         from PyQt6.QtCore import QRectF
         from PyQt6.QtGui import QPainter
         m = self._margin
         content = QRectF(m, m, self.width() - 2 * m, self.height() - 2 * m)
         if content.width() <= 0 or content.height() <= 0:
             return
-        p = QPainter(self)
         dpr = self.devicePixelRatioF()
         if self._rest is None or self._rest.size() != self.size() * dpr:
             self._rest = self._paint_rest(content, dpr)
         p.drawPixmap(0, 0, self._rest)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self.light.paint(p)
-        p.end()
 
     def _paint_rest(self, content, dpr):
         from PyQt6.QtCore import Qt
@@ -1626,6 +1637,56 @@ class _GlowFrame(QWidget):
         p.drawRoundedRect(content, r, r)
         p.end()
         return pix
+
+
+_DEL_BTN = "QPushButton { color: #cd3131; } QPushButton:disabled { color: #5f6f72; }"
+
+
+class _RoundCorner(QWidget):
+
+    def __init__(self, frame, right, bottom):
+        super().__init__(frame)
+        self._frame, self._right, self._bottom = frame, right, bottom
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+
+    def place(self):
+        f = self._frame
+        n = f._radius + 2
+        a = f._margin - 2
+        self.setGeometry(f.width() - a - n if self._right else a,
+                         f.height() - a - n if self._bottom else a, n, n)
+        self.raise_()
+
+    def paintEvent(self, _event):
+        from PyQt6.QtCore import QRectF
+        from PyQt6.QtGui import QPainter, QPainterPath, QPixmap
+        f = self._frame
+        m = f._margin
+        content = QPainterPath()
+        content.addRoundedRect(QRectF(m, m, f.width() - 2 * m, f.height() - 2 * m)
+                               .translated(-self.x(), -self.y()), f._radius, f._radius)
+        dpr = self.devicePixelRatioF()
+        behind = QPixmap(self.size() * dpr)
+        behind.setDevicePixelRatio(dpr)
+        behind.fill(Qt.GlobalColor.transparent)
+        p = QPainter(behind)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.translate(-self.x(), -self.y())
+        f.paint_glow(p)
+        p.resetTransform()
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+        p.fillPath(content, Qt.GlobalColor.black)
+        p.end()
+        out = QPainterPath()
+        out.addRect(QRectF(self.rect()))
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+        p.fillPath(out.subtracted(content), Qt.GlobalColor.black)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+        p.drawPixmap(0, 0, behind)
+        p.end()
 
 
 class _SweepLine(QWidget):
@@ -2101,6 +2162,7 @@ def app_stylesheet():
         QGroupBox {{ border: 1px solid {u['line']}; border-radius: 8px; margin-top: 8px; padding-top: 12px; }}
         QGroupBox::title {{ color: {u['acc']}; subcontrol-origin: margin; left: 10px; padding: 0 4px; }}
         QCheckBox, QRadioButton {{ color: {u['ink']}; background: transparent; }}
+        QCheckBox {{ spacing: 8px; }}
         QCheckBox::indicator {{ width: 16px; height: 16px; }}
         QCheckBox::indicator:unchecked {{ border: 1px solid {u['line3']}; border-radius: 4px; background: {u['panel']}; }}
         QCheckBox::indicator:checked {{ border: 1px solid {u['acc']}; border-radius: 4px; background: {u['acc']}; image: {icon_url('tick_dark.svg')}; }}
@@ -3935,6 +3997,57 @@ class ChatAssistantWindow(QMainWindow):
         if w > self.width():
             self.resize(w, self.height())
 
+    def _fit_screen(self):
+        scr = self.screen()
+        if scr is None or self.isMinimized() or self.isFullScreen():
+            return
+        free = scr.availableGeometry()
+        if getattr(self, "_is_max", False) or self.isMaximized():
+            if sys.platform == "darwin" and self.geometry() != free:
+                self.setGeometry(free)
+            return
+        now = self.geometry()
+        want = now
+        kept = getattr(self, "_roomy_geo", None)
+
+        def like(size):
+            return (abs(now.width() - size.width()) < 25
+                    and abs(now.height() - size.height()) < 25)
+        if kept is not None and (
+                not getattr(self, "_placed", False) or like(self._cut_size)
+                or (like(free) and kept.width() >= now.width() and kept.height() >= now.height())):
+            want = kept
+        w, h = min(want.width(), free.width()), min(want.height(), free.height())
+        x = min(max(want.x(), free.x()), free.x() + free.width() - w)
+        y = min(max(want.y(), free.y()), free.y() + free.height() - h)
+        from PyQt6.QtCore import QRect
+        self._roomy_geo = QRect(want)
+        new = QRect(x, y, w, h)
+        if new != now:
+            self.setGeometry(new)
+        self._cut_size = new.size()
+
+    def _watch_screens(self):
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QApplication
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.setInterval(400)
+
+        def fit():
+            self._fit_screen()
+            self._placed = True
+        self._fit_timer.timeout.connect(fit)
+        app = QApplication.instance()
+
+        def watch(scr):
+            scr.availableGeometryChanged.connect(lambda *_: self._fit_timer.start())
+        for scr in app.screens():
+            watch(scr)
+        app.screenAdded.connect(lambda scr: (watch(scr), self._fit_timer.start()))
+        app.screenRemoved.connect(lambda *_: self._fit_timer.start())
+        self._fit_timer.start()
+
     def _init_ui(self):
         from PyQt6.QtCore import Qt as _Qt
         import mac_dialogs
@@ -3943,6 +4056,8 @@ class ChatAssistantWindow(QMainWindow):
         sheet.install()
         self.setWindowTitle(t("app.title") + " · " + HOPLITA_LABEL)
         self.setWindowFlag(_Qt.WindowType.FramelessWindowHint, True)
+        if sys.platform == "darwin":
+            self.setWindowFlag(_Qt.WindowType.NoDropShadowWindowHint, True)
         self.setAttribute(_Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.resize(1000, 750)
         self._setup_ui()
@@ -5808,11 +5923,12 @@ enabled = true
             self.facts_table.currentItem()))
         del_fact_btn = QPushButton(t("mem.del_fact"))
         del_fact_btn.setIcon(self._svg_icon("trash", UI["red"], 16))
-        del_fact_btn.setStyleSheet("color: #cd3131;")
+        del_fact_btn.setStyleSheet(_DEL_BTN)
         del_fact_btn.clicked.connect(self._delete_selected_fact)
         facts_btns.addWidget(edit_fact_btn)
         facts_btns.addWidget(del_fact_btn)
         self._facts_row_btns = (edit_fact_btn, del_fact_btn)
+        self._lit_by_selection(self.facts_table, edit_fact_btn, del_fact_btn)
         facts_btns.addStretch()
         fl.addLayout(facts_btns)
         sub.addTab(facts_w, t("tabs.facts"))
@@ -5840,9 +5956,10 @@ enabled = true
         less_btns = QHBoxLayout()
         del_less_btn = QPushButton(t("mem.del_lesson"))
         del_less_btn.setIcon(self._svg_icon("trash", UI["red"], 16))
-        del_less_btn.setStyleSheet("color: #cd3131;")
+        del_less_btn.setStyleSheet(_DEL_BTN)
         del_less_btn.clicked.connect(self._delete_selected_lesson)
         less_btns.addWidget(del_less_btn)
+        self._lit_by_selection(self.lessons_table, del_less_btn)
         less_btns.addStretch()
         ll.addLayout(less_btns)
         sub.addTab(less_w, t("tabs.lessons"))
@@ -6011,6 +6128,21 @@ enabled = true
             else:
                 orig(widget, event)
         return handler
+
+    @staticmethod
+    def _lit_by_selection(lst, *buttons):
+        from PyQt6 import sip
+
+        def lit():
+            if sip.isdeleted(lst):
+                return
+            on = bool(lst.selectedItems())
+            for b in buttons:
+                b.setEnabled(on)
+        lst.itemSelectionChanged.connect(lit)
+        lst.model().modelReset.connect(lit)
+        lst.model().rowsRemoved.connect(lit)
+        lit()
 
     def _delete_selected_fact(self):
         facts = [i.data(Qt.ItemDataRole.UserRole)
@@ -15162,6 +15294,7 @@ enabled = true
                 self._outer_layout.setContentsMargins(0, 0, 0, 0)
             if isinstance(cw, _GlowFrame):
                 cw.set_glow_enabled(False)
+                cw.round_corners(False)
             inner.clearMask()
             return
         if self._outer_layout is not None:
@@ -15171,10 +15304,12 @@ enabled = true
             cw.set_glow_enabled(True)
         from PyQt6.QtCore import QRectF
         from PyQt6.QtGui import QPainterPath, QRegion
-        r = self._CORNER_RADIUS
+        r = self._CORNER_RADIUS - 3
         path = QPainterPath()
         path.addRoundedRect(QRectF(inner.rect()), r, r)
         inner.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        if isinstance(cw, _GlowFrame):
+            cw.round_corners(True)
         cw.update()
 
     def resizeEvent(self, event):
@@ -20884,6 +21019,7 @@ enabled = true
             if (getattr(_c, "conv", None) or {}).get("guests"):
                 payload["conv"] = _c.conv["id"]
                 payload["conv_author"] = getattr(_c, "conv_author", "") or ""
+            self._mp_feed(tab, {"event": "asked"})
             with requests.post(f"{self._tab_url(_c)}/agent/turn", json=payload,
                                headers=self._tab_headers(_c),
                                stream=True, timeout=(10, timeout + 60)) as r:
@@ -21300,6 +21436,8 @@ enabled = true
                 self.thread_msg(t("msg.llm_net_err", e=e), "error")
             raise
         finally:
+            if (getattr(self, "_mp_states", {}).get(tab) or {}).get("running"):
+                self._mp_feed(tab, {"event": "cancelled"})
             if _c is not None and getattr(_c, "turn_resp", None) is not None:
                 _c.turn_resp = None
             self._tls.council_tab = None
@@ -22954,9 +23092,11 @@ def main():
 
     window = ChatAssistantWindow()
     window.resize(1450, 860)
-    window._normal_geo = window.geometry()
     window._is_max = False
+    window._fit_screen()
+    window._normal_geo = window.geometry()
     window.show()
+    window._watch_screens()
     window.raise_()
     window.activateWindow()
     if sys.platform == "darwin":

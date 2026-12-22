@@ -82,6 +82,24 @@ def start(root, what, alias="", whiteboard=None, blocked=(), remote_ok=False, re
     return _public(job)
 
 
+_SWEPT = {"done": False}
+
+
+def drop_half_drawn():
+    with _LOCK:
+        if _SWEPT["done"]:
+            return []
+        _SWEPT["done"] = True
+        alive = {j.get("whiteboardId") for j in _JOBS.values() if j["state"] == "running"}
+    import wb_store as S
+    st = S.store()
+    gone = [w for w in st.ids()
+            if w not in alive and (st.plan_get(w) or {}).get("drawing")]
+    for w in gone:
+        st.command({"type": "delete", "reviewId": w})
+    return gone
+
+
 def _run(job):
     try:
         job["reply"] = _RUNNER["fn"](job) or ""
