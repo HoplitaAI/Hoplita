@@ -156,7 +156,7 @@ h1{margin:6px 0 2px;font:600 22px/1.2 var(--sans);letter-spacing:-.015em;max-wid
 "use strict";
 let L = {}, M = null, D = null;          // labels, machine snapshot, derived model
 let mode = "live", cursor = 0, speed = 1, playLast = 0, tab = "hi", sel = null, scope = null, hover = null;
-let zoom = 1, pan = 0, drag = null, dirty = true;
+let zoom = 1, pan = 0, drag = null, dirty = true, follow = true;
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const cv = $("cv"), cx = cv.getContext("2d"), fx = $("fx"), fc = fx.getContext("2d"), lk = $("link"), lx = lk.getContext("2d");
@@ -239,15 +239,31 @@ function derive(){
 
 // ── time → x: every turn its stretch, the idle between turns folded ─────
 let segs = [];
+// Left alone (follow), a long conversation shows its last turns at a size
+// that reads and goes with the one that runs, or with the replay; a zoom, a
+// drag or the whole-session button lets go of that.
+const SHOWN = 6;
 function layoutX(W){
-  const x0 = 150, x1 = W - 40, gap = 26;
-  const ts = D.turns;
+  const ts = D.turns, room = W - 190, x0 = 150, x1 = W - 40;
+  const gap = ts.length > 1 ? Math.min(26, (follow ? 26 : Math.max(2, room * .3 * zoom / (ts.length - 1)))) : 26;
   if (!ts.length) { segs = []; return; }
   const ws = ts.map(t => Math.max(1, Math.sqrt(Math.max(0.5, t.end - t.start))));
   const sum = ws.reduce((a, b) => a + b, 0);
+  if (follow) {
+    zoom = 1; pan = 0;
+    if (ts.length > SHOWN) {
+      const last = ws.slice(-SHOWN).reduce((a, b) => a + b, 0);
+      zoom = ((room - gap * (SHOWN - 1)) * sum / last + gap * (ts.length - 1)) / room;
+    }
+  }
   const avail = Math.max(60, (x1 - x0) * zoom - gap * (ts.length - 1));
   let x = x0 - pan;
   segs = ts.map((t, i) => { const w = avail * ws[i] / sum; const s = {a: t.start, b: Math.max(t.end, t.start + .001), xa: x, xb: x + w}; x += w + gap; return s; });
+  if (follow && zoom > 1) {
+    // the present stands at the right edge, never before the first turn's own screen
+    pan = Math.max(0, Math.min(x - gap - x1, X(curT()) - (mode === "live" ? x1 : x0 + room * .7)));
+    for (const s of segs) { s.xa -= pan; s.xb -= pan; }
+  }
 }
 function X(t){
   if (!segs.length) return 150;
@@ -368,9 +384,9 @@ function paint(){
 // ── what moves: on its own canvas over the drawing, which stays put ─────
 // A thing that happens travels: its light leaves what caused it and arrives
 // as a flash; what fails breaks. A model at work gathers light and lets it
-// go. At rest the last turn's story runs through its own lines now and then.
+// go. At rest the story on screen runs through its own lines now and then.
 let still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let lit = -1, runs = [], bursts = [], sparks = [], drift = 0, storyAt = 0, fxT = 0;
+let lit = -1, litT = 0, runs = [], bursts = [], sparks = [], drift = 0, storyAt = 0, fxT = 0;
 const colOf = n => n.kind === "fail" ? COL.fail : n.kind === "call" || n.kind === "ok" ? n.col : COL[n.kind] || "#cfe0ff";
 function spot(col, x, y, size, a){ if (a <= 0.01) return; fc.globalAlpha = Math.min(1, a); fc.drawImage(sprite(col), x - size / 2, y - size / 2, size, size); }
 function spray(p, col, n, v, life){ for (let i = 0; i < n && sparks.length < 700; i++) { const a = Math.random() * 6.283, s = v * (.3 + .7 * Math.random()); sparks.push({x: p.x, y: p.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: life * (.5 + .5 * Math.random()), col}); } }
@@ -385,18 +401,19 @@ function arrive(n, soft){
 // the nodes that appeared since the last drawing
 function news(){
   const T = curT(); let n = 0; while (n < D.nodes.length && D.nodes[n].t <= T) n++;
-  if (lit >= 0 && n > lit && mode !== "scrub" && !still)
-    for (const nd of D.nodes.slice(Math.max(lit, n - 40), n)) {
+  if (lit >= 0 && mode !== "scrub" && !still)
+    for (const nd of D.nodes.slice(Math.max(0, n - 40), n)) {
+      if (nd.t <= litT) continue;
       if (nd.parent) runs.push({a: keyOf(nd.parent), n: nd, b: keyOf(nd), t: 0, d: .42, soft: false}); else arrive(nd);
     }
-  lit = n;
+  lit = n; litT = n ? D.nodes[n - 1].t : 0;
 }
-// the last turn again, in its own order and pace
+// what is on screen again, in its own order: the light crosses the drawing
+// from its first turn to its last, whatever the zoom and however many there are
 function story(){
-  const tr = D.turns[D.turns.length - 1]; if (!tr) return;
-  const own = D.nodes.filter(n => n.turn === tr && n.parent).slice(-140), span = Math.max(.001, tr.end - tr.start);
-  for (const n of own) runs.push({a: keyOf(n.parent), n, b: keyOf(n), t: -2.6 * (n.t - tr.start) / span - .25, d: .5, soft: true});
-  arrive(tr, true);
+  let own = D.nodes.filter(n => { const p = n.parent && posCache.get(n); return p && p.x > 139 && p.x < W; });
+  const step = Math.max(1, own.length / 170); own = own.filter((n, i) => Math.floor(i / step) !== Math.floor((i - 1) / step));
+  for (const n of own) runs.push({a: keyOf(n.parent), n, b: keyOf(n), t: -4 * (posCache.get(n).x - 139) / Math.max(1, W - 139) - .25, d: .6, soft: true});
 }
 function living(ts){
   const dt = Math.min(.1, (ts - fxT) / 1000); fxT = ts;
@@ -797,7 +814,7 @@ function nodeAt(x, y){
 }
 $("stage").addEventListener("mousemove", e => {
   const r = $("stage").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-  if (drag) { pan = Math.max(0, drag.pan - (x - drag.x)); dirty = true; return; }
+  if (drag) { if (Math.abs(x - drag.x) > 4) follow = false; if (!follow) pan = Math.max(0, drag.pan - (x - drag.x)); dirty = true; return; }
   const n = nodeAt(x, y); if (n !== hover) { hover = n; dirty = true; }
   const tip = $("tip");
   if (n) {
@@ -814,14 +831,23 @@ window.addEventListener("mouseup", e => {
   const moved = Math.abs(x - drag.x) > 4; drag = null;
   if (!moved) { const n = nodeAt(x, y); if (n) { sel = n; scope = scopeOf(n); rebind(); tab = "det"; tabs(); side(true); dirty = true; } }
 });
-$("stage").addEventListener("wheel", e => { e.preventDefault(); const f = e.deltaY < 0 ? 1.18 : 1 / 1.18; zoom = Math.min(30, Math.max(1, zoom * f)); if (zoom === 1) pan = 0; dirty = true; }, {passive: false});
-$("zin").onclick = () => { zoom = Math.min(30, zoom * 1.4); dirty = true; };
-$("zout").onclick = () => { zoom = Math.max(1, zoom / 1.4); if (zoom === 1) pan = 0; dirty = true; };
-$("zfit").onclick = () => { zoom = 1; pan = 0; dirty = true; };
+// what is under the pointer stays under it
+function zoomBy(f, x){
+  follow = false;
+  const was = zoom, most = Math.max(30, D ? D.turns.length * 2 : 0);
+  zoom = Math.min(most, Math.max(1, zoom * f));
+  pan = zoom === 1 ? 0 : Math.max(0, (pan + x - 150) * zoom / was - (x - 150));
+  dirty = true;
+}
+$("stage").addEventListener("wheel", e => { e.preventDefault(); const r = $("stage").getBoundingClientRect(); zoomBy(e.deltaY < 0 ? 1.18 : 1 / 1.18, e.clientX - r.left); }, {passive: false});
+$("zin").onclick = () => { zoomBy(1.4, W / 2); };
+$("zout").onclick = () => { zoomBy(1 / 1.4, W / 2); };
+// the whole session, and again the last turns
+$("zfit").onclick = () => { follow = !follow; zoom = 1; pan = 0; dirty = true; };
 $("play").onclick = () => { if (mode === "play") { mode = "scrub"; } else { if (mode !== "scrub" || cursor >= D.tEnd - D.t0 - .01) cursor = 0; mode = "play"; playLast = 0; } dirty = true; kick(); };
 $("turnbtn").onclick = () => {
   if (!D || !D.turns.length) return;
-  const t = D.turns[D.turns.length - 1]; const segIdx = D.turns.length - 1;
+  follow = false; const t = D.turns[D.turns.length - 1]; const segIdx = D.turns.length - 1;
   layoutX(W); const s = segs[segIdx]; if (s) { zoom = Math.max(1, (W - 190) / Math.max(40, (s.xb - s.xa) / zoom)); layoutX(W); pan = Math.max(0, segs[segIdx].xa - 160 + pan); }
   cursor = t.start - D.t0; mode = "play"; playLast = 0; dirty = true; kick();
 };
@@ -842,12 +868,17 @@ window.cvLabels = function(json){
   dirty = true; kick();
 };
 window.cvStill = function(on){ still = !!on; fc.clearRect(0, 0, W, H); runs = []; bursts = []; sparks = []; dirty = true; kick(); };
-window.cvLight = function(){ return {still, runs: runs.length, bursts: bursts.length, sparks: sparks.length, lit, paintCost}; };
+window.cvLight = function(){ return {still, runs: runs.length, bursts: bursts.length, sparks: sparks.length, lit, paintCost,
+  shown: segs.length ? [segs.findIndex(s => s.xb > 140), segs.length - 1 - [...segs].reverse().findIndex(s => s.xb <= W - 20)] : []}; };
 window.cvState = function(json){
-  const prev = M && M.log && M.log.length ? M.log[0].t : null;
+  const was = M && M.log && M.log.length ? [M.log[0].t, M.log[M.log.length - 1].t] : null;
   M = typeof json === "string" ? JSON.parse(json) : json;
   const first = M.log && M.log.length ? M.log[0].t : null;
-  if (first !== prev) { sel = null; scope = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; marksKey = ""; lit = -1; runs = []; bursts = []; sparks = []; storyAt = 0; }
+  // a long conversation's log loses its oldest lines as it grows: one that
+  // begins inside the log before it is the same conversation, further on
+  const same = was && first != null && first >= was[0] && first <= was[1];
+  if (same) cursor = Math.max(0, cursor - (first - was[0]));
+  else { sel = null; scope = null; hover = null; if (mode !== "play") { mode = "live"; cursor = 0; } zoom = 1; pan = 0; follow = true; marksKey = ""; lit = -1; runs = []; bursts = []; sparks = []; storyAt = 0; }
   rederive(); dirty = true; kick();
 };
 resize();

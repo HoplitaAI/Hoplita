@@ -812,16 +812,13 @@ you keep coming back to never sinks under a thousand passing chats.
 
 ## The machine over the transcript
 
-**Machine** on the federation line slides an instrument over the transcript, from its right
-edge, that shows what
-the active tab is doing as it does it. A dial: every tool the tab has used
-is a slot around the arc with its count, the model's own rounds the first
-slot, and the needle swings to whatever is running now, with its arguments
-and its clock under the dial; every slot's name is painted whole, smaller
-when the pane is narrow, never cut; at the bottom, the turn's line and the
-totals (calls, failed, time in tools, open). Repeats count in their slot,
-and when nothing runs nothing moves and no frame is painted. Its width and
-whether it is shown are remembered.
+**Machine**, over the chat, turns the page into the active tab's work as it
+happens: lanes for its turns, model calls, sub-agents, tools and how each
+ended, every point hung from what caused it, with a replay, a log and the
+tokens, speed, context and time in tools below. A long conversation shows its
+last turns and goes with the one that runs; **⤢** shows the whole session and,
+pressed again, the last turns; the wheel zooms where the pointer is and a drag
+moves along. Where there is no web view to draw it, a dial takes its place.
 
 ## The CODE tab — a real repo, not a chat about files
 

@@ -7488,7 +7488,11 @@ enabled = true
         self._chat_split.setChildrenCollapsible(False)
         self._chat_split.setHandleWidth(6)
         self._chat_split.setStyleSheet("QSplitter::handle { background:#0b1214; }")
-        self._chat_split.addWidget(self._chat_views)
+        self._curtain_host = QWidget()
+        _ch = QVBoxLayout(self._curtain_host)
+        _ch.setContentsMargins(0, 0, 0, 0)
+        _ch.addWidget(self._chat_views)
+        self._chat_split.addWidget(self._curtain_host)
         self.machine_panel = None
         self._mp_states = {}
         try:
@@ -7501,7 +7505,6 @@ enabled = true
         except Exception as e:
             print(f"[machine panel] unavailable: {e}", file=sys.stderr)
         _cp.addWidget(self._chat_split, 1)
-        self._curtain_host = _chat_page
         self._curtains = {}
         try:
             self._machine_on = str(QSettings("hoplita", "hoplita").value("machine/visible", "0")) == "1"
@@ -8413,22 +8416,22 @@ enabled = true
 
     def _curtains_place(self):
         host = getattr(self, "_curtain_host", None)
-        views = getattr(self, "_chat_views", None)
-        if host is None or views is None:
+        if host is None or getattr(self, "_chat_views", None) is None:
             return
-        top = views.mapTo(host, QPoint(0, 0))
-        x = top.x() + views.width()
-        h = views.height()
+        x, h = host.width(), host.height()
         for wd in (self.machine_view, getattr(self, "dashboard", None),
                    getattr(self, "turn_view", None)):
             rec = self._curtains.get(wd) if wd is not None else None
             if rec is None or not rec["open"]:
                 continue
-            x -= rec["w"]
+            if x < min(rec["w"], wd.minimumSizeHint().width(), host.width()):
+                x = host.width()
+            w = min(rec["w"], x)
+            x -= w
             if rec["anim"] is not None:
-                wd.resize(rec["w"], h)
+                wd.resize(w, h)
             else:
-                wd.setGeometry(x, top.y(), rec["w"], h)
+                wd.setGeometry(x, 0, w, h)
             rec["grip"].setGeometry(0, 0, 6, h)
             rec["grip"].raise_()
             wd.raise_()
@@ -8478,7 +8481,7 @@ enabled = true
         rec = self._curtains.get(widget)
         if rec is None:
             return
-        room = max(300, self._curtain_host.width() - 300)
+        room = max(300, self._curtain_host.width())
         least = max(240, widget.minimumSizeHint().width())
         rec["w"] = max(least, min(int(new_w), room))
         self._curtains_place()

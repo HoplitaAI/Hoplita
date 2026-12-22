@@ -42,6 +42,7 @@ class _Pane(QWidget):
         else:
             f.setPixelSize(12)
         self.text.setFont(f)
+        self.text.setMinimumHeight(24)
         lay.addWidget(self.title)
         lay.addWidget(self.text, 1)
 
@@ -289,7 +290,7 @@ class TurnView(QWidget):
         self.setObjectName("turnView")
         self.setMinimumWidth(300)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-        self.setAutoFillBackground(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"#turnView {{ background:{PANEL}; }}")
         self._rid = 0
         self._shown = 0
