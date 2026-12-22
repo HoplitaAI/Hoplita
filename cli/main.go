@@ -1146,7 +1146,7 @@ func main() {
 				if active == "" {
 					active = "base"
 				}
-				fmt.Printf("🧠 %s\n", tr("model.active", "name", active))
+				fmt.Printf("%s\n", tr("model.active", "name", active))
 				fmt.Printf("   base [API] = %s\n", cfg.Model)
 				if len(cfg.Pool) > 0 {
 					fmt.Println(tr("model.pool_list"))
@@ -1158,14 +1158,14 @@ func main() {
 				}
 			} else if arg == "base" || arg == "default" {
 				chatModelOverride = ""
-				fmt.Printf("🧠 %s\n", tr("model.switched_base", "model", baseCfg.Model))
+				fmt.Printf("%s\n", tr("model.switched_base", "model", baseCfg.Model))
 				cfg = baseCfg
 			} else if m, ok := baseCfg.Pool[arg]; ok {
 				chatModelOverride = arg
 				cfg = cfgWithModel(baseCfg, arg)
 				cfg.modelFixed = true
 				cfg.MultiNumCtx = contextLimitFor(cfg)
-				fmt.Printf("🧠 %s\n", tr("model.switched", "name", arg, "model", m.Model))
+				fmt.Printf("%s\n", tr("model.switched", "name", arg, "model", m.Model))
 			} else {
 				names := make([]string, 0, len(baseCfg.Pool))
 				for n := range baseCfg.Pool {

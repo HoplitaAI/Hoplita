@@ -360,6 +360,7 @@ class _ChildPackDialog(QDialog):
             "border-radius:8px; margin-top:8px; padding:10px; font-weight:bold; }"
             "QGroupBox::title { subcontrol-origin:margin; left:10px; padding:0 4px; }")
         cg = QHBoxLayout(cap_box)
+        cg.setSpacing(16)
         have = set(pack.get("capabilities") or [])
         self.caps = {}
         for c, _label, _tip in self.CAPABILITIES:

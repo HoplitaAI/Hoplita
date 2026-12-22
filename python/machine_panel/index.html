@@ -98,7 +98,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
       return `<i style="height:${v == null ? 4 : Math.max(6, 100 * v / mx)}%;opacity:${v == null ? .25 : .85}"></i>`;
     }).join("");
     const pt = S.prompt || 0, lim = S.limit || 0;
-    $("ctxn").textContent = pt ? (k(pt) + (lim ? " / " + k(lim) : "")) : "—";
+    $("ctxn").textContent = pt ? ((S.prompt_est ? "~" : "") + k(pt) + (lim ? " / " + k(lim) : "")) : "—";
     $("ctxm").style.width = (lim ? Math.min(100, 100 * pt / lim) : 0) + "%";
     // what the server took from its cache for the last call: tokens, and
     // how much of the prompt that was

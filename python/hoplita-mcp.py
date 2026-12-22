@@ -225,11 +225,12 @@ def _context_overflow_of(text):
 
 
 _REPLY_FLOOR = 8192
+_SUMMARY_FLOOR = 2048
 
 
-def _reply_that_fits(prompt, reply, window, margin=256):
+def _reply_that_fits(prompt, reply, window, margin=256, floor=_REPLY_FLOOR):
     room = int(window) - int(prompt) - margin
-    if room >= min(int(reply), _REPLY_FLOOR):
+    if room >= min(int(reply), floor):
         return min(int(reply), room)
     return None
 
@@ -3225,7 +3226,7 @@ def _learn_token_ratio(base_url, model, messages, tools, usage):
     _CHARS_PER_TOKEN[key] = r if old is None else old * 0.7 + r * 0.3
 
 
-def _check_fits(base_url, api_key, model, messages, tools, max_tokens):
+def _check_fits(base_url, api_key, model, messages, tools, max_tokens, floor=_REPLY_FLOOR):
     window = _ollama_window(base_url, api_key, model)
     ollama = window > 0
     if not ollama:
@@ -3238,11 +3239,14 @@ def _check_fits(base_url, api_key, model, messages, tools, max_tokens):
         reply = min(reply, window // 2)
     if prompt + reply <= window:
         return None
-    fits = _reply_that_fits(prompt, reply, window)
+    fits = _reply_that_fits(prompt, reply, window, floor=floor)
     if fits:
         return fits
     fixed = _prompt_tokens_ahead(
-        base_url, model, [m for m in messages if m.get("role") == "system"], tools,
+        base_url, model,
+        [dict(m, content=m["content"].split(_SUMMARY_MARK + " — ", 1)[0])
+         if isinstance(m.get("content"), str) else m
+         for m in messages if m.get("role") == "system"], tools,
         optimistic=True)
     if ollama and fixed + reply > window:
         raise PromptCannotFit(
@@ -3252,7 +3256,7 @@ def _check_fits(base_url, api_key, model, messages, tools, max_tokens):
             f"window — 32768 or more — in the Ollama app (Settings → Context "
             f"length) or with OLLAMA_CONTEXT_LENGTH=32768 where Ollama starts, "
             f"then restart Ollama.")
-    if not ollama and fixed + _REPLY_FLOOR > window:
+    if not ollama and fixed + floor > window:
         raise PromptCannotFit(
             f"{model} runs with a {window}-token window, and HOPLITA's "
             f"instructions and tools alone are about {fixed} tokens: no "
@@ -3535,7 +3539,8 @@ def _client_timings(clock, usage):
 
 def _llm_chat_with_tools(messages, tools, timeout=None,
                          base_url=None, api_key=None, model=None,
-                         temperature=None, max_tokens=None, extra=None):
+                         temperature=None, max_tokens=None, extra=None,
+                         reply_floor=_REPLY_FLOOR):
     if not getattr(_REVIEWING, "on", False):
         global _LAST_TURN_LLM
         _LAST_TURN_LLM = time.time()
@@ -3607,7 +3612,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
                 payload[_k] = _v
         _extra_used = bool(_sent_extra)
     _fits = _check_fits(base_url, api_key, model, messages, tools,
-                        payload["max_tokens"])
+                        payload["max_tokens"], reply_floor)
     if _fits:
         payload["max_tokens"] = _fits
     r = _chat_post(base_url, payload, headers, timeout)
@@ -3644,7 +3649,7 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
         r = _chat_post(base_url, payload, headers, timeout)
     if r.status_code != 200:
         _ov = _context_overflow_of(r.text or "")
-        _fit = _reply_that_fits(*_ov) if _ov else None
+        _fit = _reply_that_fits(*_ov, floor=reply_floor) if _ov else None
         if _fit:
             print(f"[LLM] reply reserve {_ov[1]} does not fit {model}'s window "
                   f"({_ov[2]}) after a {_ov[0]}-token prompt: asking for {_fit}.",
@@ -15297,6 +15302,7 @@ def call_tool(req: ToolCallReq):
             _TURN_SESSION.project = _req_proj
         with _AGENT_TURNS_LOCK:
             _turn_cancel = _AGENT_TURNS.get((getattr(req, "turn_id", "") or "").strip())
+            _turn_facts = dict(_AGENT_TURN_FACTS.get(req.turn_id) or {})
         hoplita_background.CURRENT.job = (getattr(req, "background_job", "") or "").strip()
         _kill_key = ((getattr(req, "turn_id", "") or "").strip()
                      if _turn_cancel is not None and not hoplita_background.CURRENT.job
@@ -15304,7 +15310,7 @@ def call_tool(req: ToolCallReq):
         try:
             with hoplita_kill.enter(_kill_key), _orchestration_ctx(OrchestrationCtx(
                     cancel=_turn_cancel.is_set if _turn_cancel is not None else None,
-                    turn_id=_call_turn)):
+                    turn_id=_call_turn, **_turn_facts)):
                 import fed_agent as _fa
                 result = (_fa.args_contract_complaint(req.tool, req.arguments,
                                                    TOOL_PARAMS.get(req.tool))
@@ -17992,6 +17998,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from typing import Optional, List, Dict, Any
 
 _AGENT_TURNS = {}
+_AGENT_TURN_FACTS = {}
 _AGENT_TURNS_LOCK = threading.Lock()
 _AGENT_TOOL_WAITS = {}
 _AGENT_TOOL_WAITS_LOCK = threading.Lock()
@@ -18154,7 +18161,8 @@ def _agent_turn_events(req):
         _cb, _ck, _cm = ((ep["base_url"], ep.get("api_key"), ep["model"])
                          if ep.get("base_url") and ep.get("model") else _resolve_endpoint("API"))
         llm_override = (lambda m, tl, max_tokens=None: _llm_chat_with_tools(
-            m, tl, base_url=_cb, api_key=_ck, model=_cm, max_tokens=max_tokens))
+            m, tl, base_url=_cb, api_key=_ck, model=_cm, max_tokens=max_tokens,
+            reply_floor=_SUMMARY_FLOOR))
     elif ep.get("base_url") and ep.get("model"):
         llm_override = (lambda m, tl, max_tokens=None: _llm_chat_with_tools(
             m, tl, base_url=ep["base_url"], api_key=ep.get("api_key"),
@@ -18217,6 +18225,11 @@ def _agent_turn_events(req):
         unattended=req.unattended, turn_id=turn_id,
         code_project=req.code_project, blocked=req.blocked_tools,
         local_only=req.local_only)
+    with _AGENT_TURNS_LOCK:
+        _AGENT_TURN_FACTS[turn_id] = {
+            "endpoint": ep, "unattended": req.unattended,
+            "code_project": req.code_project, "blocked": req.blocked_tools,
+            "local_only": req.local_only}
 
     def _worker():
         _set_turn_session(req.session_uuid or "", req.code_project or "",
@@ -18433,6 +18446,7 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
             cancel_ev.set()
             with _AGENT_TURNS_LOCK:
                 _AGENT_TURNS.pop(turn_id, None)
+                _AGENT_TURN_FACTS.pop(turn_id, None)
             _unread = fed_agent.forget_turn(turn_id)
             if _unread and not _was_stopped:
                 try:
@@ -19848,7 +19862,7 @@ def _summarise_lines(lines, summary="", ep=None):
                 raw = _llm_chat_with_tools(
                     _msgs, None, temperature=0.3, timeout=_compact_timeout(),
                     base_url=ep.get("base_url"), api_key=ep.get("api_key"),
-                    model=ep.get("model"))
+                    model=ep.get("model"), reply_floor=_SUMMARY_FLOOR)
                 _m = raw.get("message") or {}
                 _part = _strip_think(_m.get("content", "") or "")
                 _reason = _m.get("reasoning_content", "") or _m.get("reasoning", "") or ""
@@ -19881,9 +19895,15 @@ def memory_compact(req: MemoryCompactReq):
     import fed_agent as _fa
     cut = max(1, len(hist) - keep)
     _floor = max(1, len(hist) - keep * 4)
-    while cut > _floor and not (hist[cut].get("role") == "user"
-                                and _fa.user_said(hist[cut])):
+    def _asked(i):
+        return hist[i].get("role") == "user" and _fa.user_said(hist[i])
+    _want = cut
+    while cut > _floor and not _asked(cut):
         cut -= 1
+    if not _asked(cut):
+        cut = next((i for i in range(_want + 1, len(hist)) if _asked(i)), _want)
+        while cut < len(hist) and hist[cut].get("role") == "tool":
+            cut += 1
     old, recent = hist[:cut], hist[cut:]
 
     prior, first_ts, n_prior = "", "", 0
@@ -19908,10 +19928,16 @@ def memory_compact(req: MemoryCompactReq):
     ep = req.endpoint or {}
     summary = (prior or "").strip()
     _fail_why = ""
-    if (getattr(req, "summary", "") or "").strip():
-        summary = req.summary.strip()
+    _max_sum = max(_SUMMARY_FLOOR, _estimate_prompt_tokens(
+        [{"content": prior}, {"content": dump}]))
+    _too_long = lambda s_: _estimate_prompt_tokens([{"content": s_}]) > _max_sum
+    _given = (getattr(req, "summary", "") or "").strip()
+    if _given and not _too_long(_given):
+        summary = _given
     else:
         summary, _fail_why = _summarise_lines(_lines, summary, ep)
+        if summary and _too_long(summary):
+            summary, _fail_why = "", "the summary came out longer than what it replaces"
     if not summary.strip():
         return {"compacted": False, "messages": hist,
                 "why": _fail_why or "summary failed"}

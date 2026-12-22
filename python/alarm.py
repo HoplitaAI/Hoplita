@@ -1,4 +1,5 @@
 import re
+import sys
 import time
 
 from PyQt6.QtCore import QEvent, QRectF, QSize, Qt, QVariantAnimation, pyqtSignal
@@ -177,17 +178,19 @@ class AlarmCard(QWidget):
         self.opened.emit()
 
     def _place(self, over):
+        mid = sys.platform == "darwin"
+        across = lambda w, edge: (w - self.width()) // 2 if mid else w - self.width() - edge
         if self._in is not None:
-            self.move(max(0, self._in.width() - self.width() - 28), 62)
+            self.move(max(0, across(self._in.width(), 28)), 62)
             return
         if over is not None:
             g = over.geometry()
-            self.move(g.right() - self.width() - 28, g.top() + 62)
+            self.move(g.left() + across(g.width(), 28), g.top() + 62)
             return
         s = QGuiApplication.primaryScreen()
         if s is not None:
             g = s.availableGeometry()
-            self.move(g.right() - self.width() - 20, g.top() + 20)
+            self.move(g.left() + across(g.width(), 20), g.top() + 20)
 
     def eventFilter(self, obj, ev):
         if obj is self._in and ev.type() == QEvent.Type.Resize:

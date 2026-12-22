@@ -1011,7 +1011,6 @@ class WorkerSignals(QObject):
     run_job_tab = pyqtSignal(dict)
     sticky_changed = pyqtSignal(str)
     token_usage = pyqtSignal(str, int)
-    token_first = pyqtSignal(str, int, int)
     session_event = pyqtSignal(str, str, dict)
     session_closed = pyqtSignal(str, str)
     session_incoming = pyqtSignal(str, str, str)
@@ -2261,7 +2260,6 @@ class ChatAssistantWindow(QMainWindow):
         self.signals.machine_event.connect(self._on_machine_event)
         self.signals.queue_changed.connect(self._on_queue_changed)
         self.signals.token_usage.connect(self._on_token_usage)
-        self.signals.token_first.connect(self._on_token_first)
         self.signals.sticky_changed.connect(self._sticky_paint)
         self.signals.intent_changed.connect(self._on_intent_changed)
         self.signals.council_event.connect(self._on_council_event)
@@ -4939,6 +4937,15 @@ class ChatAssistantWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
+    def _dock_clicked(self, state):
+        if state != Qt.ApplicationState.ApplicationActive or self.isVisible() \
+                or getattr(self, "_hands_tab", None) is not None:
+            return
+        card = getattr(self, "_alarm", None)
+        if card is not None and card.isVisible() and card.geometry().contains(QCursor.pos()):
+            return
+        self._come_forward()
+
     _hands_tab = None
     _hands_turn_id = ""
     _hands_hid_window = False
@@ -5225,6 +5232,8 @@ enabled = true
 
 
     def _setup_tray(self):
+        if sys.platform == "darwin":
+            QApplication.instance().applicationStateChanged.connect(self._dock_clicked)
         if not QSystemTrayIcon.isSystemTrayAvailable():
             print(t("init.tray_unavailable"), file=sys.stderr)
             self.tray_icon = None
@@ -5660,6 +5669,11 @@ enabled = true
         sc("Ctrl++", lambda: self._chat_zoom(+1))
         sc("Ctrl+-", lambda: self._chat_zoom(-1))
         sc("Ctrl+0", self._chat_zoom_reset)
+
+        if sys.platform == "darwin":
+            sc("Ctrl+M", self.showMinimized)
+            sc("Ctrl+W", self.close)
+            sc("Ctrl+,", self.open_config_editor)
 
         sc("Ctrl+1", lambda: self.tabs.setCurrentIndex(0))
         if getattr(self, "agents_panel", None):
@@ -9400,6 +9414,8 @@ enabled = true
         if getattr(ctx, "no_log", False):
             if not quiet:
                 self.add_message(t("log.wont_save"), "system")
+            return
+        if quiet and tab_id == CRON_TAB_ID and not ctx.session_uuid and not ctx.history:
             return
         if not name and ctx.session_uuid:
             name = ctx.title
@@ -17772,6 +17788,8 @@ enabled = true
         try:
             hist = self.conversation_history
             keep_recent = self.config.getint("CHAT", "compact_keep_recent", fallback=6)
+            if getattr(self._turn_ctx(), "overflow_replay", False):
+                keep_recent = min(keep_recent, 2)
             if len(hist) <= keep_recent + 2:
                 self.thread_msg(t("ctx.compact_nothing", n=len(hist),
                                   keep=keep_recent), "system")
@@ -17807,6 +17825,8 @@ enabled = true
                 _cc.last_prompt_tokens = int(data["tokens_after"])
                 _cc.ctx_estimated = True
                 self.signals.token_usage.emit(getattr(_cc, "tab_id", "") or "", int(data["tokens_after"]))
+                self._mp_feed(getattr(_cc, "tab_id", "") or "",
+                              {"event": "compacted", "tokens_after": int(data["tokens_after"])})
             self._last_extracted_idx = 0
             self.signals.update_rag_status.emit()
             f = lambda n: f"{n/1000:.1f}k" if n >= 1000 else str(n)
@@ -18532,8 +18552,7 @@ enabled = true
         _reserve = min(self._max_tokens(), lim // 4) if lim else 0
         if lim and ((prompt_tokens + _reserve) / lim) >= threshold:
             ctx.compact_pending = True
-            if (tab_id or self._active_tab_id) == self._active_tab_id:
-                self._update_queue_label()
+            self.signals.queue_changed.emit(tab_id or self._active_tab_id)
         elif not lim:
             ctx.ctx_measured = False
 
@@ -21092,7 +21111,7 @@ enabled = true
                                 pass
                             self.signals.token_usage.emit(
                                 getattr(self._tls, "tab_id", "") or "", pt)
-                            self.signals.token_first.emit(
+                            self._on_token_first(
                                 getattr(self._tls, "tab_id", "") or "",
                                 pt, int(ev.get("iteration", 1) or 1))
                     elif et == "llm_call":
@@ -21248,6 +21267,10 @@ enabled = true
                             _sc.turn_last_user = ev.get("last_user_sent")
                         return t("chat.iteration_limit",
                                  n=ev.get("iterations", max_iterations))
+                    elif et == "context_overflow" and getattr(self._turn_ctx(), "compacting", False):
+                        print("[COMPACT] the turn over the cached prompt does not fit "
+                              f"({ev.get('prompt', '?')} of {ev.get('window', '?')}): by slices",
+                              file=sys.stderr)
                     elif et == "context_overflow":
                         _oc = getattr(self, "_chat_ctxs", {}).get(tab)
                         if _oc is not None:
@@ -21407,7 +21430,8 @@ enabled = true
             if getattr(_ctx, "overflow_handled", False):
                 _ctx.overflow_handled = False
                 return
-            self.thread_msg(t("msg.error", e=str(e)), "error")
+            self.thread_msg(t("msg.error", e=str(e).replace("MCP loop: ", "", 1)),
+                            "error", keep=True)
             try:
                 self._store_question_as_sent(_ctx)
             except Exception:

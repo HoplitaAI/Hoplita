@@ -47,7 +47,7 @@ def apply_event(st, ev, now=None):
         st["now"] = str(ev.get("model") or "").rsplit("/", 1)[-1]
     elif et == "tokens":
         if ev.get("prompt_tokens"):
-            st["prompt"] = int(ev["prompt_tokens"])
+            st["prompt"], st["prompt_est"] = int(ev["prompt_tokens"]), False
         if int(ev.get("context_limit") or 0) > 0:
             st["limit"] = int(ev["context_limit"])
         if ev.get("cached_tokens") is not None:
@@ -71,6 +71,9 @@ def apply_event(st, ev, now=None):
             if d:
                 st["spark"] = (st.get("spark") or [])[-35:] + [
                     round(float(ct) / max(float(d), 0.05), 1)]
+    elif et == "compacted":
+        st["prompt"], st["prompt_est"] = int(ev.get("tokens_after") or 0), True
+        st["cached"] = None
     elif et in ("tool_call", "client_tool_call"):
         st["ntools"] = int(st.get("ntools") or 0) + 1
         name = str(ev.get("tool") or "?")

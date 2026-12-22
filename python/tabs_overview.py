@@ -431,6 +431,7 @@ class _Card(QFrame):
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.when = QLabel()
         self.when.setObjectName("ovwWhen")
+        self.when.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         head.addWidget(self.spin)
         head.addWidget(self.state)
         head.addWidget(self.title, 1)
@@ -515,6 +516,9 @@ class _Card(QFrame):
         self._set(self.state, f"{glyph}{t('ovw.state_' + st)}")
         self._set(self.title, row.get("title", ""))
         self._set(self.when, ago(row["since"]) if row.get("since") is not None else "")
+        self.when.ensurePolished()
+        self.when.setMinimumWidth(self.when.fontMetrics().horizontalAdvance(
+            re.sub(r"\d", "0", self.when.text())) + 1)
         job = row.get("job") or ""
         if job:
             nxt = row.get("next_run") or ""

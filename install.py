@@ -251,11 +251,15 @@ def _mac_native_exe(app, prefix, named):
         if r.returncode != 0 or os.path.realpath(r.stdout.strip()) != os.path.realpath(contents):
             raise RuntimeError((r.stderr or r.stdout or "")[-200:])
         launcher = os.path.join(prefix, "hoplita_launch.py")
+        boot = ("import os, runpy, sys; os.dup2(os.open(os.devnull, os.O_RDONLY), 0); "
+                f"sys.argv[:] = [{launcher!r}]; "
+                f"runpy.run_path({launcher!r}, run_name='__main__')\n").encode()
         for site in sites:
             with open(os.path.join(site, "hoplita_app.pth"), "w", encoding="utf-8") as f:
                 f.write("import os, sys; len(sys.orig_argv) < 2 and sys.executable.endswith("
-                        f"'/{_MAC_APP}/Contents/MacOS/HOPLITA') and os.execv(sys.executable, "
-                        f"[sys.executable, {launcher!r}])\n")
+                        f"'/{_MAC_APP}/Contents/MacOS/HOPLITA') and "
+                        "[(os.write(w, " + repr(boot) + "), os.close(w), os.dup2(r, 0))"
+                        " for r, w in (os.pipe(),)]\n")
         return True
     except Exception as e:
         warn(f"{_MAC_APP} starts from a script on this Mac: {e}")

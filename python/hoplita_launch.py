@@ -68,8 +68,12 @@ def main():
         while mcp.poll() is None and time.time() < deadline and not mcp_answers(url):
             time.sleep(0.5)
     if sys.platform == "darwin":
+        import runpy
         os.chdir(HERE)
-        os.execv(_interp, [_interp, os.path.join(HERE, "hoplita-gui.py")])
+        gui = os.path.join(HERE, "hoplita-gui.py")
+        sys.argv[:] = [gui]
+        runpy.run_path(gui, run_name="__main__")
+        return
     _spawn("hoplita-gui.py")
 
 
