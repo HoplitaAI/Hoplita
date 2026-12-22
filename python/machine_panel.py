@@ -133,8 +133,7 @@ class MachinePanel(QWidget):
         self.view = QWebEngineView()
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.view.page().setBackgroundColor(Qt.GlobalColor.transparent)
-        lay.addWidget(self.view, 1)
-        self.perch = None
+        lay.addWidget(self.view)
         self._ready = False
         self._labels = None
         self._state = None
@@ -146,22 +145,6 @@ class MachinePanel(QWidget):
         self._state_sig.connect(self._queue)
         self.view.loadFinished.connect(self._on_loaded)
         self.view.load(QUrl.fromLocalFile(_PAGE))
-
-    PERCH_ROOM = 520
-
-    def set_perch(self, perch):
-        old, self.perch = self.perch, perch
-        if old is not None:
-            old.hide()
-            old.deleteLater()
-        if perch is not None:
-            self.layout().addWidget(perch)
-            perch.setVisible(self.height() >= self.PERCH_ROOM)
-
-    def resizeEvent(self, ev):
-        super().resizeEvent(ev)
-        if self.perch is not None:
-            self.perch.setVisible(self.height() >= self.PERCH_ROOM)
 
     def _js(self, code):
         if self._ready:

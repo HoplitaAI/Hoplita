@@ -1457,7 +1457,8 @@ class CustomTitleBar(QWidget):
         super().__init__(parent)
         self._win = parent
         self.setObjectName("title_bar")
-        self.setFixedHeight(38)
+        self.setFixedHeight(44)
+        self.perch = None
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 0, 8, 0)
         lay.setSpacing(4)
@@ -1519,6 +1520,14 @@ class CustomTitleBar(QWidget):
             b.setFixedSize(32, 26)
             b.clicked.connect(slot)
             lay.addWidget(b)
+
+    def set_perch(self, perch):
+        old, self.perch = self.perch, perch
+        if old is not None:
+            old.hide()
+            old.deleteLater()
+        if perch is not None:
+            self.title_lbl.layout().addWidget(perch, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def eventFilter(self, obj, ev):
         from PyQt6.QtCore import QEvent
@@ -5546,6 +5555,7 @@ enabled = true
 
         self.title_bar = CustomTitleBar(self, t("app.title") + " · " + HOPLITA_LABEL)
         main_layout.addWidget(self.title_bar)
+        self._perch_setup()
 
         from side_nav import PageTabs, SideNav, WIDTH as _NAV_W
         self.tabs = PageTabs()
@@ -7667,7 +7677,6 @@ enabled = true
             self.machine_panel.setFixedWidth(300)
             self._chat_split.addWidget(self.machine_panel)
             self._chat_split.setCollapsible(1, True)
-            self._perch_setup()
         except Exception as e:
             print(f"[machine panel] unavailable: {e}", file=sys.stderr)
         _cp.addWidget(self._chat_split, 1)
@@ -7764,22 +7773,22 @@ enabled = true
                     or tab_id in getattr(self, "_session_waiting", ()))
 
     def _perch(self):
-        return getattr(getattr(self, "machine_panel", None), "perch", None)
+        return getattr(getattr(self, "title_bar", None), "perch", None)
 
     def _perch_setup(self):
-        panel = getattr(self, "machine_panel", None)
-        if panel is None:
+        bar = getattr(self, "title_bar", None)
+        if bar is None:
             return
         want = self.config.getboolean("APP", "hoplite", fallback=True)
-        if want == (panel.perch is not None):
+        if want == (bar.perch is not None):
             return
         if not want:
-            return panel.set_perch(None)
+            return bar.set_perch(None)
         from living import Perch
         perch = Perch(self._asset_path("hoplita.png", "hoplita-tray.png") or "",
                       t("perch.close"))
         perch.closed.connect(self._perch_dismiss)
-        panel.set_perch(perch)
+        bar.set_perch(perch)
         v = getattr(self, "chat_display", None)
         if v is not None:
             self._perch_follow(v.hoplite)
@@ -7816,9 +7825,9 @@ enabled = true
                 self._flight = None
                 p = self._perch()
                 if p is not None and self.chat_display.hoplite.state() in ("off", "burst"):
-                    p.set_here(True)
+                    p.set_here(True, coming=True)
                     p.typed()
-            self._flight = Flight(self._chat_split.parentWidget(), big, perch, landed)
+            self._flight = Flight(self.title_bar.parentWidget(), big, perch, landed)
         elif flight is None:
             perch.set_here(True)
         self._perch_state()
