@@ -1,4 +1,3 @@
-import sys
 import types
 
 from PyQt6 import sip
@@ -72,6 +71,10 @@ class _Card(QWidget):
         p.end()
 
 
+def title_of(dlg):
+    return dlg.windowTitle() or str(dlg.property("hoplita_title") or "")
+
+
 def _words(title):
     head, _, rest = title.partition(" ")
     return rest.strip() if rest and head and not any(c.isalnum() or c in "'\"«(¿¡" for c in head) else title
@@ -85,7 +88,7 @@ class _Head(QWidget):
         h = QHBoxLayout(self)
         h.setContentsMargins(20, 14, 10, 0)
         h.setSpacing(12)
-        self.title = kit.label(_words(dlg.windowTitle()), 16, kit.INK, 600, True)
+        self.title = kit.label(_words(title_of(dlg)), 16, kit.INK, 600, True)
         h.addWidget(self.title, 1, Qt.AlignmentFlag.AlignVCenter)
         self.x = kit.button("", "quiet", icon="close", px=30, slot=dlg.reject)
         self.x.setAutoDefault(False)
@@ -210,9 +213,8 @@ def waiting(title, hint):
     v.addWidget(kit.label(hint, 13, kit.TEXT, 400, True))
     v.addWidget(_Going())
     dlg.setFixedWidth(440)
-    if sys.platform != "darwin":
-        dress(dlg)
-        dlg.layout().menuBar().x.hide()
+    dress(dlg)
+    dlg.layout().menuBar().x.hide()
     dlg.setFixedHeight(dlg.layout().totalHeightForWidth(440))
     return dlg
 
@@ -280,7 +282,7 @@ def _get_item(parent, title, label, items, current=0, editable=True, *_a, **_k):
 
 def install():
     global _real
-    if _real is not None or sys.platform == "darwin":
+    if _real is not None:
         return
 
     def put(cls, name, f):

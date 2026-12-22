@@ -24,7 +24,9 @@ _NET_CONNECT_TCP = 1 << 1
 
 _ALWAYS = ("/tmp", "/var/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/tty",
            "/dev/pts", "/dev/shm", "~/.cache", "~/.local", "~/.npm", "~/.cargo",
-           "~/go", "~/.m2", "~/.gradle")
+           "~/go", "~/.m2", "~/.gradle", "~/Library/Caches")
+
+SEATBELT = "/usr/bin/sandbox-exec"
 
 
 class _RulesetAttr(ctypes.Structure):
@@ -69,8 +71,13 @@ def state():
     if sys.platform.startswith("linux"):
         return {"ok": False, "net": False, "abi": 0,
                 "why": "this kernel has no Landlock enabled"}
+    if sys.platform == "darwin":
+        if os.access(SEATBELT, os.X_OK):
+            return {"ok": True, "net": True, "abi": 0, "why": ""}
+        return {"ok": False, "net": False, "abi": 0,
+                "why": f"this Mac has no {SEATBELT}"}
     return {"ok": False, "net": False, "abi": 0,
-            "why": "commands are fenced on Linux only; not on this system yet"}
+            "why": "commands are fenced on Linux and macOS; not on this system yet"}
 
 
 def write_paths(fence, tmp=None):
@@ -81,6 +88,47 @@ def write_paths(fence, tmp=None):
         if p and os.path.exists(p) and p not in out:
             out.append(p)
     return out
+
+
+def _sb(path):
+    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def seatbelt_profile(fence):
+    paths = [os.path.realpath(p) for p in write_paths(fence)]
+    out = []
+    for p in paths:
+        if p.startswith("/private/var/folders/") and os.path.basename(p) == "T":
+            paths.append(os.path.join(os.path.dirname(p), "C"))
+    for p in paths:
+        rule = f"({'literal' if p.startswith('/dev/') else 'subpath'} {_sb(p)})"
+        if rule not in out:
+            out.append(rule)
+    lines = ["(version 1)", "(allow default)", "(deny file-write*)",
+             "(allow file-write* " + " ".join(out) + ")",
+             '(allow file-write* (regex #"^/dev/(ttys[0-9]+|ptmx|fd/[0-9]+|dtracehelper)$"))',
+             '(allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/top"))',
+             "(deny appleevent-send)", "(deny lsopen)", "(deny job-creation)"]
+    if not (fence or {}).get("net", True):
+        lines += ["(deny network-outbound (remote ip))",
+                  "(deny network-bind (local ip))",
+                  "(deny network-inbound (local ip))",
+                  '(deny network-outbound (literal "/private/var/run/mDNSResponder"))']
+    return "\n".join(lines)
+
+
+def sealed_argv(fence, argv):
+    return [SEATBELT, "-p", seatbelt_profile(fence)] + list(argv)
+
+
+def shell_start(fence, command):
+    if not fence:
+        return command, dict({"shell": True},
+                             **({"start_new_session": True} if os.name == "posix" else {}))
+    if sys.platform == "darwin":
+        return (sealed_argv(fence, ["/bin/sh", "-c", command]),
+                {"start_new_session": True})
+    return command, {"shell": True, "preexec_fn": preexec(fence)}
 
 
 def seal(fence):

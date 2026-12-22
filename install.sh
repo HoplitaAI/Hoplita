@@ -93,7 +93,12 @@ main() {
 
     if [ -z "$py" ]; then
         say "HOPLITA: no Python 3.11+ with venv here; fetching Python $PY_WANT with uv"
-        case "$(uname -s)-$(uname -m)" in
+        machine=$(uname -m)
+        if [ "$(uname -s)" = Darwin ] \
+                && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+            machine=arm64
+        fi
+        case "$(uname -s)-$machine" in
             Linux-x86_64) target="x86_64-unknown-linux-gnu" ;;
             Linux-aarch64|Linux-arm64) target="aarch64-unknown-linux-gnu" ;;
             Darwin-x86_64) target="x86_64-apple-darwin" ;;

@@ -1840,8 +1840,10 @@ commands may touch. Right-click a chat tab → *Fence this tab's commands…*:
 - **Allow the network**: unticked, its commands open no TCP connection.
 
 From then on `run_command`, `exec_command`, the command of a background job
-and the shells of the tab's terminals are sealed by the kernel (Landlock,
-Linux 5.13 or later; the network needs 6.7) before they start: a write outside
+and the shells of the tab's terminals are sealed by the kernel before they
+start (Landlock on Linux 5.13 or later, the network from 6.7; Seatbelt on
+macOS, where opening an app, Apple events and launchd jobs, which would run
+outside the seal, are refused too): a write outside
 the folders, or a connection with the network off, is refused by the system
 itself, and the result tells the model it was the fence. A sealed process
 cannot be unsealed, so changing the fence gives the tab's terminals a new

@@ -189,9 +189,16 @@ def _make_mac_app(desk, prefix, py, icon_png):
                     "  <key>CFBundleExecutable</key><string>HOPLITA</string>\n"
                     "  <key>CFBundlePackageType</key><string>APPL</string>\n"
                     "  <key>CFBundleShortVersionString</key><string>1.0</string>\n"
+                    + _mac_arch_keys()
                     + icon_key +
                     "</dict></plist>\n")
         created.append(app)
+        try:
+            subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+                            "LaunchServices.framework/Support/lsregister", "-f", app],
+                           capture_output=True, timeout=30)
+        except Exception:
+            pass
     except Exception as e:
         warn(f"could not create {_MAC_APP}: {e}")
         return created
@@ -214,6 +221,17 @@ def _make_mac_app(desk, prefix, py, icon_png):
             except Exception:
                 pass
     return created
+
+
+def _mac_arch_keys():
+    try:
+        arm = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"],
+                             capture_output=True, text=True, timeout=10).stdout.strip() == "1"
+    except Exception:
+        arm = platform.machine() == "arm64"
+    if not arm:
+        return ""
+    return "  <key>LSArchitecturePriority</key><array><string>arm64</string></array>\n"
 
 
 def _mac_named_interpreter(venv_dir):

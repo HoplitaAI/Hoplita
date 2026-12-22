@@ -4539,13 +4539,9 @@ def tool_run_command(command, cwd=None, timeout=60):
     why = hoplita_fence.refusal(fence)
     if why:
         return {"error": why}
-    kw = {}
-    if fence:
-        kw["preexec_fn"] = hoplita_fence.preexec(fence)
-    elif os.name == "posix":
-        kw["start_new_session"] = True
+    what, kw = hoplita_fence.shell_start(fence, command)
     try:
-        p = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE,
+        p = subprocess.Popen(what, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, cwd=cwd, **kw,
                              **__import__("hoplita_paths").no_console())
         try:
@@ -22176,12 +22172,11 @@ def _get_vault_password(note=""):
             for _lb in dlg.findChildren(_QL):
                 _lb.setWordWrap(True)
             dlg.setFixedWidth(460)
-            if sys.platform != "darwin":
-                try:
-                    import sheet
-                    sheet.dress(dlg)
-                except Exception as e:
-                    print(f"[VAULT] plain dialog: {e}", file=sys.stderr)
+            try:
+                import sheet
+                sheet.dress(dlg)
+            except Exception as e:
+                print(f"[VAULT] plain dialog: {e}", file=sys.stderr)
             ok_pressed = dlg.exec() == 1
             if not ok_pressed:
                 print("❌ " + _t("mcp.vault_cancelled"), file=sys.stderr)

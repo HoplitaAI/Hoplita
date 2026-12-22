@@ -122,7 +122,10 @@ class PTYBackend:
             if self.fence:
                 try:
                     import hoplita_fence
-                    hoplita_fence.seal(self.fence)
+                    if sys.platform == "darwin":
+                        shell = hoplita_fence.sealed_argv(self.fence, shell)
+                    else:
+                        hoplita_fence.seal(self.fence)
                     os.write(1, ("HOPLITA: this terminal is fenced, "
                                  + hoplita_fence.describe(self.fence) + "\r\n").encode())
                 except Exception as e:

@@ -572,7 +572,7 @@ platform, tools, tool_count, experience_count, notes_cats, cred_sites}`.
 
 ## `GET /fence/state`
 
-What this machine can do with a tab's commands. `{"ok", "net", "abi", "why"}`: `ok` = it can fence them (Landlock), `net` = a fence can also close the network (Landlock ABI 4, Linux 6.7+), `why` = why not. A turn carries the tab's fence as `fence` in `/agent/turn`: `{"write": [folders], "net": bool}`, or null.
+What this machine can do with a tab's commands. `{"ok", "net", "abi", "why"}`: `ok` = it can fence them (Landlock on Linux, Seatbelt on macOS), `net` = a fence can also close the network (macOS; Linux 6.7+, Landlock ABI 4), `abi` = the Landlock version (0 on macOS), `why` = why not. A turn carries the tab's fence as `fence` in `/agent/turn`: `{"write": [folders], "net": bool}`, or null.
 
 ## `GET /firewall` · `POST /firewall`
 `{blocked: [...], all_tools: {name: description}}` and, to set it,

@@ -775,18 +775,16 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
     why = hoplita_fence.refusal(fence)
     if why:
         return {"error": why}
-    if fence:
-        kw["preexec_fn"] = hoplita_fence.preexec(fence)
-    elif os.name == "posix":
-        kw["start_new_session"] = True
+    what, how = hoplita_fence.shell_start(fence, command)
+    kw.update(how)
     proc = None
     try:
         if capture_only:
-            proc = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE,
+            proc = subprocess.Popen(what, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, cwd=cwd or None, **kw)
         else:
             fh = open(out_path, "wb")
-            proc = subprocess.Popen(command, shell=True, stdout=fh,
+            proc = subprocess.Popen(what, stdout=fh,
                                     stderr=subprocess.STDOUT, cwd=cwd or None, **kw)
         if os.name != "posix":
             try:
