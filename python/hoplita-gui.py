@@ -7667,6 +7667,7 @@ enabled = true
             self.machine_panel.setFixedWidth(300)
             self._chat_split.addWidget(self.machine_panel)
             self._chat_split.setCollapsible(1, True)
+            self._perch_setup()
         except Exception as e:
             print(f"[machine panel] unavailable: {e}", file=sys.stderr)
         _cp.addWidget(self._chat_split, 1)
@@ -7762,10 +7763,90 @@ enabled = true
         return bool((c is not None and getattr(c, "task_running", False))
                     or tab_id in getattr(self, "_session_waiting", ()))
 
+    def _perch(self):
+        return getattr(getattr(self, "machine_panel", None), "perch", None)
+
+    def _perch_setup(self):
+        panel = getattr(self, "machine_panel", None)
+        if panel is None:
+            return
+        want = self.config.getboolean("APP", "hoplite", fallback=True)
+        if want == (panel.perch is not None):
+            return
+        if not want:
+            return panel.set_perch(None)
+        from living import Perch
+        perch = Perch(self._asset_path("hoplita.png", "hoplita-tray.png") or "",
+                      t("perch.close"))
+        perch.closed.connect(self._perch_dismiss)
+        panel.set_perch(perch)
+        v = getattr(self, "chat_display", None)
+        if v is not None:
+            self._perch_follow(v.hoplite)
+
+    def _perch_dismiss(self):
+        import hoplita_llmcfg
+        try:
+            path = self._get_config_path()
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            text = hoplita_llmcfg.set_value(text, "APP", "hoplite", "false")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            print(f"[CONFIG] hoplite: {e}", file=sys.stderr)
+        self.config["APP"]["hoplite"] = "false"
+        self._perch_setup()
+
+    def _perch_follow(self, big):
+        perch = self._perch()
+        if perch is None or big is not self.chat_display.hoplite:
+            return
+        flight = getattr(self, "_flight", None)
+        state = big.state()
+        if state in ("gather", "still"):
+            if flight is not None:
+                flight.finish()
+            perch.set_here(False)
+        elif state == "burst" and time.monotonic() - getattr(self, "_sent_at", 0) < 3 \
+                and perch.isVisible() and self._chat_split.isVisible():
+            from living import Flight
+
+            def landed():
+                self._flight = None
+                p = self._perch()
+                if p is not None and self.chat_display.hoplite.state() in ("off", "burst"):
+                    p.set_here(True)
+                    p.typed()
+            self._flight = Flight(self._chat_split.parentWidget(), big, perch, landed)
+        elif flight is None:
+            perch.set_here(True)
+        self._perch_state()
+
+    def _perch_state(self):
+        perch = self._perch()
+        if perch is None:
+            return
+        tid = self._active_tab_id
+        c = self._chat_ctxs.get(tid)
+        asks = getattr(c, "pending_ack", None) is not None \
+            or getattr(c, "council_ack", None) is not None
+        state = "ask" if asks else "work" if self._tab_working(tid) else "rest"
+        was = getattr(self, "_perch_was", None)
+        self._perch_was = (tid, state)
+        perch.set_state(state, ended=state == "rest" and was in ((tid, "work"), (tid, "ask")))
+
+    def _eyes_typed(self):
+        self.chat_display.hoplite.typed()
+        perch = self._perch()
+        if perch is not None and self.entry.text():
+            perch.typed()
+
     def _tabs_working_check(self):
         now = frozenset(x["id"] for x in self._chat_tabs
                         if self._tab_working(x["id"]))
         self._edge_light().set_work(len(now))
+        self._perch_state()
         if now != getattr(self, "_working_seen", frozenset()):
             self._render_chat_tabs()
 
@@ -7881,6 +7962,7 @@ enabled = true
             if w:
                 w.hide()
                 w.deleteLater()
+        self._perch_state()
         _title_w = self._chat_title_w()
         _tf = QFont(self.font())
         _tf.setPixelSize(13)
@@ -10301,6 +10383,7 @@ enabled = true
         v.viewport().installEventFilter(self)
         from living import Hoplite
         v.hoplite = Hoplite(v, self._asset_path("hoplita.png", "hoplita-tray.png") or "")
+        v.hoplite.changed.connect(self._perch_follow)
         return v
 
     def _chat_view(self, tab_id):
@@ -10315,6 +10398,7 @@ enabled = true
         self.chat_display = v
         self._chat_views.setCurrentWidget(v)
         v.hoplite.sync()
+        self._perch_follow(v.hoplite)
         return v
 
     def _drop_chat_view(self, tab_id):
@@ -10684,7 +10768,7 @@ enabled = true
         il.setContentsMargins(16, 12, 16, 12)
 
         self.entry = ChatInput()
-        self.entry.textChanged.connect(lambda: self.chat_display.hoplite.typed())
+        self.entry.textChanged.connect(self._eyes_typed)
         self.entry.setPlaceholderText(t("gui.chat_placeholder"))
         self.entry.default_placeholder = self._placeholder_text
         self.entry.returnPressed.connect(self.send_message)
@@ -18705,6 +18789,7 @@ enabled = true
         if not msg and not pending: return
         if _queued is None and msg:
             self.entry.remember(msg)
+        self._sent_at = time.monotonic()
 
         _idx = getattr(self, "_code_page_idx", None)
         if (_idx is not None and getattr(self, "_chat_stack", None) is not None
@@ -19528,6 +19613,7 @@ enabled = true
         living.set_enabled(on)
         if hasattr(getattr(self, "machine_view", None), "set_effects"):
             self.machine_view.set_effects(on)
+        self._perch_setup()
 
     def reload_config(self, push_to_mcp=False):
         old_mcp_url = getattr(self, "_mcp_url", None)
