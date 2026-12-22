@@ -244,7 +244,8 @@ python3 install.py --update
 `--update` replaces the program and keeps your configuration and data. It does
 not install new Python libraries; when a version adds one to
 `requirements.txt`, install it into HOPLITA's own Python (the optional parts are added by name:
-`--update --browser`, `--desktop`, `--lsp`, `--diffr`, or `--full` for the four):
+`--update --browser`, `--desktop`, `--lsp`, `--diffr`, or `--full` for the four;
+a part that is already in place is not downloaded again):
 
 ```bash
 ~/hoplita/venv/bin/python -m pip install -r requirements.txt                 # Linux, macOS

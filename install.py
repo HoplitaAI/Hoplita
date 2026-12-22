@@ -1011,6 +1011,9 @@ def install_lsp(prefix):
         print("   · This install is incomplete: the MCP cannot start there either.")
         print(f"   · Complete it:  {again(f'--prefix {prefix}')}")
         return
+    if in_place(py, ["python-lsp-server", "pyflakes", "pycodestyle"]):
+        ok("Already in place: nothing to download")
+        return
     r = pip_install(py, ["python-lsp-server[all]"])
     if r.returncode != 0:
         warn("python-lsp-server[all] could not be installed. Without it the code "
@@ -1051,9 +1054,42 @@ _DIFFR_PINS = {
 }
 
 
+_IN_PLACE = """
+import importlib.metadata as md, sys
+from pip._vendor.packaging.requirements import Requirement
+for line in sys.argv[1:]:
+    r = Requirement(line)
+    if r.marker is not None and not r.marker.evaluate():
+        continue
+    if not r.specifier.contains(md.version(r.name), prereleases=True):
+        sys.exit(1)
+"""
+
+
+def in_place(py, reqs):
+    if isinstance(reqs, str):
+        with open(reqs, encoding="utf-8") as fh:
+            reqs = [ln.split("#")[0].strip() for ln in fh]
+    reqs = [r for r in reqs if r]
+    return run([py, "-c", _IN_PLACE, *reqs], capture_output=True).returncode == 0
+
+
+def chromium_in_place(py):
+    r = run([py, "-m", "playwright", "install", "--dry-run", "chromium"],
+            capture_output=True, text=True)
+    dirs = [ln.split(":", 1)[1].strip() for ln in (r.stdout or "").splitlines()
+            if ln.strip().startswith("Install location:")]
+    return r.returncode == 0 and bool(dirs) and all(
+        os.path.exists(os.path.join(d, "INSTALLATION_COMPLETE")) for d in dirs)
+
+
 def install_browser(py):
-    step("Installing the browsing stack (heavy)")
     rb = os.path.join(SRC_DIR, "requirements-browser.txt")
+    if in_place(py, rb) and chromium_in_place(py):
+        step("Browsing stack")
+        ok("Already in place: nothing to download")
+        return
+    step("Installing the browsing stack (heavy)")
     if pip_install(py, ["-r", rb]).returncode == 0:
         ok("Browsing stack installed")
         if run([py, "-m", "playwright", "install", "chromium"]).returncode == 0:
@@ -1071,6 +1107,15 @@ def install_diffr(prefix):
     import urllib.request
     step(f"Installing diffr {_DIFFR_VERSION} (structural diff for the whiteboard)")
     key = (platform.system(), platform.machine())
+    have = os.path.join(prefix, "bin", "diffr.exe" if IS_WINDOWS else "diffr")
+    if os.path.exists(have):
+        try:
+            said = run([have, "--version"], capture_output=True, text=True, timeout=20).stdout or ""
+        except (OSError, subprocess.SubprocessError):
+            said = ""
+        if _DIFFR_VERSION.lstrip("v") in said.split():
+            ok("Already in place: nothing to download")
+            return
     pin = _DIFFR_PINS.get(key)
     if pin is None:
         err(f"diffr publishes no binary for {key[0]} {key[1]}.")
@@ -1120,7 +1165,9 @@ def install_desktop(prefix, system_libs=False):
         return
     req = os.path.join(SRC_DIR, "requirements-desktop.txt")
     if os.path.exists(req):
-        if pip_install(py, ["-r", req], quiet=True).returncode == 0:
+        if in_place(py, req):
+            ok("Pixel layer already in place: nothing to download")
+        elif pip_install(py, ["-r", req], quiet=True).returncode == 0:
             ok("Pixel layer (X11/Windows/macOS) installed in the venv")
         else:
             warn("The pixel layer was not installed; on Wayland it is not needed.")
