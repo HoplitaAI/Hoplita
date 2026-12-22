@@ -175,6 +175,8 @@ class FedStatusLine(QWidget):
 
     def refit(self):
         self._fit()
+        self.layout().invalidate()
+        self.layout().activate()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)

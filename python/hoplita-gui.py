@@ -6022,6 +6022,8 @@ enabled = true
             if self._mem_graph is None:
                 from PyQt6.QtWebEngineWidgets import QWebEngineView
                 self._mem_graph = QWebEngineView()
+                from PyQt6.QtGui import QColor
+                self._mem_graph.page().setBackgroundColor(QColor(UI["bg"]))
                 self._mem_graph.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
                 self._facts_layout.insertWidget(
                     self._facts_layout.indexOf(self.facts_table) + 1, self._mem_graph, 1)

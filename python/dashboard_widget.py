@@ -167,6 +167,22 @@ class _CanvasPage(QWebEnginePage):
             self.setBackgroundColor(_QColor("#070c0d"))
         except Exception:
             pass
+        try:
+            from PyQt6.QtWebEngineCore import QWebEngineScript
+            sc = QWebEngineScript()
+            sc.setName("hoplita-bars")
+            sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+            sc.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+            sc.setSourceCode(
+                "(()=>{const s=document.createElement('style');s.textContent="
+                "'::-webkit-scrollbar{width:10px;height:10px}"
+                "::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}"
+                "::-webkit-scrollbar-thumb{background:#5b6b70;border-radius:8px;"
+                "border:2px solid transparent;background-clip:content-box}';"
+                "(document.head||document.documentElement).prepend(s)})()")
+            self.scripts().insert(sc)
+        except Exception:
+            pass
 
     def javaScriptConsoleMessage(self, level, message, line, source):
         _name = getattr(level, "name", None) or str(level)

@@ -3,6 +3,7 @@
 import json
 from PyQt6.QtWidgets import QWidget, QVBoxLayout
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 
@@ -51,6 +52,7 @@ _HTML = r"""<!DOCTYPE html>
     animation:slidein .32s ease; transition:border-color .3s, box-shadow .3s, transform .15s;
   }
   .card:hover{ transform:translateY(-1px); }
+  .kept, .kept .gnode, .kept .stage{ animation:none !important; }
   @keyframes slidein{ from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none} }
   .card.o-local{ border-left-color:var(--local); }
   .card.o-out{ border-left-color:var(--out); }
@@ -319,13 +321,29 @@ function setIntent(json){
 }
 window.setIntent = setIntent;
 
+function patchList(el, items){
+  const was = el._items || [];
+  if(was.length===items.length && el.children.length===items.length){
+    items.forEach((h,i)=>{ if(h!==was[i]){
+      const b=document.createElement('template'); b.innerHTML=h.trim();
+      const n=b.content.firstElementChild; n.classList.add('kept'); el.children[i].replaceWith(n);
+    }});
+  } else el.innerHTML=items.join('');
+  el._items=items;
+}
+function patchWhole(el, html, key){
+  if(el._html===html) return;
+  const kept = el._key===key; el._html=html; el._key=key; el.innerHTML=html;
+  el.classList.toggle('kept', kept);
+}
+
 function renderIntent(){
   const band = document.getElementById('intentband'); if(!band) return;
   if(!INTENT.length){ band.style.display='none'; return; }
   band.style.display = 'block';
   const ti = document.getElementById('intenttitle');
   if(ti) ti.textContent = lb('intent_title','Intent — its plan, crossed out live');
-  document.getElementById('icards').innerHTML = INTENT.map(it=>{
+  patchList(document.getElementById('icards'), INTENT.map(it=>{
     const st = it.status || 'pending';
     const cls = (st==='doing') ? 'doing' : (st==='done' ? 'done'
                : (st==='failed' ? 'failed'
@@ -340,7 +358,7 @@ function renderIntent(){
       <div class="igoal">${escapeHtml(it.goal||'')}</div>
       <div style="color:#a9b6b5;font-size:13px">${mark}</div>
     </div>`;
-  }).join('');
+  }));
 }
 
 const EXP = new Set();
@@ -426,9 +444,9 @@ function ackCard(s){
 function renderCards(){
   const c=document.getElementById('cards');
   renderModelSummary();
-  if(ACK){ c.innerHTML=STATE.map(ackCard).join(''); return; }
-  if(!STATE.length){ c.innerHTML='<div class="empty">'+escapeHtml(lb('empty','No active agents.'))+'</div>'; return; }
-  c.innerHTML = STATE.map(s=>{
+  if(ACK){ c._items=null; c.innerHTML=STATE.map(ackCard).join(''); return; }
+  if(!STATE.length){ c._items=null; c.innerHTML='<div class="empty">'+escapeHtml(lb('empty','No active agents.'))+'</div>'; return; }
+  patchList(c, STATE.map(s=>{
     const cls=statusClass(s.status);
     const o=(s.origin==='out'||s.origin==='in')?s.origin:'local';
     const peer=s.peer?escapeHtml(String(s.peer)):'';
@@ -447,12 +465,12 @@ function renderCards(){
       </div>
       <div style="color:#a9b6b5;font-size:14px">${right}</div>
     </div>`;
-  }).join('');
+  }));
 }
 
 function renderGraph(){
   const w=document.getElementById('graphwrap');
-  if(STATE.length<2){ w.innerHTML='<div class="empty" style="padding:34px">'+escapeHtml(lb('graph_hint','The dependency flow appears when the orchestrator plans 2+ sub-tasks.'))+'</div>'; return; }
+  if(STATE.length<2){ w._html=null; w._key=null; w.innerHTML='<div class="empty" style="padding:34px">'+escapeHtml(lb('graph_hint','The dependency flow appears when the orchestrator plans 2+ sub-tasks.'))+'</div>'; return; }
   const byId={}; STATE.forEach(s=>byId[s.id]=s);
   const level={};
   function lvl(id,seen){
@@ -516,7 +534,7 @@ function renderGraph(){
       </div>
     </div>`;
   });
-  w.innerHTML=`<div class="graph-inner" style="width:${W}px;height:${H}px">
+  patchWhole(w, `<div class="graph-inner" style="width:${W}px;height:${H}px">
     <svg width="${W}" height="${H}" style="position:absolute;left:0;top:0;overflow:visible" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
@@ -526,7 +544,7 @@ function renderGraph(){
         ${grads}
       </defs>
       ${conns}${packets}
-    </svg>${stages}${cards}</div>`;
+    </svg>${stages}${cards}</div>`, STATE.map(s=>s.id).join('|'));
 }
 
 function cogPath(cx,cy,rO,rI,rHole,teeth){
@@ -703,6 +721,7 @@ class AgentsWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.view = QWebEngineView()
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.view.page().setBackgroundColor(QColor("#070c0d"))
         self.view.setHtml(_HTML)
         layout.addWidget(self.view)
         self._ready = False

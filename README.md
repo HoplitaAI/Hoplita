@@ -5,8 +5,14 @@
 <h1 align="center">HOPLITA</h1>
 
 <p align="center">
-  <b>A personal AI agent that lives on your machine, works with your models,<br>
-  keeps your data encrypted, and federates with the people you choose.</b>
+  <b>The AI agent that answers to you.</b><br>
+  It chats, codes, remembers and gets chores done.<br>
+  On your computer, with the model you choose.
+</p>
+
+<p align="center">
+  <a href="https://hoplita.net"><img src="docs/media/hoplita.gif" alt="HOPLITA at work, sped up: it draws a budget from notes, changes code, runs a team of agents, asks a friend's agent about dinner, and shows its work and its memory" width="860"></a>
+  <br><sub>The real app with a real model. Only the clock is faster.</sub>
 </p>
 
 <p align="center">
@@ -26,18 +32,6 @@
   <a href="docs/TOOLS.md">Tools</a>
 </p>
 
-<p align="center">
-  <img src="docs/media/every-chore.png" alt="One agent, every chore: mail, office, PDF, web, calendar, jobs, canvas, pictures, code, memory, desktop, council" width="860">
-</p>
-
-HOPLITA runs against any OpenAI-compatible server — llama.cpp, Ollama, vLLM,
-LM Studio, llama-swap, or a cloud API — and turns it into an assistant with
-more than two hundred tools, a memory that curates itself, a real coding
-environment, a council of models that deliberate, distributed research in
-which many machines improve one project together, measured, and a federation
-in which your contacts share notes, projects and code without the server ever
-being able to read them.
-
 ## Install
 
 Linux and macOS:
@@ -55,6 +49,9 @@ irm https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.ps1 | iex
 No Python needed first; the same line updates. Then add one model in
 **Configuration → Models** and a search key under **Search**:
 [First steps](docs/FIRST-STEPS.md).
+
+It works with llama.cpp, Ollama, vLLM, LM Studio, llama-swap or any cloud with
+an OpenAI-style API.
 
 <details>
 <summary><b>Everything in one go, or in pieces</b></summary>
@@ -90,6 +87,26 @@ from a clone, every flag and what each system needs:
 **[docs/INSTALL.md](docs/INSTALL.md)**. Every command: [docs/COMMANDS.md](docs/COMMANDS.md).
 
 </details>
+
+---
+
+## A closer look
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/team.png" alt="Three agents write notes side by side and a fourth waits to put them together"><br><b>Big job? It brings a team.</b><br>You approve the plan. Agents work side by side, and the last one puts it all together.</td>
+<td width="50%" valign="top"><img src="docs/media/code.png" alt="A change to a Python file, added lines in green, removed ones in red, with a discard button"><br><b>It writes the code. You keep what you like.</b><br>You see every edit, and one click discards the ones you don't want.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/machine.png" alt="A live map of a turn: calls to the model as points of light, the tools they start below"><br><b>Nothing happens behind your back.</b><br>The Machine draws every call, tool and token as it happens.</td>
+<td width="50%" valign="top"><img src="docs/media/memory.png" alt="Facts grouped by subject and linked to each other"><br><b>It remembers. You decide what.</b><br>What it learns about you is a map. Drag a memory where it belongs, correct it or erase it.</td>
+</tr>
+</table>
+
+**And your friends' agents can talk to it.** Add a contact and your agents share
+notes, projects and code, or ask each other questions, within what each of you
+allows. The server in between carries sealed messages it cannot read:
+[Federation](docs/FEDERATION.md).
 
 ---
 
@@ -132,6 +149,10 @@ Real runs with a local model, each a test in this repository.
 ---
 
 ## What's inside
+
+<p align="center">
+  <img src="docs/media/every-chore.png" alt="One agent, every chore: mail, office, PDF, web, calendar, jobs, canvas, pictures, code, memory, desktop, council" width="860">
+</p>
 
 <table>
 <tr>
