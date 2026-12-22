@@ -1,4 +1,5 @@
 import math
+import re
 import time
 
 from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
@@ -27,6 +28,17 @@ _BEATS_S = 18.0
 _WAVE_S = 0.9
 _SLIDE_PX = 10
 _PLAIN_SPIN = "◐"
+
+
+def _said(text):
+    out = []
+    for ln in str(text or "").splitlines():
+        ln = re.sub(r"^\s*(#{1,6}\s+|>\s?|```.*$|[-*+]\s+)", "", ln)
+        if not re.fullmatch(r"[\s|:-]*", ln):
+            out.append(ln)
+    s = re.sub(r"!?\[([^\]]+)\]\([^)\s]+\)", r"\1", " ".join(" ".join(out).split()))
+    s = re.sub(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", r"\2", s)
+    return re.sub(r"`([^`]+)`", r"\1", s)
 
 
 def ago(secs):
@@ -515,7 +527,7 @@ class _Card(QFrame):
         lines = row.get("tree") or []
         self.tree.set_lines(lines, now)
         self.tree.setVisible(bool(lines))
-        last = " ".join(str(row.get("last") or "").split())
+        last = _said(row.get("last"))
         if len(last) > 220:
             last = last[:220] + "…"
         self._set(self.last, _esc(last) if last else
@@ -799,7 +811,7 @@ class TabsOverview(QWidget):
         n = len(rows)
         busy = sum(1 for r in rows if r.get("state") == "working")
         wait = sum(1 for r in rows if r.get("state") == "waiting")
-        parts = [t("ovw.head_tabs", n=n), t("ovw.head_busy", n=busy)]
+        parts = [t("ovw.head_tab" if n == 1 else "ovw.head_tabs", n=n), t("ovw.head_busy", n=busy)]
         if wait:
             parts.append(t("ovw.head_wait", n=wait))
         head = " · ".join(parts)

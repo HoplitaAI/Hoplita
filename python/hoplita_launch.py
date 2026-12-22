@@ -41,7 +41,8 @@ def mcp_answers(url=None):
 
 
 def _spawn(script, *args):
-    return subprocess.Popen([_interp, os.path.join(HERE, script), *args], cwd=HERE)
+    env = {k: v for k, v in os.environ.items() if k != "__CFBundleIdentifier"}
+    return subprocess.Popen([_interp, os.path.join(HERE, script), *args], cwd=HERE, env=env)
 
 
 def mcp_args(url):
@@ -61,6 +62,9 @@ def main():
         deadline = time.time() + MCP_WAIT
         while mcp.poll() is None and time.time() < deadline and not mcp_answers(url):
             time.sleep(0.5)
+    if sys.platform == "darwin":
+        os.chdir(HERE)
+        os.execv(_interp, [_interp, os.path.join(HERE, "hoplita-gui.py")])
     _spawn("hoplita-gui.py")
 
 

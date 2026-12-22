@@ -127,7 +127,8 @@ class PTYBackend:
                     else:
                         hoplita_fence.seal(self.fence)
                     os.write(1, ("HOPLITA: this terminal is fenced, "
-                                 + hoplita_fence.describe(self.fence) + "\r\n").encode())
+                                 + hoplita_fence.describe(self.fence).removeprefix("fenced: ")
+                                 + "\r\n").encode())
                 except Exception as e:
                     os.write(1, f"HOPLITA: the fence could not be put on this terminal "
                                 f"({e}); it does not start unfenced.\r\n".encode())
@@ -327,8 +328,8 @@ TERMINAL_HTML = r"""<!DOCTYPE html>
     font-family:Menlo,Consolas,"DejaVu Sans Mono",monospace;
     color: #d4d4d4;
   }
-  #terminal { height:100vh; width:100vw; padding:6px; box-sizing:border-box; }
-  .xterm { padding:0; }
+  #terminal { height:100vh; width:100vw; }
+  .xterm { padding:6px; box-sizing:border-box; height:100%; }
   .xterm-viewport::-webkit-scrollbar { width:10px; }
   .xterm-viewport::-webkit-scrollbar-track { background:#0b1214; }
   .xterm-viewport::-webkit-scrollbar-thumb { background:#1d2f36; border-radius:4px; }

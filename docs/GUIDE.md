@@ -105,7 +105,7 @@ python install.py --update           # refresh code, languages, assets and CLI o
 
 The default install folder is `~/hoplita` on Linux/macOS and `%APPDATA%\hoplita` on Windows: a folder of your own, so installing needs no root. The installer creates a venv inside it, installs `requirements.txt`, copies `python/*.py` (flat), `lang/`, `icons/` and `cli/`, and creates `config.ini` from `config.ini.example` only when there is none (an existing `config.ini` is never overwritten). With `--prefix`, HOPLITA finds its own folder (the one with `lang/` next to the code), or you can set `HOPLITA_HOME`.
 
-`--update` does not touch the venv, the dependencies or `config.ini`; on Linux and macOS it re-creates the HOPLITA shortcut (`--no-shortcuts` skips that); it rebuilds the CLI when the install already has one, and also runs `--lsp` (or `--all`), `--desktop` or `--diffr` when you add them.
+`--update` does not touch the venv, the dependencies or `config.ini`; on Linux and macOS it re-creates the HOPLITA shortcut (`--no-shortcuts` skips that); it rebuilds the CLI when the install already has one, and also installs the parts you name: `--browser`, `--lsp`, `--desktop`, `--diffr`, or `--full` for all four.
 
 When a new version adds a library to `requirements.txt` (the Word, Excel and PowerPoint tools need `python-docx`, `openpyxl` and `python-pptx`), install it into the existing venv after the update:
 

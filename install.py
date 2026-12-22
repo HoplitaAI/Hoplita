@@ -1000,6 +1000,19 @@ _DIFFR_PINS = {
 }
 
 
+def install_browser(py):
+    step("Installing the browsing stack (heavy)")
+    rb = os.path.join(SRC_DIR, "requirements-browser.txt")
+    if pip_install(py, ["-r", rb]).returncode == 0:
+        ok("Browsing stack installed")
+        if run([py, "-m", "playwright", "install", "chromium"]).returncode == 0:
+            ok("Playwright's Chromium installed")
+        else:
+            warn("Run by hand: <venv>/python -m playwright install chromium")
+    else:
+        warn("Browsing stack failed. The core works anyway.")
+
+
 def install_diffr(prefix):
     import hashlib
     import tarfile
@@ -1296,6 +1309,17 @@ def run(cmd, **kw):
     return subprocess.run(cmd, **kw)
 
 
+def complete_qt(py):
+    align_qt(py)
+    has = [py, "-c", "from PyQt6 import QtCore\ntry:\n    from PyQt6 import QtPdf\n"
+                     "except ImportError:\n    print('no QtPdf')\n"]
+    if "no QtPdf" not in (run(has, capture_output=True, text=True).stdout or ""):
+        return
+    pip_install(py, ["PyQt6-Pdf"], quiet=True)
+    if "no QtPdf" in (run(has, capture_output=True, text=True).stdout or ""):
+        warn("PyQt6-Pdf could not be installed: the pages of a PDF will not be drawn")
+
+
 def align_qt(py):
     probe = ("import importlib.metadata as m\n"
              "for n in ('PyQt6', 'PyQt6-WebEngine'):\n"
@@ -1478,6 +1502,8 @@ def main():
             step("Go CLI: nothing to rebuild")
             print(f"   · no binary at {os.path.join(prefix, 'cli', 'dist', binname)}")
             print("   · add --cli to build it")
+        if args.browser:
+            install_browser(venv_python(os.path.join(prefix, "venv")))
         if args.lsp or args.all:
             install_lsp(prefix)
         if args.desktop:
@@ -1496,6 +1522,8 @@ def main():
                     dirs.remove(d)
                     n += 1
         ok(f"{n} __pycache__ removed")
+        if args.browser or args.desktop or args.lsp or args.diffr or args.cli:
+            _parts_report(prefix, venv_python(os.path.join(prefix, "venv")), args)
         print()
         ok(_c("32;1", f"Updated {prefix}. Restart the GUI and the MCP."))
         return
@@ -1558,7 +1586,7 @@ def main():
     r = pip_install(py, ["-r", req])
     if r.returncode != 0:
         err("Core dependency installation failed."); sys.exit(1)
-    align_qt(py)
+    complete_qt(py)
     ok("Core dependencies installed")
 
     copy_payload(prefix)
@@ -1578,16 +1606,7 @@ def main():
         shutil.copy(example, os.path.join(prefix, "config.ini.example"))
 
     if args.browser:
-        step("Installing the browsing stack (heavy)")
-        rb = os.path.join(SRC_DIR, "requirements-browser.txt")
-        if pip_install(py, ["-r", rb]).returncode == 0:
-            ok("Browsing stack installed")
-            if run([py, "-m", "playwright", "install", "chromium"]).returncode == 0:
-                ok("Playwright's Chromium installed")
-            else:
-                warn("Run by hand: <venv>/python -m playwright install chromium")
-        else:
-            warn("Browsing stack failed. The core works anyway.")
+        install_browser(py)
 
     if args.cli:
         compile_cli(prefix)

@@ -172,6 +172,7 @@ class Switch(QCheckBox):
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(self.W, self.H)
+        self.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
         self._at = 0.0
         self._run = QPropertyAnimation(self, b"at", self)
         self._run.setEasingCurve(QEasingCurve.Type.OutCubic)

@@ -7792,6 +7792,17 @@ def _browse_endpoint(endpoint=None):
     return _resolve_endpoint("BROWSER")
 
 
+async def _playwright_chromium():
+    try:
+        from playwright.async_api import async_playwright
+        async with async_playwright() as p:
+            path = p.chromium.executable_path
+        return path if path and os.path.isfile(path) else ""
+    except Exception as e:
+        print(f"[BROWSE] Playwright could not say where its Chromium is: {e}", file=sys.stderr)
+        return ""
+
+
 async def _browse_async(task, start_url, headless, max_steps, endpoint=None):
     os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
     try:
@@ -7861,8 +7872,11 @@ async def _browse_async(task, start_url, headless, max_steps, endpoint=None):
         "wait_between_actions": CONFIG.getfloat("BROWSER", "wait_between_actions", fallback=1.2),
         "wait_for_network_idle_page_load_time": CONFIG.getfloat("BROWSER", "wait_network_idle", fallback=3.0),
         "cookies_file": cookies_path,
-        "args": ["--password-store=basic"],
+        "args": ["--password-store=basic", "--use-mock-keychain"],
     }
+    _chromium = await _playwright_chromium()
+    if _chromium:
+        session_kwargs["executable_path"] = _chromium
     browser_session = None
     while browser_session is None:
         try:
@@ -9008,7 +9022,21 @@ _CODE_CHECKPOINT_MAX = 50
 _GIT_VERBATIM = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
 
 
-def _git(args, cwd, env=None, raw=False):
+_GIT_PRIVATE = {"GIT_AUTHOR_NAME": "HOPLITA", "GIT_AUTHOR_EMAIL": "hoplita@localhost",
+                "GIT_COMMITTER_NAME": "HOPLITA", "GIT_COMMITTER_EMAIL": "hoplita@localhost"}
+
+
+def _git_unsigned(root):
+    if _git(["var", "GIT_AUTHOR_IDENT"], root)[0] and _git(["var", "GIT_COMMITTER_IDENT"], root)[0]:
+        return None
+    return {"error": "no_git_identity",
+            "message": "git has no name and email on this machine to sign commits with, so "
+                       "nothing was committed. They are the user's to choose: ask for them, "
+                       "then set them with git config --global user.name \"…\" and "
+                       "git config --global user.email \"…\", and commit again."}
+
+
+def _git(args, cwd, env=None, raw=False, why=False):
     import hoplita_paths
     try:
         r = subprocess.run(["git"] + args, capture_output=True, text=True,
@@ -9016,6 +9044,8 @@ def _git(args, cwd, env=None, raw=False):
                            env=dict(os.environ, **(env or {})),
                            **__import__("hoplita_paths").no_console())
         out = r.stdout or ""
+        if why and r.returncode != 0:
+            out = "\n".join(x.strip() for x in (r.stderr, r.stdout) if x and x.strip())
         return r.returncode == 0, (out if raw else out.strip())
     except Exception:
         return False, ""
@@ -9062,7 +9092,8 @@ def _git_checkpoint(root, label=""):
         if not ok or not tree:
             return None
         ok, sha = _git(["commit-tree", tree, "-p", head,
-                        "-m", f"hoplita checkpoint {label}".strip()], root, env)
+                        "-m", f"hoplita checkpoint {label}".strip()], root,
+                       dict(env, **_GIT_PRIVATE))
         return sha if ok and sha else None
     except Exception:
         return None
@@ -9471,6 +9502,8 @@ def tool_git_merge(path=None, branch="", into="main", delete_branch=False):
         _git(["merge", "--abort"], root)
         if cur and cur != into:
             _git(["switch", cur], root) or _git(["checkout", cur], root)
+        if not conflicted and _git_unsigned(root):
+            return _git_unsigned(root)
         return {"error": f"merging '{branch}' into '{into}' conflicts; the "
                          f"merge was aborted and the tree is as it was.",
                 "conflicts": (conflicted or "").splitlines()[:30],
@@ -9497,7 +9530,8 @@ def _wt_main_root(root):
         return None
     common = os.path.normpath(common)
     if os.path.basename(common) == ".git":
-        return os.path.dirname(common)
+        main = os.path.dirname(common)
+        return root if os.path.realpath(main) == os.path.realpath(root) else main
     return None
 
 
@@ -9548,7 +9582,7 @@ def tool_code_worktree(op="", path=None, name=None, others=None, force=False):
         busy = False
         for o in (others or []):
             o_root = _git_root(str(o or "")) if o else None
-            if o_root and os.path.normpath(o_root) == os.path.normpath(main):
+            if o_root and os.path.realpath(o_root) == os.path.realpath(main):
                 busy = True
                 break
         if not busy:
@@ -9578,7 +9612,7 @@ def tool_code_worktree(op="", path=None, name=None, others=None, force=False):
         rows = []
         for block in (out or "").split("\n\n"):
             wp = next((l[9:] for l in block.splitlines() if l.startswith("worktree ")), "")
-            if wp and os.path.normpath(wp) != os.path.normpath(main):
+            if wp and os.path.realpath(wp) != os.path.realpath(main):
                 i = _wt_info(wp) if os.path.isdir(wp) else None
                 rows.append(i or {"path": wp, "missing": not os.path.isdir(wp)})
         return {"main": main, "worktrees": rows}
@@ -9620,6 +9654,8 @@ def tool_code_worktree(op="", path=None, name=None, others=None, force=False):
         if not ok:
             _, conflicted = _git(["diff", "--name-only", "--diff-filter=U"], main)
             _git(["merge", "--abort"], main)
+            if not conflicted and _git_unsigned(main):
+                return dict(info, **_git_unsigned(main))
             return {"error": f"merging '{info['branch']}' into '{base}' conflicts; the "
                              f"merge was aborted and the main folder is as it was.",
                     "conflicts": (conflicted or "").splitlines()[:30],
@@ -9649,8 +9685,7 @@ def tool_code_worktree(op="", path=None, name=None, others=None, force=False):
 
 
 _SUB_APPLY_LOCK = threading.Lock()
-_SUB_IDENT = {"GIT_AUTHOR_NAME": "HOPLITA", "GIT_AUTHOR_EMAIL": "hoplita@localhost",
-              "GIT_COMMITTER_NAME": "HOPLITA", "GIT_COMMITTER_EMAIL": "hoplita@localhost"}
+_SUB_IDENT = _GIT_PRIVATE
 _SUB_COPY_MAX = 20 * 1024 * 1024
 _SUB_SCREEN_TOOLS = ("sticky_note", "render_html", "dashboard_render", "canvas_undo",
                      "canvas_see", "canvas_eval", "alert")
@@ -9798,12 +9833,15 @@ def tool_git_commit(path=None, message="", files=None, allow_main=False):
                          "If the USER edited by hand and wants it committed, "
                          "look at git_status and pass 'files' with exactly "
                          "what they want in — their word is the selection."}
+    unsigned = _git_unsigned(root)
+    if unsigned:
+        return unsigned
     if not _git(["add", "--"] + targets, root)[0]:
         return {"error": "git add failed"}
     _, staged = _git(["diff", "--cached", "--name-only"], root)
     if not staged.strip():
         return {"error": "Nothing staged: there is nothing to commit."}
-    ok, out = _git(["commit", "-m", message], root)
+    ok, out = _git(["commit", "-m", message], root, why=True)
     if not ok:
         return {"error": f"git commit failed: {out[:300]}"}
     _, sha = _git(["rev-parse", "--short", "HEAD"], root)
@@ -15168,6 +15206,8 @@ def code_stat_ep(req: CodeStatReq):
 class CodePathReq(BaseModel):
     path: str
     action: str = ""
+    name: str = ""
+    email: str = ""
 
 
 @app.post("/code/mkdir")
@@ -15191,6 +15231,15 @@ def code_git_ep(req: CodePathReq):
         if req.action == "init":
             r = _sp.run(["git", "-C", p, "init"], capture_output=True, text=True, timeout=30, **nc)
             return {"ok": r.returncode == 0, "out": (r.stdout + r.stderr).strip()}
+        if req.action == "sign":
+            for k, v in (("name", req.name.strip()), ("email", req.email.strip())):
+                if not v:
+                    return JSONResponse({"error": f"no {k} to sign with"}, status_code=400)
+                r = _sp.run(["git", "config", "--global", f"user.{k}", v],
+                            capture_output=True, text=True, timeout=10, **nc)
+                if r.returncode != 0:
+                    return {"ok": False, "out": (r.stdout + r.stderr).strip()}
+            return {"ok": True}
         r = _sp.run(["git", "-C", p, "rev-parse", "--git-dir"], capture_output=True,
                     text=True, timeout=10, **nc)
         return {"is_git": r.returncode == 0}
@@ -22123,93 +22172,14 @@ def _get_vault_password(note=""):
             print(_t("mcp.vault_mismatch"))
     print("🔐 " + _t("mcp.vault_qt_dialog"), file=sys.stderr)
     try:
-        from PyQt6.QtWidgets import QApplication, QInputDialog, QLineEdit
-        app = QApplication.instance() or QApplication(sys.argv)
-        app.setStyleSheet(
-            "QInputDialog, QDialog { background:#0b1214; }"
-            "QLabel { color:#e6edf7; font-size:13px; }"
-            "QLineEdit { background:#0e171a; color:#e9efee; border:1px solid "
-            "#1d2f36; border-radius:8px; padding:8px 10px; font-size:13px; }"
-            "QLineEdit:focus { border-color:#eecb88; }"
-            "QPushButton { background:transparent; color:#e6edf7; border:1px solid #2a4049; "
-            "border-radius:8px; padding:6px 18px; font-weight:600; }"
-            "QPushButton:hover { background:#131f23; }")
-        from PyQt6.QtCore import Qt as _Qt, QTimer as _QT
-        dlg = QInputDialog()
-        dlg.setWindowTitle("HOPLITA")
-        dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
-        dlg.setWindowFlag(_Qt.WindowType.WindowStaysOnTopHint, True)
-
-        def _front():
-            dlg.raise_()
-            dlg.activateWindow()
-            if sys.platform == "darwin":
-                import mac_dialogs
-                mac_dialogs.activate_app()
-        _QT.singleShot(0, _front)
-        _keep = _QT(dlg)
-        _keep.timeout.connect(lambda: dlg.isActiveWindow() or _front())
-        _keep.start(1500)
-        _QT.singleShot(15000, _keep.stop)
-
-        def _dispose():
-            _keep.stop()
-            dlg.close()
-            dlg.deleteLater()
-            for _ in range(6):
-                app.processEvents()
-                app.sendPostedEvents()
-                time.sleep(0.05)
-            if sys.platform == "darwin":
-                import mac_dialogs
-                mac_dialogs.retire_app()
-
-        def _ask(label):
-            dlg.setTextValue("")
-            dlg.setLabelText(label)
-            from PyQt6.QtWidgets import QLabel as _QL
-            dlg.sizeHint()
-            for _lb in dlg.findChildren(_QL):
-                _lb.setWordWrap(True)
-            dlg.setFixedWidth(460)
-            try:
-                import sheet
-                sheet.dress(dlg)
-            except Exception as e:
-                print(f"[VAULT] plain dialog: {e}", file=sys.stderr)
-            ok_pressed = dlg.exec() == 1
-            if not ok_pressed:
-                print("❌ " + _t("mcp.vault_cancelled"), file=sys.stderr)
-                _gave_up(_t("mcp.vault_cancelled_gui"))
-            return dlg.textValue()
-
-        if not _new:
-            _r = _ask((note + "\n\n" if note else "") + _t("mcp.vault_prompt_known"))
-            _dispose()
-            return _r
-        if _joins:
-            import html as _html_mod
-            dlg.setWindowTitle(_t("mcp.vault_join_title"))
-            _r = _ask('<p style="color:#e9efee;font-weight:bold;font-size:15px;">'
-                        + _html_mod.escape(_t("mcp.vault_join_head")) + "</p><p>"
-                        + _html_mod.escape(_t("mcp.vault_join")) + "</p>"
-                        + ('<p style="color:#f87171;">' + _html_mod.escape(note) + "</p>" if note else "")
-                        + "<p>" + _html_mod.escape(_t("mcp.vault_join_prompt")) + "</p>")
-            _dispose()
-            return _r
-        import html as _html_mod
-        dlg.setWindowTitle(_t("mcp.vault_new_title"))
-        _warn = ('<p style="color:#fbbf24;font-weight:bold;font-size:15px;">'
-                 + _html_mod.escape(_t("mcp.vault_new_head")) + "</p><p>"
-                 + _html_mod.escape(_t("mcp.vault_new")) + "</p>")
-        _note = note
-        while True:
-            p1 = _ask(_warn + ('<p style="color:#f87171;">' + _html_mod.escape(_note) + "</p>" if _note else "")
-                      + "<p>" + _html_mod.escape(_t("mcp.vault_new_prompt")) + "</p>")
-            if p1 and p1 == _ask(_warn + "<p>" + _html_mod.escape(_t("mcp.vault_again")) + "</p>"):
-                _dispose()
-                return p1
-            _note = _t("mcp.vault_mismatch")
+        import vault_dialog
+        kind = "known" if not _new else "join" if _joins else "new"
+        pw = vault_dialog.ask_apart(kind, note) if sys.platform == "darwin" \
+            else vault_dialog.ask(kind, note)
+        if pw is None:
+            print("❌ " + _t("mcp.vault_cancelled"), file=sys.stderr)
+            _gave_up(_t("mcp.vault_cancelled_gui"))
+        return pw
     except ImportError:
         print("❌ " + _t("mcp.vault_no_qt"), file=sys.stderr)
         print("   " + _t("mcp.vault_no_qt_hint1"), file=sys.stderr)

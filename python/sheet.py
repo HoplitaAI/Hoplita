@@ -3,7 +3,7 @@ import types
 from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QRectF, Qt, QVariantAnimation
 from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import (QCalendarWidget, QColorDialog, QDialog, QDialogButtonBox, QFileDialog,
+from PyQt6.QtWidgets import (QApplication, QCalendarWidget, QColorDialog, QDialog, QDialogButtonBox, QFileDialog,
                              QFontDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
                              QPushButton, QVBoxLayout, QWidget)
 
@@ -124,6 +124,10 @@ def dress(dlg):
         QDialog[sheet="1"] QSizeGrip {{ image:none; background:transparent; width:16px; height:16px; }}
         QDialog[sheet="1"] QDialogButtonBox, QDialog[sheet="1"] {{ button-layout:3; }}""")
     _Card(dlg).show()
+    said = _words(title_of(dlg)).strip()
+    for lb in dlg.findChildren(QLabel):
+        if said and not isinstance(dlg, (QMessageBox, QInputDialog)) and _words(lb.text()).strip() == said:
+            lb.hide()
     if isinstance(dlg, QMessageBox):
         dlg.setIcon(QMessageBox.Icon.NoIcon)
         lay = dlg.layout()
@@ -224,6 +228,9 @@ def _exec(dlg):
         return _real(dlg)
     dress(dlg)
     host = _host(dlg)
+    app = QApplication.instance()
+    if app is not None and app.applicationState() != Qt.ApplicationState.ApplicationActive:
+        app.alert(host or dlg)
     if host is None:
         return _real(dlg)
     scrim = _Scrim(host)

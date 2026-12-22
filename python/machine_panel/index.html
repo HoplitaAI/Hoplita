@@ -56,7 +56,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
   <div class="meter"><i id="ctxm" style="width:0%"></i></div>
   <div class="kv"><span data-l="cache">from cache</span><b id="cache">—</b></div>
 </div>
-<div class="card" id="seatcard">
+<div class="card" id="seatcard" hidden>
   <div class="lbl"><span data-l="table">In the conversation</span><span id="who"></span></div>
   <div id="seats" style="margin-top:6px"></div>
 </div>
@@ -72,8 +72,10 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
   const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   const k = n => n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n || 0);
   function ini(n){ const s = String(n || "?").replace(/[^A-Za-z0-9]/g, ""); return (s.slice(0, 2) || "?").toUpperCase(); }
+  const since = at => at ? Math.max(0, Date.now() / 1000 - at).toFixed(1) + "s" : "";
   function tick(){
     if (!S) return;
+    document.querySelectorAll("#tl [data-at]").forEach(e => { e.textContent = since(+e.dataset.at); });
     if (S.running && S.t0) $("clock").textContent = ((Date.now() / 1000 - S.t0)).toFixed(1) + " s";
     else $("clock").textContent = S.last_s ? S.last_s.toFixed(1) + " s" : "—";
   }
@@ -109,7 +111,7 @@ body{padding:14px 14px 14px 6px;display:flex;flex-direction:column;gap:12px;heig
     $("tcount").textContent = S.ntools || 0;
     $("tempty").hidden = tl.length > 0;
     const box = $("tl"), atTop = box.scrollTop < 4, from = box.scrollHeight - box.scrollTop;
-    box.innerHTML = tl.slice().reverse().map(x => `<li><span>${esc(x.t)}</span><div><b>${esc(x.name)}</b> ${esc(x.arg || "")}</div></li>`).join("");
+    box.innerHTML = tl.slice().reverse().map(x => `<li><span${x.t ? "" : ` data-at="${+x.at || 0}"`}>${esc(x.t || since(x.at))}</span><div><b>${esc(x.name)}</b> ${esc(x.arg || "")}</div></li>`).join("");
     // newest on top: reading further down, the list keeps its place
     if (!atTop) box.scrollTop = box.scrollHeight - from;
     tick();

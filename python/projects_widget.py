@@ -19,11 +19,7 @@ _HTML = r"""<!DOCTYPE html>
   body{
     margin:0; padding:14px; box-sizing:border-box; color:var(--txt);
     font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;
-    background:
-      radial-gradient(1200px 500px at 15% -10%, #131f23 0%, rgba(11,18,32,0) 60%),
-      radial-gradient(900px 500px at 110% 0%, #0e171a 0%, rgba(11,18,32,0) 55%),
-      var(--bg);
-    height:100vh;
+    background:var(--bg); height:100vh;
   }
   body{ display:flex; flex-direction:column; overflow:hidden; }
   *{ box-sizing:border-box; }
@@ -35,8 +31,7 @@ _HTML = r"""<!DOCTYPE html>
     border-radius:8px; padding:3px 10px; font-size:12px; cursor:pointer;
     flex-shrink:0; }
   .crumb:hover{ border-color:#eecb88; color:#f4f7fc; }
-  .stchip{ font-size:12px; font-weight:700; letter-spacing:.5px;
-    text-transform:uppercase; padding:2px 8px; border-radius:8px;
+  .stchip{ font-size:12px; font-weight:600; padding:2px 8px; border-radius:8px;
     background:#131f23; flex-shrink:0; }
   .hgoal{ font-size:12px; color:var(--muted); min-width:0; overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; }
@@ -50,75 +45,70 @@ _HTML = r"""<!DOCTYPE html>
   .cycband b{ color:#fecaca; }
 
   .tcard{ position:relative; overflow:hidden; display:flex; flex-direction:column;
-    gap:7px; padding:11px 13px; border-radius:12px;
-    background:linear-gradient(150deg,var(--surf1),var(--surf2));
-    border:1px solid var(--line); border-left:5px solid var(--none);
-    box-shadow:0 6px 16px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.03);
-    transition:border-color .25s, transform .12s; }
-  .tcard:hover{ transform:translateY(-1px); }
+    gap:8px; padding:12px 14px; border-radius:12px; background:#101b1f;
+    border:1px solid var(--line); border-left:3px solid var(--none);
+    transition:border-color .2s, background .2s; }
+  .tcard:hover{ background:#13211f; border-top-color:#2a4049; border-right-color:#2a4049;
+    border-bottom-color:#2a4049; }
   .tcard.p-alta{ border-left-color:var(--alta); }
   .tcard.p-media{ border-left-color:var(--media); }
   .tcard.p-baja{ border-left-color:var(--baja); }
   .tcard.incycle{ border-color:var(--cyc);
     box-shadow:0 0 16px rgba(239,68,68,.25), 0 6px 16px rgba(0,0,0,.35); }
-  .tcard.stub{ border:1.5px dashed var(--miss); border-left:5px dashed var(--miss);
+  .tcard.stub{ border:1px dashed var(--miss); border-left:3px dashed var(--miss);
     background:rgba(42,18,21,.55); }
   .trow{ display:flex; align-items:center; gap:8px; }
   .ttitle{ flex:1; min-width:0; font-size:13px; font-weight:600; color:var(--txt);
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .prio{ font-size:12px; font-weight:700; padding:1px 8px; border-radius:8px;
-    flex-shrink:0; }
-  .prio.p-alta{ background:#5e1616; color:#fca5a5; }
-  .prio.p-media{ background:#4d3c07; color:#fde68a; }
-  .prio.p-baja{ background:#0f3d24; color:#86efac; }
-  .prio.p-none{ background:#1d2f36; color:#d3dcdb; }
+  .prio{ font-size:12px; font-weight:600; flex-shrink:0; color:var(--muted); }
+  .prio.p-alta{ color:#fca5a5; }
+  .prio.p-media{ color:#eecb88; }
   .tdesc{ font-size:12px; color:var(--muted); line-height:1.4; max-height:31px;
     overflow:hidden; }
   .stubwhy{ font-size:12px; color:#fca5a5; }
 
-  .pwrap{ display:flex; align-items:center; gap:7px; }
-  .pstep{ width:24px; height:24px; border-radius:8px; border:1px solid var(--line);
-    background:#0b1214; color:var(--txt); font-size:13px; cursor:pointer;
-    flex-shrink:0; line-height:1; }
+  .pwrap{ position:relative; display:flex; align-items:center; }
+  .pstep{ position:absolute; z-index:2; left:0; width:24px; height:100%; border-radius:8px;
+    border:1px solid var(--line); background:#0b1214; color:var(--txt); font-size:13px; cursor:pointer;
+    flex-shrink:0; line-height:1; opacity:0; transition:opacity .15s; }
+  .tcard:hover .pstep, .pstep:focus{ opacity:1; }
+  .pstep:last-child{ left:auto; right:0; }
+  .chip.quiet{ opacity:0; transition:opacity .15s; }
+  .tcard:hover .chip.quiet{ opacity:1; }
   .pstep:hover{ border-color:#eecb88; background:#0e171a; }
   .pbar{ position:relative; flex:1; height:20px; border-radius:8px;
     background:#0b1214; border:1px solid var(--line); overflow:hidden;
     cursor:pointer; }
   .pfill{ position:absolute; inset:0 auto 0 0; border-radius:8px 0 0 6px;
-    background:linear-gradient(90deg,#3fa698,#5fd4c4); transition:width .25s; }
-  .tcard.p-alta  .pfill{ background:linear-gradient(90deg,#7f1d1d,#ef4444); }
-  .tcard.p-media .pfill{ background:linear-gradient(90deg,#7c5b00,#f5b800); }
-  .tcard.p-baja  .pfill{ background:linear-gradient(90deg,#14532d,#22c55e); }
+    background:#2c7a70; transition:width .25s; }
   .pnum{ position:relative; z-index:1; display:block; text-align:center;
-    font-size:12px; font-weight:700; color:#f4f7fc; line-height:20px;
-    text-shadow:0 1px 2px rgba(0,0,0,.7); }
+    font-size:12px; font-weight:700; color:#f4f7fc; line-height:20px; }
   .pnum input{ width:52px; background:#0b1214; color:var(--txt);
     border:1px solid #eecb88; border-radius:4px; font-size:12px; padding:1px 4px;
     text-align:center; }
 
   .chips{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
   .chip{ font-size:12px; padding:2px 8px; border-radius:8px; background:#1d2f36;
-    color:#93c5fd; cursor:pointer; border:1px solid transparent; }
+    color:#d3dcdb; cursor:pointer; border:1px solid transparent; }
   .chip:hover{ border-color:#eecb88; }
   .chip.warn{ background:#5e1616; color:#fca5a5; }
-  .chip.gate{ background:#4d3c07; color:#fde68a; cursor:default; }
-  .chip.gate.go{ background:#0f3d24; color:#86efac; }
+  .chip.gate{ background:#3a3322; color:#eecb88; cursor:default; }
+  .chip.gate.go{ background:#14312d; color:#5fd4c4; }
   .depnames{ font-size:12px; color:var(--muted); white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
 
   #board{ flex:1; min-height:0; display:flex; gap:12px; }
   .cols{ flex:1; min-width:0; min-height:0; display:grid; gap:10px;
-    grid-template-columns:repeat(var(--n),minmax(0,1fr)); }
+    grid-template-columns:var(--cols, repeat(var(--n),minmax(0,1fr))); }
   .col{ min-width:0; min-height:0; display:flex; flex-direction:column; gap:8px;
-    padding:10px; border-radius:12px; overflow-y:auto;
-    background:rgba(19,26,41,.55); border:1px solid #131f23; }
+    padding:10px; border-radius:12px; overflow-y:auto; overflow-x:hidden;
+    background:#0d1719; border:1px solid transparent; transition:border-color .2s, background .2s; }
   .colhead{ position:sticky; top:-10px; z-index:2; margin:-10px -10px 0;
-    padding:10px 10px 6px; background:#0b1214; border-radius:12px 14px 0 0; }
+    padding:10px 12px 8px; background:#0d1719; border-radius:12px 12px 0 0; }
   .colempty{ font-size:12px; color:#8a9898; padding:6px 2px; }
   .rail{ flex:0 0 210px; min-height:0; overflow-y:auto; display:flex;
     flex-direction:column; gap:4px; padding-right:2px; }
-  .rhead{ font-size:12px; font-weight:700; letter-spacing:.6px;
-    text-transform:uppercase; color:var(--muted); margin:4px 4px 2px; }
+  .rhead{ font-size:12px; font-weight:600; color:var(--muted); margin:4px 9px 4px; }
   .ritem{ display:flex; align-items:center; gap:8px; padding:7px 9px;
     border-radius:8px; border:1px solid transparent; cursor:pointer;
     font-size:13px; color:#d3dcdb; min-width:0; }
@@ -126,7 +116,7 @@ _HTML = r"""<!DOCTYPE html>
   .ritem.on{ background:#131f23; border-color:#eecb88; color:#f4f7fc; }
   .ritem.over{ border-color:#eecb88; background:#131f23; }
   [data-task].over > .tcard{ border-color:#eecb88; }
-  .chip.sub{ background:#131f23; color:#bfdbfe; font-weight:700; }
+  .chip.sub{ background:#1d2f36; color:#e6edf7; font-weight:600; }
   .addbtn{ border:1px dashed #2a4049; background:transparent; color:#a9b6b5;
     border-radius:8px; padding:6px 10px; font-size:12px; cursor:pointer;
     text-align:left; flex-shrink:0; }
@@ -138,39 +128,39 @@ _HTML = r"""<!DOCTYPE html>
     white-space:nowrap; }
   .ritem .rn{ font-size:12px; color:var(--muted); flex-shrink:0; }
   .dot{ width:8px; height:8px; border-radius:50%; flex-shrink:0; background:#8a9898; }
-  .st-future{ color:#a5b4fc; } .st-planned{ color:#93c5fd; } .st-doing{ color:#fde68a; }
-  .st-review{ color:#f0abfc; } .st-done{ color:#86efac; } .st-loose{ color:#d3dcdb; }
-  .dot.st-future{ background:#a5b4fc; } .dot.st-planned{ background:#93c5fd; }
-  .dot.st-doing{ background:#fde68a; } .dot.st-review{ background:#f0abfc; }
-  .dot.st-done{ background:#86efac; } .dot.st-loose{ background:#8a9898; }
+  .stchip{ color:#d3dcdb; } .stchip.st-doing, .stchip.st-review{ color:#eecb88; }
+  .stchip.st-done{ color:#5fd4c4; }
+  .dot.st-future, .dot.st-loose{ background:transparent; box-shadow:inset 0 0 0 1.5px #5d6d6d; }
+  .dot.st-planned{ background:#8a9898; }
+  .dot.st-doing{ background:#eecb88; } .dot.st-review{ background:#eecb88; opacity:.6; }
+  .dot.st-done{ background:#5fd4c4; }
   .trowmini{ display:flex; align-items:center; gap:8px; padding:6px 9px;
     border-radius:8px; background:#0b1214; border:1px solid var(--line);
     font-size:12px; cursor:grab; min-width:0; }
   .trowmini .rt{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;
     white-space:nowrap; }
   .trowmini .rn{ color:var(--muted); flex-shrink:0; }
-  .col.over{ border-color:#eecb88; background:rgba(29,42,68,.55); }
-  .colhead{ display:flex; align-items:baseline; gap:8px; font-size:12px;
-    font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:#d3dcdb; }
-  .colhead .n{ color:var(--muted); font-weight:600; }
-  .col.s-future .colhead{ color:#a5b4fc; } .col.s-planned .colhead{ color:#93c5fd; }
-  .col.s-doing .colhead{ color:#fde68a; } .col.s-review .colhead{ color:#f0abfc; }
-  .col.s-done .colhead{ color:#86efac; }
-  .lcard{ display:flex; flex-direction:column; gap:7px; padding:10px 12px;
-    border-radius:12px; background:linear-gradient(150deg,var(--surf1),var(--surf2));
-    border:1px solid var(--line); box-shadow:0 6px 16px rgba(0,0,0,.35);
-    cursor:pointer; flex-shrink:0; }
+  .col.over{ border-color:#eecb88; background:#131f23; }
+  .colhead{ display:flex; align-items:center; gap:8px; font-size:13px;
+    font-weight:600; color:#e6edf7; white-space:nowrap; }
+  .colhead .n{ color:var(--muted); font-weight:500; margin-left:auto; }
+  .col.none .colhead .n{ display:none; }
+  .lcard{ display:flex; flex-direction:column; gap:8px; padding:12px 14px;
+    border-radius:12px; background:#101b1f; border:1px solid var(--line);
+    cursor:pointer; flex-shrink:0; transition:border-color .2s, background .2s; }
+  .ghost{ position:fixed; z-index:30; margin:0; pointer-events:none;
+    box-shadow:0 14px 34px rgba(0,0,0,.55); }
   .lcard:hover{ border-color:#eecb88; }
   .lcard.over{ border-color:#eecb88; background:#131f23; }
   .lgoal{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
     overflow:hidden; }
   .lmeta{ display:flex; gap:10px; font-size:12px; color:var(--muted); }
   .col .tcard{ flex-shrink:0; }
-  .ltitle{ font-size:14px; font-weight:700; color:#f4f7fc; word-break:break-word; }
+  .ltitle{ font-size:13px; font-weight:600; color:#f4f7fc; word-break:break-word; }
   .lgoal{ font-size:12px; color:var(--muted); line-height:1.4; }
   .lprog{ display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
-  .lbar{ flex:1; height:6px; border-radius:4px; background:#0b1214; overflow:hidden; }
-  .lbar i{ display:block; height:100%; background:linear-gradient(90deg,#3fa698,#5fd4c4); }
+  .lbar{ flex:1; height:4px; border-radius:4px; background:#1d2f36; overflow:hidden; }
+  .lbar i{ display:block; height:100%; background:#5fd4c4; transition:width .4s; }
   .ltasks{ display:flex; flex-direction:column; gap:6px; }
   .col .tcard.mini{ width:auto; cursor:grab; }
 
@@ -188,24 +178,24 @@ _HTML = r"""<!DOCTYPE html>
   .tcard.mini .pbar{ height:16px; }
   .tcard.mini .pnum{ line-height:16px; font-size:12px; }
   .tcard.mini .pnum input{ width:44px; font-size:12px; }
-  .tcard.mini .pstep{ width:20px; height:20px; font-size:12px; border-radius:8px; }
+  .tcard.mini .pstep{ width:20px; font-size:12px; border-radius:8px; }
   .tcard.mini .chip{ font-size:12px; padding:1px 6px; }
-  .conn{ fill:none; stroke-width:2.6; opacity:.85; stroke-linecap:round;
-    filter:drop-shadow(0 0 2px rgba(59,130,246,.45)); }
+  .conn{ fill:none; stroke-width:1.8; opacity:.85; stroke-linecap:round;
+    filter:none; }
   .conn.cyc{ stroke:var(--cyc); opacity:1;
     filter:drop-shadow(0 0 3px rgba(239,68,68,.7)); stroke-dasharray:7 5; }
   .conn.miss{ stroke:var(--miss); stroke-dasharray:3 5;
     filter:drop-shadow(0 0 2px rgba(239,68,68,.45)); }
 
   .day{ font-size:12px; font-weight:700; letter-spacing:.6px; color:#e6edf7;
-    margin:16px 0 8px; text-transform:uppercase; }
+    margin:16px 0 8px; }
   .ev{ display:flex; align-items:baseline; gap:9px; padding:7px 11px;
-    border-radius:12px; background:linear-gradient(150deg,var(--surf1),var(--surf2));
+    border-radius:12px; background:#101b1f;
     border:1px solid var(--line); margin-bottom:7px; font-size:12px; }
   .ev .tm{ font-family:'SF Mono',ui-monospace,Menlo,monospace; font-size:12px;
     color:#a9b6b5; flex-shrink:0; }
   .ev .txt{ flex:1; min-width:0; line-height:1.45; }
-  .ev .txt b{ color:#bfdbfe; font-weight:600; }
+  .ev .txt b{ color:#f4f7fc; font-weight:600; }
   .ev .txt i{ color:var(--muted); font-style:normal; }
   .hostchip{ font-size:12px; padding:1px 7px; border-radius:8px;
     background:#1d2f36; color:#d3dcdb; flex-shrink:0; }
@@ -215,8 +205,7 @@ _HTML = r"""<!DOCTYPE html>
   #picker{ display:none; position:fixed; z-index:41; left:50%; top:50%;
     transform:translate(-50%,-50%); width:min(460px,92vw); max-height:74vh;
     overflow:auto; padding:16px; border-radius:12px;
-    background:linear-gradient(150deg,#131f23,#0e171a);
-    border:1px solid #3f4e4f; box-shadow:0 14px 34px rgba(0,0,0,.6); }
+    background:#0e171a; border:1px solid #2a4049; box-shadow:0 14px 34px rgba(0,0,0,.6); }
   #picker h3{ margin:0 0 4px; font-size:14px; color:#f4f7fc; }
   #picker .sub{ margin:0 0 12px; display:block; }
   .prow{ display:flex; align-items:center; gap:9px; padding:7px 9px;
@@ -257,6 +246,7 @@ function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 function fmt(k,d,vars){ let s=lb(k,d);
   Object.keys(vars||{}).forEach(x=>{ s=s.split('{'+x+'}').join(vars[x]); });
   return s; }
+function count(k,n){ return fmt(n===1?k+'_one':k,'{n}',{n:n}); }
 function pcls(p){ p=String(p||'').toLowerCase();
   if(p==='alta'||p==='high') return 'p-alta';
   if(p==='media'||p==='normal'||p==='medium') return 'p-media';
@@ -461,7 +451,7 @@ function cardHtml(t, cyc, mini){
     +'" data-u="'+esc(t.uuid)+'">'
     +'<div class="trow"><div class="ttitle" title="'+esc(t.title||'')+'">'
     +esc(t.title||'')+'</div>'
-    +'<span class="prio '+pc+'">'+esc(t.priority||'')+'</span></div>'
+    +'<span class="prio '+pc+'">'+esc(lb('prio_'+pc.slice(2),t.priority||''))+'</span></div>'
     +(t.description?'<div class="tdesc" title="'+esc(t.description)+'">'
       +esc(t.description)+'</div>':'')
     +'<div class="pwrap">'
@@ -472,9 +462,9 @@ function cardHtml(t, cyc, mini){
     +esc(lb('pnum_tip',''))+'">'+p+'%</span></div>'
     +'<button class="pstep" onclick="stepProg(\''+esc(t.uuid)+'\',5)">+</button>'
     +'</div>'
-    +'<div class="chips"><span class="chip'+((t.deps||[]).some(d=>S.missing[d])?' warn':'')
+    +'<div class="chips"><span class="chip'+((t.deps||[]).length?'':' quiet')+((t.deps||[]).some(d=>S.missing[d])?' warn':'')
     +'" title="'+esc(lb('deps_tip',''))+'" onclick="openDeps(event,\''
-    +esc(t.uuid)+'\')">🔗 '+((t.deps||[]).length)+'</span>'
+    +esc(t.uuid)+'\')">'+esc((t.deps||[]).length?fmt('deps_n','🔗 {n}',{n:t.deps.length}):lb('deps_add','Depends on…'))+'</span>'
     +(function(){ const g=depGate(t); if(!g) return '';
       return '<span class="chip gate'+(g.go?' go':'')+'" title="'
         +esc(g.go?lb('ready_tip',''):fmt('blocked_tip','',{k:g.ok,n:g.n}))
@@ -543,19 +533,39 @@ function render(){
         return names.concat(names[0]).join(' → ');
       }).join('<br>');
   } else band.style.display='none';
-  if(VIEW==='board') renderBoard(cyc);
+  if(VIEW==='board'){ const was=places(); renderBoard(cyc); travel(was); }
   else if(VIEW==='tree') renderTree(cyc,comps);
   else renderTimeline();
 }
 
+let WHERE='';
+function places(){
+  const m={}, at=[VIEW,S.project,SPACE,TP.join()].join('|');
+  if(at===WHERE) document.querySelectorAll('#board [data-line],#board [data-task]').forEach(e=>{
+    m[e.dataset.line||e.dataset.task]=e.getBoundingClientRect(); });
+  WHERE=at; return m; }
+function travel(was){
+  if(!Object.keys(was).length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('#board [data-line],#board [data-task]').forEach(e=>{
+    const a=was[e.dataset.line||e.dataset.task], b=e.getBoundingClientRect();
+    if(!a){ e.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],
+      {duration:320,easing:'ease-out'}); return; }
+    const dx=a.left-b.left, dy=a.top-b.top;
+    if(Math.abs(dx)<4 && Math.abs(dy)<4) return;
+    const g=e.cloneNode(true); g.classList.add('ghost'); g.style.left=b.left+'px';
+    g.style.top=b.top+'px'; g.style.width=b.width+'px'; document.body.appendChild(g);
+    e.style.visibility='hidden';
+    const an=g.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}],
+      {duration:520,easing:'cubic-bezier(.2,.85,.25,1)'});
+    an.onfinish=an.oncancel=()=>{ g.remove(); e.style.visibility=''; };
+  }); }
+
 function renderHead(){
-  const ico=(VIEW==='timeline'?'🕒 ':(VIEW==='tree'?'🕸 ':'🧩 '));
   const h=document.querySelector('.head');
   const n=scoped().length;
   if(!SPACE){
-    h.innerHTML='<h2>'+esc(ico+(S.project||''))+'</h2><span class="sub">'
-      +esc(fmt('subcount','{n} task(s)',{n:n}))+' · '
-      +esc(fmt('lines_count','{n} line(s)',{n:(S.lines||[]).length}))+'</span>';
+    h.innerHTML='<h2>'+esc(S.project||'')+'</h2><span class="sub">'
+      +esc(count('subcount',n))+' · '+esc(count('lines_count',(S.lines||[]).length))+'</span>';
     return;
   }
   const l=SPACE===LOOSE?null:lineU(SPACE);
@@ -568,16 +578,16 @@ function renderHead(){
     TP.slice(0,-1).forEach((u,i)=>{ crumbs+='<button class="crumb" onclick="openDepth('+(i+1)+')">'
       +esc((byU(u)||{}).title||'')+'</button>'; });
     const cur=byU(TP[TP.length-1])||{};
-    h.innerHTML=crumbs+'<h2>'+esc(ico+(cur.title||''))+'</h2>'
+    h.innerHTML=crumbs+'<h2>'+esc(cur.title||'')+'</h2>'
       +'<span class="stchip st-'+esc(st)+'">'+(parseInt(cur.progress)||0)+'%</span>'
-      +'<span class="sub">'+esc(fmt('subtasks_n','{n} subtask(s)',{n:kids(cur.uuid).length}))+'</span>'
+      +'<span class="sub">'+esc(count('subtasks_n',kids(cur.uuid).length))+'</span>'
       +(cur.description?'<span class="hgoal" title="'+esc(cur.description)+'">— '+esc(cur.description)+'</span>':'');
     return;
   }
   h.innerHTML=crumbs
-    +'<h2>'+esc(ico+lname)+'</h2>'
+    +'<h2>'+esc(lname)+'</h2>'
     +'<span class="stchip st-'+esc(st)+'">'+esc(l?colName(st):lb('col_loose','Loose'))+'</span>'
-    +'<span class="sub">'+esc(fmt('subcount','{n} task(s)',{n:n}))+'</span>'
+    +'<span class="sub">'+esc(count('subcount',n))+'</span>'
     +(l&&l.goal?'<span class="hgoal" title="'+esc(l.goal)+'">— '+esc(l.goal)+'</span>':'');
 }
 function lineStats(u){
@@ -599,7 +609,7 @@ function lineCard(l, cyc){
     +'<div class="ltitle">'+esc(l.title||'')+'</div>'
     +(l.goal?'<div class="lgoal">'+esc(l.goal)+'</div>':'')
     +'<div class="lprog"><span class="lbar"><i style="width:'+s_.pct+'%"></i></span>'
-    +esc(fmt('line_tasks','{k}/{n} tasks',{k:s_.fin,n:s_.n}))+'</div>'
+    +esc(s_.n?fmt('line_tasks','{k}/{n} tasks',{k:s_.fin,n:s_.n}):lb('line_no_tasks','no tasks yet'))+'</div>'
     +(s_.blocked?'<div class="lmeta"><span>⛔ '+esc(fmt('line_blocked','{n} blocked',{n:s_.blocked}))
       +'</span></div>':'')
     +'</div>';
@@ -698,9 +708,9 @@ function spaceCard(t, cyc){
     +' ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
     +' ondrop="dropOnTask(event,\''+esc(t.uuid)+'\')">'
     +cardHtml(t,cyc.has(t.uuid),false)
-      .replace('<div class="chips">','<div class="chips"><span class="chip sub" title="'
+      .replace('<div class="chips">','<div class="chips"><span class="chip sub'+(ks.length?'':' quiet')+'" title="'
         +esc(lb('open_task_tip',''))+'" onclick="openTask(\''+esc(t.uuid)+'\')">▸ '
-        +(ks.length?(kf+'/'+ks.length):'')+'</span>')
+        +(ks.length?(kf+'/'+ks.length):esc(lb('add_subtask','Subtask')))+'</span>')
     +'</div>';
 }
 function renderSpace(cyc){
@@ -708,8 +718,9 @@ function renderSpace(cyc){
   const mine=here();
   const cols=['todo','inprogress','finished'].map(c=>{
     const here=mine.filter(t=>progCol(t)===c);
-    return '<div class="col s-'+c+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
-      +' ondrop="dropOnProg(event,\''+c+'\')"><div class="colhead">'
+    return '<div class="col s-'+c+(here.length||c==='todo'?'':' none')+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+      +' ondrop="dropOnProg(event,\''+c+'\')"><div class="colhead"><span class="dot st-'
+      +({todo:'planned',inprogress:'doing',finished:'done'})[c]+'"></span>'
       +esc(({todo:lb('col_todo','To do'), inprogress:lb('col_inprogress','In progress'),
              finished:lb('col_finished','Finished')})[c])+'<span class="n">'+here.length+'</span></div>'
       +(c==='todo'?'<button class="addbtn" onclick="addInline(this,\'task\')">+ '
@@ -734,10 +745,11 @@ function renderBoard(cyc){
   const el=document.getElementById('board');
   const lines=S.lines||[];
   const loose=S.tasks.filter(t=>inSpace(t,LOOSE) && topOf(t));
-  const cols=[];
+  const cols=[], wide=[];
   {
-    cols.push('<div class="col s-loose" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
-      +' ondrop="dropOnCol(event,\'loose\')"><div class="colhead">'
+    wide.push(loose.length?1.5:1);
+    cols.push('<div class="col s-loose'+(loose.length?'':' none')+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+      +' ondrop="dropOnCol(event,\'loose\')"><div class="colhead"><span class="dot st-loose"></span>'
       +'<span style="cursor:pointer" onclick="openSpace(\''+LOOSE+'\')" title="'
       +esc(lb('open_line_tip',''))+'">'+esc(lb('col_loose','Loose tasks'))+' ›</span>'
       +'<span class="n">'+loose.length+'</span></div>'
@@ -745,14 +757,16 @@ function renderBoard(cyc){
   }
   (S.line_states||[]).forEach(st=>{
     const here=lines.filter(l=>l.state===st);
-    cols.push('<div class="col s-'+esc(st)+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
-      +' ondrop="dropOnCol(event,\''+esc(st)+'\')"><div class="colhead">'
+    wide.push(here.length?1.5:1);
+    cols.push('<div class="col s-'+esc(st)+(here.length?'':' none')+'" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)"'
+      +' ondrop="dropOnCol(event,\''+esc(st)+'\')"><div class="colhead"><span class="dot st-'+esc(st)+'"></span>'
       +esc(colName(st))+'<span class="n">'+here.length+'</span></div>'
       +(st==='planned'?'<button class="addbtn" onclick="addInline(this,\'line\')">+ '
         +esc(lb('add_line','Line'))+'</button>':'')
       +here.map(l=>lineCard(l,cyc)).join('')+'</div>');
   });
-  el.innerHTML='<div class="cols" style="--n:'+cols.length+'">'+cols.join('')+'</div>';
+  el.innerHTML='<div class="cols" style="--cols:'+wide.map(w=>'minmax(0,'+w+'fr)').join(' ')+'">'
+    +cols.join('')+'</div>';
 }
 
 function renderTree(cyc,comps){
@@ -820,7 +834,7 @@ function renderTree(cyc,comps){
       const mx=(x1+x2)/2;
       const sameComp=(inComp[d]!==undefined && inComp[d]===inComp[t.uuid]);
       const cls=sameComp?'cyc':(S.missing[d]?'miss':'');
-      const col=(sameComp||S.missing[d])?'#ef4444':'#3b82f6';
+      const col=(sameComp||S.missing[d])?'#ef4444':'#5fa79c';
       const arr=(sameComp||S.missing[d])?'arr_r':'arr_b';
       conns+='<path class="conn '+cls+'" stroke="'+col+'" marker-end="url(#'+arr
         +')" d="M'+x1+','+y1+' C'+mx+','+y1+' '+mx+','+y2+' '+x2+','+y2+'"/>';
@@ -839,7 +853,7 @@ function renderTree(cyc,comps){
     +'<defs>'
     +'<marker id="arr_b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7"'
     +' markerHeight="7" orient="auto-start-reverse">'
-    +'<path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"/></marker>'
+    +'<path d="M0,0 L10,5 L0,10 z" fill="#5fa79c"/></marker>'
     +'<marker id="arr_r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7"'
     +' markerHeight="7" orient="auto-start-reverse">'
     +'<path d="M0,0 L10,5 L0,10 z" fill="#ef4444"/></marker>'

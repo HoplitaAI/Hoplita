@@ -2132,6 +2132,8 @@ _CMD_NO_ARGS = {"summary", "todo", "verify", "goal", "pin", "why", "model",
                 "vote"}
 _GUI_CMDS = set(_CMD_USAGE) | _CMD_NO_ARGS
 
+_STOPPED_REPLY = "[The user stopped the task before it was completed.]"
+
 CRON_TAB_ID = "cron"
 BG_EVENT_PREFIX = "[BACKGROUND EVENT]"
 
@@ -3658,9 +3660,10 @@ class ChatAssistantWindow(QMainWindow):
                 n = term.renew(tab_id) or 0
             except Exception:
                 n = 0
-        import hoplita_fence
         self.add_message(
-            (t("fence.set", what=hoplita_fence.describe(ctx.fence)) if ctx.fence
+            (t("fence.set", what=t(
+                "fence.what", folders=", ".join(ctx.fence.get("write") or []) or t("fence.what_none"),
+                net=t("fence.what_net" if ctx.fence.get("net", True) else "fence.what_nonet"))) if ctx.fence
              else t("fence.cleared"))
             + ("\n" + t("fence.terminals_renewed", n=n) if n else ""), "system")
         self._render_chat_tabs()
@@ -4366,7 +4369,7 @@ class ChatAssistantWindow(QMainWindow):
         hb.row().setContentsMargins(0, 0, 0, 0)
         hb.row().setSpacing(10)
         hv.addWidget(hb)
-        _h1 = QLabel("\U0001F9ED  " + t("code.wb_title"))
+        _h1 = QLabel(t("code.wb_title"))
         _h1.setStyleSheet("QLabel { color:#e6edf7; font-size:12px; font-weight:700; letter-spacing:1.5px; }")
         hb.add(_h1)
         self.code_wb_where = ElidedLabel("", hug=True)
@@ -4562,7 +4565,8 @@ class ChatAssistantWindow(QMainWindow):
         if wb is None:
             return
         wb.mcp_url = self._wb_url()
-        if not wb.loaded or (self._wb_root_shown and self._wb_root_shown != root):
+        if (not wb.loaded or (self._wb_root_shown and self._wb_root_shown != root)
+                or (root and not self._wb_root_shown and not getattr(self, "_wb_shown_id", ""))):
             wb.show_whiteboard(None, root)
         self._wb_root_shown = root
         self._wb_timer.start()
@@ -5063,6 +5067,7 @@ class ChatAssistantWindow(QMainWindow):
         yes = box.addButton(t("hands.consent_yes"), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(t("hands.consent_no"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(yes)
+        self._hands_back()
         box.exec()
         decision = "run" if box.clickedButton() is yes else "cancel"
         self._hands_answer_consent(ack_id, decision)
@@ -9404,6 +9409,8 @@ enabled = true
             name = ctx.title
         if not name and getattr(ctx, "title_given", False):
             name = ctx.title
+        if not name and tab_id == CRON_TAB_ID:
+            name = t("cron.tab_title")
         name = name or self._session_default_name(ctx) or t("chat.tab_local")
         sess = self._session_payload(tab_id, name)
         if sess is None:
@@ -9469,7 +9476,7 @@ enabled = true
             if _gm and _gm.group(1) in ((getattr(ctx, "conv", None) or {}).get("guests") or {}):
                 txt = txt[_gm.end():]
             if txt:
-                return txt[:48]
+                return txt if len(txt) <= 90 else txt[:90].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…"
         return ""
 
     def _ask_session_name(self, ctx, default):
@@ -10885,7 +10892,7 @@ enabled = true
         _r.addWidget(_btn(t("code.refresh"), self._code_refresh))
         _r.addWidget(_btn(t("code.undo"), self._code_undo))
         pc.addLayout(_r)
-        pc.addWidget(_btn("🧭 " + t("code.wb_btn"), self._code_whiteboard))
+        pc.addWidget(_btn(t("code.wb_btn"), self._code_whiteboard))
         self._code_keep_row = QWidget()
         keep = QVBoxLayout(self._code_keep_row)
         keep.setContentsMargins(0, 6, 0, 0); keep.setSpacing(4)
@@ -11140,7 +11147,10 @@ enabled = true
         _savebtn = QPushButton(t("code.save_file"))
         _savebtn.setStyleSheet(
             "QPushButton { background:#2a2618; color:#eecb88; border:1px solid #eecb88; "
-            "border-radius:8px; padding:5px 16px; font-weight:700; }")
+            "border-radius:8px; padding:5px 16px; font-weight:700; }"
+            "QPushButton:disabled { background:#0e171a; color:#6f8182; border-color:#1a2a2f; }")
+        self.code_save_btn = _savebtn
+        _savebtn.setEnabled(False)
         _savebtn.clicked.connect(self._code_save_file)
         _sv.addWidget(_savebtn)
         _ev.addLayout(_sv)
@@ -11194,6 +11204,7 @@ enabled = true
             "QLabel { color:#eff6ff; font-family:monospace; font-size:12px; }")
         sb.addWidget(self.code_verify_badge)
         self.code_status = QLabel("")
+        self.code_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.code_status.setStyleSheet(_ST)
         sb.addWidget(self.code_status, 1)
         parent_layout.addWidget(stbar)
@@ -11937,6 +11948,20 @@ enabled = true
         if not self.code_only_mine.isChecked():
             args["files"] = list(self._code_diff_cache)
         ok, r, err = self._mcp_try("git_commit", args, timeout=30)
+        if not ok and err == "no_git_identity":
+            who = {}
+            for k, ask in (("name", t("code.sign_name")), ("email", t("code.sign_email"))):
+                txt, yes = QInputDialog.getText(self, t("code.sign_title"), ask)
+                who[k] = txt.strip()
+                if not yes or not who[k]:
+                    self._code_say(t("code.sign_none"), bad=True)
+                    return
+            try:
+                self._proj_post("git", {"path": self._code_project, "action": "sign", **who})
+            except Exception as e:
+                self._code_say(t("code.commit_fail", err=str(e)[:200]), bad=True)
+                return
+            ok, r, err = self._mcp_try("git_commit", args, timeout=30)
         if not ok:
             self._code_say(t("code.commit_fail", err=err), bad=True)
             return
@@ -12191,7 +12216,7 @@ enabled = true
             self, t("code.name_title"), t("code.name_ask", path=path),
             QLineEdit.EchoMode.Normal, base)
         if not done:
-            return ""
+            return None
         txt = (txt or "").strip()
         return "" if (not txt or txt == base) else txt
 
@@ -12205,7 +12230,7 @@ enabled = true
             "background:#0b1214; border-bottom:1px solid #131f23;")
         hb = QHBoxLayout(head)
         hb.setContentsMargins(14, 8, 14, 8)
-        _h1 = QLabel("\U0001F91D  " + t("code.cowork_title"))
+        _h1 = QLabel(t("code.cowork_title"))
         _h1.setStyleSheet("QLabel { color:#e6edf7; font-size:13px; "
                           "font-weight:700; letter-spacing:1px; }")
         hb.addWidget(_h1)
@@ -12261,10 +12286,12 @@ enabled = true
         self.code_cowork_incoming.setToolTip(t("code.cowork_incoming_tip"))
         rv.addWidget(self.code_cowork_incoming)
         _r1 = QHBoxLayout(); _r1.setSpacing(4)
-        _r1.addWidget(_btn(t("code.cowork_review"), self._code_cowork_review))
+        self.code_cowork_look = _btn(t("code.cowork_review"), self._code_cowork_review)
+        _r1.addWidget(self.code_cowork_look)
         _wbb = _btn(t("code.cowork_board"), self._code_cowork_board)
         _wbb.setToolTip(t("code.cowork_board_tip"))
         _r1.addWidget(_wbb)
+        self.code_cowork_wb = _wbb
         self.code_cowork_take = _btn(t("code.cowork_take"),
                                      self._code_cowork_take, green=True)
         self.code_cowork_take.setToolTip(t("code.cowork_take_tip"))
@@ -12278,8 +12305,10 @@ enabled = true
         self.code_cowork_discard.setToolTip(t("code.cowork_discard_tip"))
         rv.addWidget(self.code_cowork_discard)
         _r2 = QHBoxLayout(); _r2.setSpacing(4)
-        _r2.addWidget(_btn(t("code.cowork_pull"), self._code_cowork_pull))
-        _r2.addWidget(_btn(t("code.cowork_push"), self._code_cowork_push))
+        self.code_cowork_get = _btn(t("code.cowork_pull"), self._code_cowork_pull)
+        self.code_cowork_send = _btn(t("code.cowork_push"), self._code_cowork_push)
+        _r2.addWidget(self.code_cowork_get)
+        _r2.addWidget(self.code_cowork_send)
         rv.addLayout(_r2)
         self.code_cowork_state = QLabel("")
         self.code_cowork_state.setWordWrap(True)
@@ -12288,7 +12317,33 @@ enabled = true
         rv.addWidget(self.code_cowork_state)
         bl.addWidget(right, 1)
         pv.addWidget(body, 1)
+        for _l in (self.code_cowork_peers, self.code_cowork_contacts,
+                   self.code_cowork_inbox, self.code_cowork_incoming):
+            _l.currentItemChanged.connect(lambda *_: self._code_cowork_buttons())
+        self._code_cowork_buttons()
         return page
+
+    def _code_cowork_row_none(self, box, text):
+        it = QListWidgetItem(text)
+        it.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        box.addItem(it)
+
+    def _code_cowork_buttons(self):
+        def picked(box):
+            it = box.currentItem()
+            return it is not None and bool(it.flags() & Qt.ItemFlag.ItemIsSelectable)
+
+        proj = bool(self._code_project)
+        shared = any(self.code_cowork_peers.item(i).flags() & Qt.ItemFlag.ItemIsSelectable
+                     for i in range(self.code_cowork_peers.count()))
+        self.code_cowork_invite.setEnabled(proj and picked(self.code_cowork_contacts))
+        self.code_cowork_unshare.setEnabled(proj and picked(self.code_cowork_peers))
+        for b in (self.code_cowork_accept, self.code_cowork_discard):
+            b.setEnabled(picked(self.code_cowork_inbox))
+        for b in (self.code_cowork_look, self.code_cowork_wb, self.code_cowork_take):
+            b.setEnabled(proj and picked(self.code_cowork_incoming))
+        for b in (self.code_cowork_get, self.code_cowork_send):
+            b.setEnabled(proj and shared)
 
     def _code_cowork_say(self, msg, bad=False):
         w = getattr(self, "code_cowork_state", None)
@@ -12310,8 +12365,7 @@ enabled = true
                   self.code_cowork_inbox, self.code_cowork_incoming):
             w.clear()
         proj = self._code_project
-        self.code_cowork_invite.setEnabled(bool(proj))
-        self.code_cowork_accept.setEnabled(True)
+        self._code_cowork_buttons()
         self._code_cowork_say(t("code.cowork_loading"))
 
         def work():
@@ -12345,19 +12399,18 @@ enabled = true
                 it.setData(Qt.ItemDataRole.UserRole, q)
                 self.code_cowork_incoming.addItem(it)
             if okq and not _rows:
-                self.code_cowork_incoming.addItem(
-                    QListWidgetItem(t("code.cowork_incoming_none")))
+                self._code_cowork_row_none(self.code_cowork_incoming,
+                                           t("code.cowork_incoming_none"))
             elif not okq and proj:
-                self.code_cowork_incoming.addItem(
-                    QListWidgetItem(t("code.cowork_incoming_unknown")))
+                self._code_cowork_row_none(self.code_cowork_incoming,
+                                           t("code.cowork_incoming_unknown"))
             okp, rp, _ = res.get("peers", (False, {}, ""))
             for pr in ((rp or {}).get("peers", []) if okp else []):
                 it = QListWidgetItem("\U0001F517 %s   %s" % (
                     pr.get("handle", "?"), pr.get("last_tip", "")))
                 self.code_cowork_peers.addItem(it)
             if okp and not (rp or {}).get("peers"):
-                self.code_cowork_peers.addItem(
-                    QListWidgetItem(t("code.cowork_no_peers")))
+                self._code_cowork_row_none(self.code_cowork_peers, t("code.cowork_no_peers"))
             okc, rc, errc = res.get("contacts", (False, {}, "?"))
             live = [c for c in ((rc or {}).get("contacts", []) if okc else [])
                     if str(c.get("status", "")).lower()
@@ -12404,7 +12457,11 @@ enabled = true
                            dict(iv, _ready=ready))
                 self.code_cowork_inbox.addItem(it)
             msgs = []
-            if not proj:
+            alone = any("No identity" in str(e) for ok_, e in ((okc, errc), (oki, erri)) if not ok_)
+            if alone:
+                msgs.append(t("code.cowork_alone"))
+                okc, live, oki, rows = True, [1], True, [1]
+            elif not proj:
                 msgs.append(t("code.cowork_no_project"))
             elif not okc:
                 msgs.append(t("msg.error", e=errc))
@@ -12417,6 +12474,7 @@ enabled = true
             self._code_cowork_say(
                 note or ("  ·  ".join(msgs) if msgs
                          else t("code.cowork_ready")))
+            self._code_cowork_buttons()
 
         self._bg(work, done)
 
@@ -12909,6 +12967,12 @@ enabled = true
                if self._code_open_path and self._code_project
                else (self._code_open_path or t("code.no_file")))
         self.code_open_label.setText(("● " if self._code_dirty else "") + rel)
+        self._code_save_light()
+
+    def _code_save_light(self):
+        b = getattr(self, "code_save_btn", None)
+        if b is not None:
+            b.setEnabled(bool(self._code_open_path))
 
     def _code_rebuild_tabs(self):
         if getattr(self, "code_tabs", None) is None:
@@ -12979,6 +13043,7 @@ enabled = true
             self.code_editor.blockSignals(False)
             self._code_dirty = False
             self.code_open_label.setText(t("code.no_file"))
+            self._code_save_light()
         self._code_rebuild_tabs()
 
     def _code_modified(self, path, on):
@@ -13449,7 +13514,7 @@ enabled = true
                 f'<a href="hoplita:open:{_h.escape(p)}" style="color:#7dd3fc;'
                 'text-decoration:none;font-size:12px;">'
                 f'{_h.escape(os.path.basename(p.rstrip("/")) or p)}</a>'
-                f'<span style="color:#3f4e4f;font-size:12px;">   {_h.escape(p)}'
+                f'<span style="color:#a9b6b5;font-size:12px;">   {_h.escape(p)}'
                 '</span></td></tr>')
         if rec:
             rec = (f'<p style="color:#e6edf7;font-size:12px;letter-spacing:1px;'
@@ -13546,6 +13611,9 @@ enabled = true
         p = self.code_project_edit.text().strip()
         if not p:
             return
+        _name = self._code_ask_project_name(p)
+        if _name is None:
+            return
         p = self._code_claim_folder(p)
         self._code_project = p
         ctx = getattr(self, "_chat_ctxs", {}).get(getattr(self, "_active_tab_id", None))
@@ -13556,7 +13624,6 @@ enabled = true
         self._code_verify_load_list()
         self._code_run_paint()
         self._code_refresh()
-        _name = self._code_ask_project_name(p)
 
         def _knock():
             _args = {"path": p}
@@ -13778,6 +13845,7 @@ enabled = true
             self.code_mode_badge.setVisible(False)
         if getattr(self, "code_open_label", None) is not None:
             self.code_open_label.setText(t("code.no_file"))
+            self._code_save_light()
         self._code_welcome()
         if not silent and had:
             self.add_message(t("code.closed_msg"), "system")
@@ -13785,6 +13853,7 @@ enabled = true
 
     def _code_say(self, msg, bad=False, big=False):
         self.code_status.setText(msg)
+        self.code_status.setToolTip(msg)
         self.code_status.setStyleSheet(
             f"QLabel {{ color:{'#f87171' if bad else '#e6edf7'}; font-size:12px; }}")
         if big:
@@ -15374,15 +15443,15 @@ enabled = true
     def _tu_label(self, rec, tab_id):
         return ", ".join(rec.get("who") or []) or _assistant_label_of(self, tab_id)
 
-    def _tu_tools(self, n):
+    def _tu_tools(self):
         rec = self._tu_store().get(getattr(self._tls, "tu_rid", 0))
         if rec is not None:
-            rec["tools"] = max(int(rec.get("tools", 0)), int(n))
+            rec["tools"] = int(rec.get("tools", 0)) + 1
 
     def _tu_summary(self, rec):
         secs = rec.get("secs") or (time.time() - rec.get("t0", time.time()))
         n = int(rec.get("tools", 0))
-        txt = (t("tu.summary", n=n, s=f"{secs:.0f}") if n
+        txt = (t("tu.summary_one" if n == 1 else "tu.summary", n=n, s=f"{secs:.0f}") if n
                else t("tu.summary_none", s=f"{secs:.0f}"))
         if rec.get("errors"):
             n = int(rec["errors"])
@@ -16603,6 +16672,13 @@ enabled = true
         if getattr(self, "_content_refreshing", False):
             return
         try:
+            for _b, _look in ((getattr(self, "_code_board", None), self._code_board_paint),
+                              (getattr(self, "_proj_board", None), self._refresh_project_board)):
+                if _b is not None and _b.isVisible():
+                    _look()
+        except Exception:
+            pass
+        try:
             if self._todo_widget_ref.isVisible():
                 self._content_refreshing = True
                 proj = self._selected_project
@@ -16631,11 +16707,6 @@ enabled = true
             pass
         finally:
             self._content_refreshing = False
-        try:
-            self._refresh_project_board()
-            self._code_board_paint()
-        except Exception:
-            pass
 
     def refresh_todo_lists(self):
         self._load_todo_projects()
@@ -16659,7 +16730,8 @@ enabled = true
 
     def _projects_labels(self):
         return {k: t("proj." + k) for k in (
-            "subcount", "board_empty", "timeline_empty", "cycle", "me",
+            "prio_alta", "prio_media", "prio_baja", "deps_n", "deps_add",
+            "line_no_tasks", "subcount", "subcount_one", "lines_count_one", "subtasks_n_one", "board_empty", "timeline_empty", "cycle", "me",
             "save", "cancel", "deps_title", "deps_sub", "deps_tip",
             "deps_none_avail", "depends_on", "pnum_tip", "host_tip",
             "miss_deleted", "miss_elsewhere", "miss_unknown",
@@ -17593,7 +17665,6 @@ enabled = true
         if _sc is not None:
             _sc.bg_pending = []
         self._stop_requested.set()
-        self.add_message(t("msg.stopping"), "system")
         _sc = self._chat_ctxs.get(self._active_tab_id)
         _tid = (getattr(_sc, "turn_id", None)
                 or getattr(_sc, "stop_turn_id", None))
@@ -21063,7 +21134,7 @@ enabled = true
                         self.thread_msg(f"  {tool_idx}. {name}{_src}({str(ev.get('args') or {})[:300]}...)",
                                         more=str(ev.get("args") or {}))
                         self._machine_emit("call", tool=name, args=str(ev.get("args") or {})[:200])
-                        self._tu_tools(tool_idx)
+                        self._tu_tools()
                         _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
                         if _sctx is not None:
                             if not hasattr(_sctx, "turn_steps"):
@@ -21082,7 +21153,7 @@ enabled = true
                         self.thread_msg(f"  {tool_idx}. {name}({ev.get('args_preview') or ''})")
                         self.thread_msg(f"🔗 MCP ⟲ {name}", "system")
                         self._machine_emit("call", tool=name, args=str(ev.get("args_preview") or "")[:200])
-                        self._tu_tools(tool_idx)
+                        self._tu_tools()
                         _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
                         if _sctx is not None:
                             if not hasattr(_sctx, "turn_steps"):
@@ -21168,7 +21239,7 @@ enabled = true
                             _sc.turn_record = ev.get("turn_record", "") or ""
                             _sc.turn_last_user = ev.get("last_user_sent")
                         self.thread_msg(t("msg.task_stopped_user"), "system", keep=True)
-                        return "[The user stopped the task before it was completed.]"
+                        return _STOPPED_REPLY
                     elif et == "iteration_limit":
                         _sc = getattr(self, "_chat_ctxs", {}).get(tab)
                         if _sc is not None:
@@ -21200,7 +21271,7 @@ enabled = true
         except Exception as e:
             if _turn_stop.is_set() or _was_stopped["v"]:
                 self.thread_msg(t("msg.task_stopped_user"), "system", keep=True)
-                return "[The user stopped the task before it was completed.]"
+                return _STOPPED_REPLY
             if isinstance(e, requests.exceptions.RequestException):
                 self.thread_msg(t("msg.llm_net_err", e=e), "error")
             raise
@@ -21215,7 +21286,7 @@ enabled = true
                 pass
         if _turn_stop.is_set() or _was_stopped["v"]:
             self.thread_msg(t("msg.task_stopped_user"), "system", keep=True)
-            return "[The user stopped the task before it was completed.]"
+            return _STOPPED_REPLY
         raise Exception("The /agent/turn stream closed without a terminal event")
 
 
@@ -21299,7 +21370,8 @@ enabled = true
                     self.conversation_history.extend(_tail)
                     self.conversation_history.append(
                         {"role": "assistant", "content": _hist})
-                    self.thread_msg(clean, "assistant")
+                    if clean != _STOPPED_REPLY:
+                        self.thread_msg(clean, "assistant")
             finally:
                 if not getattr(_ctx, "overflow_replay", False):
                     _ctx.overflow_replayed = False
@@ -22186,9 +22258,6 @@ enabled = true
             self._populate_cron_sessions()
         self.cron_jobs_list.clear()
         for job in self.cron_manager.get_jobs():
-            en = "✅" if job.get("enabled") else "⏸️"
-            st = {"interval":"🔄","fixed":"📅","daily":"🌅","weekly":"📆",
-                  "startup":"⏻"}.get(job["schedule_type"],"❓")
             info = ""
             if job["schedule_type"] == "interval":
                 m = job.get("interval_minutes", 0)
@@ -22207,15 +22276,17 @@ enabled = true
                 info = f"{days_str} {hr}"
             nr = ""
             if job.get("next_run"):
-                try: nr = f"-> {datetime.fromisoformat(job['next_run']).strftime('%m-%d %H:%M')}"
+                try: nr = t("cron.next", when=datetime.fromisoformat(job['next_run']).strftime('%d/%m %H:%M'))
                 except: pass
             tgt = job.get("target", "local")
-            tmark = "" if tgt == "local" else f" 🌐{tgt.split(':', 1)[-1]}"
             _cx = (job.get("context") or {}).get("title") or ""
-            cmark = f" 🧠{_cx}" if _cx else ""
-            if job.get("own_tab"):
-                cmark = " " + t("cron.own_tab_mark") + cmark
-            item = QListWidgetItem(f"{en} {st} {job['name']}{tmark}{cmark} [{info}] {nr} (x{job.get('run_count',0)})")
+            line = [t("cron.paused") if not job.get("enabled") else "", info, nr,
+                    t("cron.runs", n=job.get("run_count", 0)),
+                    t("cron.on_target", who=tgt.split(":", 1)[-1]) if tgt != "local" else "",
+                    t("cron.own_tab_mark") if job.get("own_tab") else "",
+                    t("cron.with_context", title=_cx) if _cx else ""]
+            item = QListWidgetItem(job["name"] + "\n" + " · ".join(x for x in line if x))
+            item.setToolTip(str(job.get("instruction") or ""))
             item.setData(Qt.ItemDataRole.UserRole, job)
             self.cron_jobs_list.addItem(item)
         self.cron_jobs_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -22459,6 +22530,8 @@ enabled = true
         hist = [m for m in (_sess0.get("history") or _sess0.get("messages") or [])
                 if isinstance(m, dict) and m.get("role") in ("user", "assistant")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
+        while hist and hist[-1].get("role") == "user":
+            hist.pop()
         _keep = self.config.getint("CHAT", "cron_live_turns", fallback=0)
         if _keep > 0 and len(hist) > _keep:
             hist = hist[-_keep:]
@@ -22764,10 +22837,16 @@ enabled = true
 
 def _app_palette(app):
     from PyQt6.QtGui import QPalette, QColor
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+    except AttributeError:
+        pass
     pal = app.palette()
     pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#a9bdd6"))
     pal.setColor(QPalette.ColorRole.Link, QColor("#7dd3fc"))
     pal.setColor(QPalette.ColorRole.LinkVisited, QColor("#7dd3fc"))
+    pal.setColor(QPalette.ColorRole.Highlight, QColor("#1f4a4a"))
+    pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
     app.setPalette(pal)
 
 
@@ -22813,6 +22892,9 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("HOPLITA Chat Assistant")
     app.setDesktopFileName("HOPLITA")
+    if sys.platform == "darwin" or IS_WINDOWS:
+        for _mono in ("monospace", "Consolas"):
+            QFont.insertSubstitutions(_mono, ["Menlo", "Consolas", "Courier New"])
     _app_palette(app)
     app.setQuitOnLastWindowClosed(False)
     icon_path_win = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hoplita.png")

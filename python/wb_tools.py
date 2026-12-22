@@ -503,7 +503,7 @@ _T = {
                                  "content": {"type": "object", "description": "the block, with its own type"},
                                  "targetId": {"type": "string"}, "parentId": {"type": "string"},
                                  "afterId": {"type": "string"}, "changes": {"type": "object"}}},
-                             "commandId": {"type": "string"}, "leaseId": {"type": "string"}}, ["whiteboardId", "edit"]),
+                             "commandId": {"type": "string"}, "leaseId": {"type": "string"}}, ["edit"]),
     "wb_lens_edit": ("Edit one Diff-view lens. Lenses partition the whiteboard's change for the Diff view; they sit "
                      "beside the document (never in it) and version with it. edit: {type:\"insert\", title, targets, "
                      "afterId?} | {type:\"update\", targetId, title?, targets?} | {type:\"remove\", targetId}. targets: "
@@ -511,7 +511,7 @@ _T = {
                      "one lens per call. Requires the lenses lease (wb_activity scope:\"lenses\"). The result reports "
                      "uncategorized: changed lines no lens selects yet, by file. Keep adding lenses until it is empty." + _CMD,
                      {"whiteboardId": {"type": "string"}, "edit": {"type": "object"},
-                      "commandId": {"type": "string"}, "leaseId": {"type": "string"}}, ["whiteboardId", "edit"]),
+                      "commandId": {"type": "string"}, "leaseId": {"type": "string"}}, ["edit"]),
     "wb_lens_get": ("Read the whiteboard's lenses (ids, titles, targets, fileCount) and what is still uncategorized.",
                     {"whiteboardId": {"type": "string"}}, ["whiteboardId"]),
     "wb_get": ("Read a whiteboard as a nested text outline with editable IDs. targetId reads one component in full; "

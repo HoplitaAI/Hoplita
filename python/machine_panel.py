@@ -44,7 +44,7 @@ def apply_event(st, ev, now=None):
                   llm_s=0.0, prefill_n=0, prefill_s=0.0, outside_s=None,
                   prefill_approx=False, out_n=0, decode_n=0, decode_s=0.0)
     elif et == "llm_call":
-        st["now"] = str(ev.get("model") or "")
+        st["now"] = str(ev.get("model") or "").rsplit("/", 1)[-1]
     elif et == "tokens":
         if ev.get("prompt_tokens"):
             st["prompt"] = int(ev["prompt_tokens"])
@@ -76,8 +76,13 @@ def apply_event(st, ev, now=None):
         name = str(ev.get("tool") or "?")
         arg = str(ev.get("args_preview") or ev.get("args") or "")[:80]
         st["tools"] = (st.get("tools") or [])[-(TOOLS_KEPT - 1):] + [
-            {"t": f"{now - (st.get('t0') or now):.1f}s", "name": name, "arg": arg}]
+            {"t": "", "at": now, "name": name, "arg": arg}]
         st["now"] = f"{name} {arg}".strip()[:90]
+    elif et == "tool_result":
+        for x in st.get("tools") or []:
+            if not x.get("t") and x.get("name") == str(ev.get("tool") or "?"):
+                x["t"] = f"{max(0.0, now - (x.get('at') or now)):.1f}s"
+                break
     elif et == "council":
         c = ev.get("council") or {}
         m = c.get("member")
@@ -92,6 +97,8 @@ def apply_event(st, ev, now=None):
                     s["state"] = "said"
     elif et in ("reply", "error", "cancelled"):
         st["running"] = False
+        for x in st.get("tools") or []:
+            x["t"] = x.get("t") or f"{max(0.0, now - (x.get('at') or now)):.1f}s"
         st["last_s"] = round(now - (st.get("t0") or now), 1)
         if st.get("llm_s"):
             st["outside_s"] = round(max(0.0, st["last_s"] - float(st["llm_s"])), 1)
