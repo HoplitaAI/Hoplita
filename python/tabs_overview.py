@@ -20,6 +20,7 @@ _CROSS_BED = "#3a1d24"
 _STATE_COL = {"working": "#38bdf8", "waiting": "#f5b800",
               "ended": "#8a9898", "idle": "#8a9898"}
 _MAX_LINES = 24
+_CLOCK_MAX = 14
 _FRAME_MS = 33
 _TURN_S = 1.1
 _LAND_S = 0.6
@@ -97,6 +98,14 @@ def draw_spot(p, x, y, r, colour, alpha):
     p.drawEllipse(QPointF(x, y), r, r)
 
 
+def _one_line(text):
+    text = re.sub(r"\s*[\r\n\t]\s*", " ", str(text or "")).rstrip()
+    body, gap, tail = text.rpartition("  ")
+    if gap and body.strip() and len(tail) <= _CLOCK_MAX and re.match(r"[<~≈]?\d", tail):
+        return " ".join(body.split()) + "  " + tail
+    return " ".join(text.split())
+
+
 def line_key(line):
     key = line.get("key")
     if key:
@@ -154,6 +163,7 @@ class _Tree(QWidget):
             spin = ln.get("glyph") == "spin"
             rec = dict(ln)
             rec["key"] = key
+            rec["text"] = _one_line(ln.get("text"))
             rec["spin"] = spin
             old = prev.get(key)
             if old is None:

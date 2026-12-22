@@ -16295,6 +16295,8 @@ enabled = true
 
     def update_rag_status(self):
         stats = self.rag_manager.get_stats()
+        if not stats:
+            return
         self.rag_status_label.setText(
             f"RAG: {stats['total_chunks']} chunks · RAW: {stats['raw_texts']['total_sources']} ({stats['raw_texts']['total_raw_words']:,} p) · Disp: {stats['available_chunks']}")
         self.fixed_status_label.setText(f"/fixed: {len(self.user_fixed_context)}")
@@ -17257,7 +17259,7 @@ enabled = true
         self.refresh_notes_display()
 
     def refresh_notes_lists(self):
-        self._apply_notes_counts(self.notes_manager.get_category_counts())
+        self._apply_notes_counts(self.notes_manager.get_category_counts() or {})
 
     def _apply_notes_counts(self, counts):
         try:
@@ -18996,7 +18998,7 @@ enabled = true
             self._unpin_skill(raw_input[5:].strip())
             return
         parts = raw_input.split(" ", 1)
-        cats = self.notes_manager.get_categories()
+        cats = (self.notes_manager.get_categories() or [])
         cats_lower = {c.lower(): c for c in cats}
         if len(parts) >= 2 and parts[0].lower() in cats_lower:
             category = cats_lower[parts[0].lower()]
@@ -19627,7 +19629,7 @@ enabled = true
             self.thread_msg(t("msg.skill_not_in_cat", cat=category), "system")
             results, stype = self._search_notes_hybrid(search_term, None)
         if not results:
-            cats = self.notes_manager.get_categories()
+            cats = (self.notes_manager.get_categories() or [])
             self.thread_msg(t("msg.skill_not_found2", term=search_term, cats=", ".join(cats)), "error")
             return
 
@@ -21860,7 +21862,7 @@ enabled = true
     def load_notes_to_rag(self, category_name):
         try:
             self.thread_msg(t("msg.loading_notes", cat=category_name))
-            if category_name not in self.notes_manager.get_categories(): self.thread_msg(t("msg.cat_not_found", cat=category_name), "error"); return
+            if category_name not in (self.notes_manager.get_categories() or []): self.thread_msg(t("msg.cat_not_found", cat=category_name), "error"); return
             text = self.notes_manager.get_all_notes_from_category(category_name)
             if not text: self.thread_msg(t("msg.no_notes_in", cat=category_name), "error"); return
             self.rag_manager.add_raw_text(text, f"Notes: {category_name}", {"category": category_name, "source_type": "notes"})
@@ -21885,7 +21887,7 @@ enabled = true
         keywords = self._extract_keywords(search_term)
         if not keywords: return [], "none"
         results = []
-        cats = [specific_category] if specific_category else self.notes_manager.get_categories()
+        cats = [specific_category] if specific_category else (self.notes_manager.get_categories() or [])
         for cat in cats:
             for note in self.notes_manager.get_notes(cat):
                 score = self._score_note_by_keywords(note, keywords)
@@ -22419,8 +22421,11 @@ enabled = true
         self._populate_cron_targets()
         if getattr(self, "cron_ctx_combo", None) is not None:
             self._populate_cron_sessions()
+        jobs = self.cron_manager.get_jobs()
+        if jobs is None:
+            return
         self.cron_jobs_list.clear()
-        for job in self.cron_manager.get_jobs():
+        for job in jobs:
             info = ""
             if job["schedule_type"] == "interval":
                 m = job.get("interval_minutes", 0)
@@ -22647,6 +22652,8 @@ enabled = true
                 _cblock = self._cron_context_block(job)
                 if _cblock:
                     msgs.append({"role": "system", "content": _cblock})
+            if (job.get("name") or "").strip():
+                msgs[0]["content"] += " " + t("cron.job_called", name=job["name"].strip())
             msgs.append({"role": "user", "content": instruction})
             self._current_instruction = instruction
             _ctx_run = self._turn_ctx()
@@ -23018,6 +23025,8 @@ def main():
     parser = argparse.ArgumentParser(description="HOPLITA Harness, the window")
     parser.add_argument("-s", "--solo", action="store_true", help="No system tray")
     args = parser.parse_args()
+    from hoplita_paths import keep_running_on_errors
+    keep_running_on_errors()
     print(f"🖥 Platform: {platform.system()}")
     os.environ.setdefault("QT_LOGGING_RULES", "qt.text.font.db=false")
 

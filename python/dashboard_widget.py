@@ -159,6 +159,26 @@ CANVAS_BASE_URL = "http://canvas.localhost/"
 LIVE_PAGES = 8
 
 
+_GROUND_JS = r"""(() => {
+  const root = document.documentElement, body = document.body;
+  if (!root || !body) return;
+  const own = e => { const c = getComputedStyle(e);
+    return c.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor); };
+  if (own(root) || own(body)) return;
+  const st = document.createElement("style");
+  st.textContent = ":where(html){color-scheme:dark;color:#e9efee}";
+  (document.head || root).prepend(st);
+  const dark = e => { const m = (getComputedStyle(e).color.match(/[\d.]+/g) || []).map(Number);
+    return m.length > 2 && (m[3] ?? 1) > 0.3 && 0.2126*m[0] + 0.7152*m[1] + 0.0722*m[2] < 90; };
+  const bare = e => { for (; e && e !== body; e = e.parentElement) if (own(e)) return false; return true; };
+  const said = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim());
+  for (const e of [...body.querySelectorAll("*")].slice(0, 2000))
+    if (!/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(e.tagName) && !(e instanceof SVGElement)
+        && said(e) && dark(e) && bare(e)) {
+      st.textContent = ":where(html){background:#fff}"; return; }
+})()"""
+
+
 class _CanvasPage(QWebEnginePage):
 
     def __init__(self, key="", parent=None):
@@ -187,6 +207,12 @@ class _CanvasPage(QWebEnginePage):
                 "border:2px solid transparent;background-clip:content-box}';"
                 "(document.head||document.documentElement).prepend(s)})()")
             self.scripts().insert(sc)
+            gr = QWebEngineScript()
+            gr.setName("hoplita-ground")
+            gr.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+            gr.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+            gr.setSourceCode(_GROUND_JS)
+            self.scripts().insert(gr)
         except Exception:
             pass
 

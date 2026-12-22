@@ -166,7 +166,7 @@ Linux, `HOPLITA.app` on macOS, `HOPLITA.lnk` on Windows). It runs
 asked in a dialog) and then the GUI; an MCP that already answers is used as it is,
 and only the GUI opens. On Linux the same entry also goes to
 `~/.local/share/applications`, so desktops that draw no icons on the desktop (GNOME)
-list it in the activities search, the app grid and the run dialog. The MCP's log is `mcp.log` in the install folder on Linux and `hoplita-mcp.log` on macOS and Windows,
+list it in the activities search, the app grid and the run dialog. The MCP's log is `mcp.log` in the install folder on Linux and `hoplita-mcp.log` on macOS and Windows; an error in the window goes to `hoplita-gui.log` beside it,
 and an update replaces the two shortcuts an earlier install made (MCP and GUI). On macOS the app goes to
 `~/Applications` — Spotlight (⌘ Space → HOPLITA) and Launchpad find it — with a link on
 the desktop; drag it to the Dock to keep it there. An older install's `.command` files
@@ -676,7 +676,7 @@ switch the chat area to a page of the active tab, and pressing one again returns
 | **Agents** | The multi-agent board: sub-task cards + dependency graph, with the model assigned to each. On top, the 🧭 band with the turn's intent list (metacognition), crossed out live |
 | **Code** | The code view of the active chat tab: project, changes, editor, symbols, history, search, the VERIFY and CO-WORK pages, the 🧭 whiteboard page and the 🗂 board of the project's lines of work. Its own section below |
 
-And one special chat tab, **⏰ CRON**: where the crons land — their output, and a supervisor scoped to your jobs. It is born when something happens, not at startup.
+And one special chat tab, **CRON**: where the crons land — their output, and a supervisor scoped to your jobs. It is born when something happens, not at startup.
 
 **A project, one job per part.** A code project (the directory open in the CODE
 tab; its name is also its notes folder and its task project) is made of these
@@ -715,7 +715,7 @@ what you type while a turn runs is handed to the turn, or waits in the tab's
 queue when it carries files; both show above the box, where a click on a line
 takes it back to edit (out of the turn's hands while it has not read it) and
 ✕ drops it —
-and the session is stored encrypted and synced. The ⏰ CRON tab is a special case:
+and the session is stored encrypted and synced. The CRON tab is a special case:
 a singleton, and it only exists from the moment a cron fires or you open it.
 
 ## The 🏛 COUNCIL — other models in the conversation, and a vote
@@ -941,7 +941,7 @@ of them — they stop receiving your commits and their packs stop being applied
 here. What it does not do is stated in the confirmation itself: **their clone
 stays theirs.** Code that was shared cannot be taken back.
 
-## The ⏰ CRON tab — watching the crons work
+## The CRON tab — watching the crons work
 
 A cron does not write into your conversation. It lands in its own chat tab, which
 **is born when needed** (on the first fire, or when you open it) and rehydrates

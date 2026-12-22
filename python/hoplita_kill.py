@@ -106,6 +106,13 @@ def kill(key):
     return {"sockets": n_sock, "processes": n_proc, "tasks": len(tasks)}
 
 
+def kill_all():
+    with _LOCK:
+        keys = list(_SCOPES)
+    for k in keys:
+        kill(k)
+
+
 def _kill_tree(proc):
     try:
         if proc.poll() is not None:

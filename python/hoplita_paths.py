@@ -55,3 +55,36 @@ def no_console():
         return {}
     flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     return {"creationflags": flag} if flag else {}
+
+
+def keep_running_on_errors(log="hoplita-gui.log", cap=1_000_000):
+    import sys
+    import threading
+    import time
+    import traceback
+    path, last = os.path.join(hoplita_base(), log), {}
+
+    def write(kind, value, tb):
+        if issubclass(kind, KeyboardInterrupt):
+            return sys.__excepthook__(kind, value, tb)
+        text = "".join(traceback.format_exception(kind, value, tb))
+        end = traceback.extract_tb(tb)[-1:]
+        where = (kind.__name__, end[0].filename, end[0].lineno) if end else (kind.__name__,)
+        now = time.time()
+        if now - last.get(where, 0) < 60:
+            return
+        last[where] = now
+        try:
+            sys.stderr.write(text)
+        except Exception:
+            pass
+        try:
+            old = os.path.exists(path) and os.path.getsize(path) > cap
+            with open(path, "w" if old else "a", encoding="utf-8") as f:
+                f.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n{text}")
+        except OSError:
+            pass
+
+    sys.excepthook = write
+    threading.excepthook = lambda a: a.exc_type is not SystemExit and write(
+        a.exc_type, a.exc_value, a.exc_traceback)

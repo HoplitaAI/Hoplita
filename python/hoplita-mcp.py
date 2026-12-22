@@ -7871,6 +7871,7 @@ async def _browse_async(task, start_url, headless, max_steps, endpoint=None):
     session_kwargs = {
         "headless": headless,
         "viewport": {"width": vp_w, "height": vp_h},
+        "window_size": {"width": vp_w, "height": vp_h + 87},
         "user_agent": CONFIG.get("BROWSER", "user_agent", fallback=_MAC_UA),
         "locale": (CONFIG.get("BROWSER", "locale", fallback="").strip()
                    or {"es": "es-ES", "en": "en-US"}.get(
@@ -12150,7 +12151,7 @@ def register_tools():
                                    "fn": lambda a: {"info": "fill_credentials runs inside browse_web"}},
         "get_todo_context":       {"desc": "Every project's tasks with progress and dependencies (each marked READY or BLOCKED), plus the appointments. Read it before adding or planning: what exists, what is done, what waits on what.",
                                    "fn": lambda a: tool_get_todo_context()},
-        "add_appointment":        {"desc": "Create an appointment. Optional 'project' param (default 'general'). Use list_todo_projects first to see the available ones.",
+        "add_appointment":        {"desc": "Create an appointment on the calendar. It does not ring by itself: for an alarm, add_cron. Optional 'project' param (default 'general'). Use list_todo_projects first to see the available ones.",
                                    "fn": lambda a: tool_add_appointment(a["date"], a["title"], a["description"], a.get("urgency", "Normal"), a.get("project"))},
         "add_task":               {"desc": "Add a task to a project. The PROJECTS tab draws it as a box with its % and its arrows. Optional 'project' (default 'general'; list_todo_projects shows them), 'depends_on': titles of tasks it waits for, and 'line': the title of the project's line of work it belongs to (add_line first). A task with no line is loose. 'parent': the title of a task of the project this one is a subtask of (it lives in that task's line); subtasks nest at any depth.",
                                    "fn": lambda a: tool_add_task(a["title"], a["description"], a.get("priority", "Media"), a.get("progress", 0), a.get("project"), a.get("depends_on"), a.get("line"), a.get("parent"))},
@@ -12180,7 +12181,9 @@ def register_tools():
                                    "fn": lambda a: tool_delete_todo_project(a["name"])},
         "list_cron":              {"desc": "List CRON jobs.",
                                    "fn": lambda a: tool_list_cron()},
-        "add_cron":               {"desc": "Add a CRON job (agentic scheduled task). "
+        "add_cron":               {"desc": "Add a CRON job (agentic scheduled task): also an "
+                                    "ALARM or a reminder: 'fixed', its instruction to "
+                                    "call alert. "
                                     "schedule_type: 'interval' (every interval_minutes), "
                                     "'daily' (daily_times, HH:MM), 'weekly', 'fixed' (once, "
                                     "fixed_datetime 'YYYY-MM-DD HH:MM') or 'startup' (every "
@@ -12317,7 +12320,7 @@ def register_tools():
                                     "one run is not a reason. If the task says nothing about "
                                     "stopping, do not touch this.",
                                     "fn": lambda a: tool_disable_current_cron()},
-        "alert":                  {"desc": "Send an alert to the user.",
+        "alert":                  {"desc": "Alert the user now. For later (an alarm, a reminder), add_cron.",
                                    "fn": lambda a: tool_alert(a.get("title", "🔔"), a.get("message", ""))},
         "get_agentic_config":     {"desc": "View the agent configuration.",
                                    "fn": lambda a: tool_get_agentic_config()},
@@ -14928,7 +14931,7 @@ _FAMILY_BLURB = {
     "memory": "the user's facts, lessons, experience and recall",
     "tasks": "todo tasks and task projects",
     "calendar": "appointments",
-    "cron": "scheduled jobs",
+    "cron": "jobs, alarms, reminders at a set time",
     "background": "work that goes on without you: run any tool in the background, watch a file, a command or a tool for a change, and be told when it lands",
     "chat": "saved chat sessions and the conversation log",
     "canvas": "the HTML canvas and dashboards",
@@ -22549,4 +22552,6 @@ if __name__ == "__main__":
           f"{args.host}:{args.port}")
     _SERVE["host"] = "127.0.0.1" if args.host in ("0.0.0.0", "::", "") else args.host
     _SERVE["port"] = args.port
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
+                timeout_graceful_shutdown=3)
+    hoplita_kill.kill_all()
