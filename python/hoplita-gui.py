@@ -83,7 +83,7 @@ if sys.platform == "darwin" and os.environ.get("XDG_CONFIG_HOME"):
     from PyQt6.QtCore import QSettings as _QS
     _QS.setDefaultFormat(_QS.Format.IniFormat)
     _QS.setPath(_QS.Format.IniFormat, _QS.Scope.UserScope, os.environ["XDG_CONFIG_HOME"])
-from PyQt6.QtGui import (
+from PyQt6.QtGui import (QImage, 
     QFont, QColor, QTextCharFormat, QTextCursor, QIcon,
     QPixmap, QAction, QPainter,
     QShortcut, QKeySequence, QSyntaxHighlighter,
@@ -1088,6 +1088,7 @@ class MetalLabel(QWidget):
         f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(0.6, size * 0.11))
         self._font = f
         self._sheen = 0.5
+        self._level = 1.0
         self._fit()
 
     def _fit(self):
@@ -1099,6 +1100,22 @@ class MetalLabel(QWidget):
         self._text = text
         self._fit()
         self.update()
+
+    def set_level(self, level):
+        if level != self._level:
+            self._level = level
+            self.update()
+
+    def pixels(self):
+        was, self._level = self._level, 1.0
+        img = QImage(self.size(), QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        self.render(img, flags=QWidget.RenderFlag.DrawChildren)
+        self._level = was
+        return [(x + 0.5, y + 0.5, img.pixelColor(x, y))
+                for y in range(img.height()) for x in range(img.width())
+                if (x + y) % 2 == 0 and img.pixelColor(x, y).alpha() > 150
+                and img.pixelColor(x, y).lightness() > 70]
 
     def _draw(self, p, dx, dy):
         if self._tight:
@@ -1113,6 +1130,7 @@ class MetalLabel(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        p.setOpacity(self._level)
         g = QLinearGradient(0, 0, 0, self.height())
         s = self._sheen
 
@@ -7795,29 +7813,23 @@ enabled = true
             return
         if want == (bar.perch is not None):
             if want:
-                bar.perch.update()
+                bar.perch.settle()
             return
         if not want:
             old, bar.perch = bar.perch, None
             old.hide()
             old.deleteLater()
-            return self._perch_room()
-        from living import Perch
-        bar.perch = perch = Perch(self._asset_path("hoplita.png", "hoplita-tray.png") or "",
-                                  t("perch.close"), bar, bar.left_edge(),
-                                  {k: t(f"perch.{k}") for k in ("think", "tool", "ask")})
+            return bar.make_room()
+        from living import Eyes
+        bar.perch = perch = Eyes(t("perch.close"), bar, bar.left_edge(),
+                                 {k: t(f"perch.{k}") for k in ("think", "tool", "ask")})
         perch.closed.connect(lambda: self._hoplite_set("off"))
         perch.menu.connect(self._hoplite_menu)
-        perch.fitted.connect(self._perch_room)
         perch.show()
-        self._perch_room()
+        bar.make_room()
         v = getattr(self, "chat_display", None)
         if v is not None:
             self._perch_follow(v.hoplite)
-
-    def _perch_room(self):
-        self.title_bar.make_room()
-        self.nav.leave_top(self.title_bar.perch.below() if self.title_bar.perch else 0)
 
     def _hoplite_menu(self, at=None):
         import living
@@ -7846,29 +7858,79 @@ enabled = true
         self._apply_effects()
 
     def _perch_follow(self, big):
-        perch = self._perch()
-        if perch is None or big is not self.chat_display.hoplite:
+        perch, bar = self._perch(), self.title_bar
+        if big is not self.chat_display.hoplite:
             return
         flight = getattr(self, "_flight", None)
         state = big.state()
+        if perch is None or state not in ("gather", "still", "burst"):
+            if flight is None:
+                self._named = True
+        import living
+        if not getattr(self, "_named", False) and living.moves():
+            bar.brand_word.set_level(0.10)
+        elif flight is None:
+            bar.brand_word.set_level(1.0)
+        if perch is None:
+            return
         if state in ("gather", "still"):
             if flight is not None:
                 flight.finish()
             perch.set_here(False)
         elif state == "burst" and time.monotonic() - getattr(self, "_sent_at", 0) < 3 \
                 and perch.isVisible() and self._chat_split.isVisible():
-            from living import Flight
-
-            def landed():
-                self._flight = None
-                p = self._perch()
-                if p is not None and self.chat_display.hoplite.state() in ("off", "burst"):
-                    p.set_here(True, coming=True)
-                    p.typed()
-            self._flight = Flight(self.title_bar.parentWidget(), big, perch, landed)
-        elif flight is None:
+            self._eyes_fly(big, name=not getattr(self, "_named", False))
+        elif flight is None and getattr(self, "_summons", None) is None:
+            self._named = True
+            bar.brand_word.set_level(1.0)
             perch.set_here(True)
         self._perch_state()
+
+    def _eyes_fly(self, big, name=False):
+        from living import Flight
+        word = self.title_bar.brand_word
+
+        def landed():
+            self._flight = None
+            p = self._perch()
+            if p is not None and self.chat_display.hoplite.state() in ("off", "burst"):
+                p.set_here(True)
+                p.typed()
+
+        def named():
+            self._named = True
+            word.set_level(1.0)
+        self._flight = Flight(self.title_bar.parentWidget(), big, self._perch(), landed,
+                              word if name else None, named if name else None)
+
+    def _summon(self):
+        import living
+        if not living.moves() or getattr(self, "_summons", None) is not None \
+                or not self.isVisible() or self.isMinimized():
+            return
+        if getattr(self, "_flight", None) is not None:
+            self._flight.finish()
+        perch = self._perch()
+        if perch is None:
+            return
+        big = self._summons = living.Summons(self.title_bar.parentWidget(),
+                                             self._asset_path("hoplita.png", "hoplita-tray.png") or "")
+        if big.state() == "off":
+            self._summons = None
+            big.deleteLater()
+            return
+        perch.set_here(False)
+
+        def leaving():
+            if self._perch() is not None:
+                self._eyes_fly(big)
+
+        def changed(_b):
+            if big.state() == "off" and self._summons is big:
+                self._summons = None
+                big.deleteLater()
+        big.leaving.connect(leaving)
+        big.changed.connect(changed)
 
     def _perch_turn(self, tab):
         if tab == self._active_tab_id:
@@ -7886,6 +7948,11 @@ enabled = true
             self._perch_phase.get(tid, "think")
         was = getattr(self, "_perch_was", None)
         self._perch_was = (tid, state)
+        big = getattr(self, "_summons", None)
+        if state == "ask" and was is not None and was[0] == tid and was[1] in ("think", "tool"):
+            self._summon()
+        elif big is not None and (state != "ask" or was[0] != tid):
+            big.leave()
         perch.set_state(state, again=again, ended=state == "rest" and was is not None and was[0] == tid
                         and was[1] != "rest")
 

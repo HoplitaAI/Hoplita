@@ -215,6 +215,11 @@ class WindowLight:
 
 
 
+BLUE = ((170, 242, 255), (52, 190, 240))
+AMBER = ((255, 226, 150), (245, 184, 0))
+RED = ((255, 132, 112), (240, 48, 48))
+GREEN = ((150, 255, 180), (34, 205, 110))
+
 _SHAPES = {}
 
 _EYES = ((0.344, 0.557), (0.656, 0.557))
@@ -259,8 +264,10 @@ class Hoplite(QWidget):
     GATHER_S, BURST_S = 1.7, 0.75
     changed = pyqtSignal(object)
 
-    def __init__(self, view, picture):
-        super().__init__(view.viewport())
+    ROOM, MOST = (0.66, 0.60), 400
+
+    def __init__(self, view, picture, host=None):
+        super().__init__(host or view.viewport())
         self._view, self._picture = view, picture
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
@@ -276,16 +283,19 @@ class Hoplite(QWidget):
         self._side = 0
         self._dots = []
         self._sparks = []
+        self.tint = BLUE
+        self.eyes_left = False
         self.hide()
-        view.document().contentsChanged.connect(self.sync)
-        view.viewport().installEventFilter(self)
+        if view is not None:
+            view.document().contentsChanged.connect(self.sync)
+        self.parentWidget().installEventFilter(self)
 
     def state(self):
         return self._state
 
     def _alive(self):
         from PyQt6 import sip
-        return not (sip.isdeleted(self) or sip.isdeleted(self._view))
+        return not (sip.isdeleted(self) or (self._view is not None and sip.isdeleted(self._view)))
 
     def sync(self):
         if not self._alive():
@@ -319,6 +329,7 @@ class Hoplite(QWidget):
         self._t0 = time.monotonic()
         self.changed.emit(self)
         self._cache = QPixmap()
+        self.eyes_left = False
         self.show()
         self.raise_()
         self._go()
@@ -341,12 +352,15 @@ class Hoplite(QWidget):
     def dots_at(self):
         k = self._side
         c = self.mapToGlobal(QPointF(self.width() / 2, self.height() / 2))
-        return [(c.x() + u * k, c.y() + v * k, u, v) for u, v, *_ in self._dots], \
-            max(1.6, k / max(44, k // 4) * 0.62)
+        return [(c.x() + u * k, c.y() + v * k) for u, v, *_ in self._dots]
+
+    def eyes_at(self):
+        return self.mapToGlobal(QPointF(self.width() / 2, self.height() / 2 + self._side * 0.057)), \
+            self._side * 0.467
 
     def _place(self):
-        vp = self._view.viewport().rect()
-        side = int(min(vp.height() * 0.66, vp.width() * 0.60, 400))
+        vp = self.parentWidget().rect()
+        side = int(min(vp.height() * self.ROOM[0], vp.width() * self.ROOM[1], self.MOST))
         if side < 150:
             self.hide()
             self._side = 0
@@ -477,7 +491,7 @@ class Hoplite(QWidget):
         elif self._state == "burst":
             f = min(1.0, t / self.BURST_S)
             self._draw(p, self._points(1.0, f), 0.92 * (1.0 - f) ** 1.3)
-            eyes = (1.0 - f) ** 2 * 1.6
+            eyes = 0.0 if self.eyes_left else (1.0 - f) ** 2 * 1.6
         else:
             p.drawPixmap(0, 0, self._still_picture())
         typed = max(0.0, 1.0 - (now - self._key) / 0.45) if self._key else 0.0
@@ -498,9 +512,9 @@ class Hoplite(QWidget):
             r = s * (0.135 + 0.02 * breath + 0.07 * typed)
             g = QRadialGradient(at, r)
             a = min(1.0, k * (0.42 + 0.16 * breath + 0.42 * typed))
-            g.setColorAt(0.0, QColor(160, 240, 255, int(235 * a)))
-            g.setColorAt(0.35, QColor(52, 190, 240, int(130 * a)))
-            g.setColorAt(1.0, QColor(20, 120, 220, 0))
+            g.setColorAt(0.0, QColor(*self.tint[0], int(235 * a)))
+            g.setColorAt(0.35, QColor(*self.tint[1], int(130 * a)))
+            g.setColorAt(1.0, QColor(*self.tint[1], 0))
             p.setBrush(g)
             p.drawEllipse(at, r, r)
 
@@ -514,7 +528,7 @@ class Hoplite(QWidget):
             f = (now - born) / life
             x = cx + (u + self._turn[0] * -0.02 + math.sin(ph + f * 5) * 0.018) * s
             y = cy + (-0.40 + abs(u) * 0.30 - f * 0.26) * s
-            c = QColor(90, 200, 255, int(210 * math.sin(math.pi * min(1.0, f * 1.15 + 0.08))
+            c = QColor(*self.tint[1], int(210 * math.sin(math.pi * min(1.0, f * 1.15 + 0.08))
                                          if f < 0.8 else 210 * (1 - f)))
             pen = QPen(c)
             pen.setWidthF(1.4 + 1.6 * (1 - f))
@@ -524,173 +538,72 @@ class Hoplite(QWidget):
 
 
 
-BLUE = ((170, 242, 255), (52, 190, 240))
-AMBER = ((255, 232, 170), (245, 184, 0))
-RED = ((255, 190, 180), (240, 60, 60))
-GREEN = ((205, 255, 215), (40, 205, 120))
-TINTS = (BLUE, AMBER, RED, GREEN)
+def paint_eyes(p, cx, cy, span, open_=1.0, power=1.0, tint=BLUE):
+    core, halo = tint
+    w, h = span * 0.36, span * 0.36 * (0.10 + 0.50 * open_)
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    for side in (-1, 1):
+        p.save()
+        p.translate(cx + side * (span - w) / 2, cy)
+        p.scale(-side, 1.0)
+        r = w * (0.72 + 0.34 * power)
+        p.save()
+        p.scale(1.0, 0.42 + 0.30 * open_)
+        g = QRadialGradient(QPointF(w * 0.05, 0), r)
+        g.setColorAt(0.0, QColor(*halo, int(170 * power)))
+        g.setColorAt(0.45, QColor(*halo, int(62 * power)))
+        g.setColorAt(1.0, QColor(*halo, 0))
+        p.setBrush(g)
+        p.drawEllipse(QPointF(w * 0.05, 0), r, r)
+        p.restore()
+        slant = w * 0.17
+        eye = QPainterPath(QPointF(-w / 2, -slant - h * 0.30))
+        eye.quadTo(QPointF(w * 0.02, -slant * 0.10 - h * 0.42), QPointF(w / 2, slant + h * 0.18))
+        eye.quadTo(QPointF(w * 0.10, slant * 0.7 + h * 0.80), QPointF(-w * 0.20, h * 0.42 - slant * 0.2))
+        eye.quadTo(QPointF(-w * 0.44, h * 0.10 - slant * 0.6), QPointF(-w / 2, -slant - h * 0.30))
+        k = 0.30 + 0.70 * power
+        g = QRadialGradient(QPointF(w * 0.06, h * 0.05), w * 0.55)
+        g.setColorAt(0.0, QColor(*(int(c * k + (255 - c) * 0.40 * power) for c in core)))
+        g.setColorAt(0.45, QColor(*(int(c * k) for c in core)))
+        g.setColorAt(1.0, QColor(*(int(c * k) for c in halo)))
+        p.setBrush(g)
+        p.drawPath(eye)
+        p.restore()
+    p.restore()
 
 
-class Helmet:
-    PITCH, POINTS_FROM = 2.5, 60
-
-    def __init__(self, picture, side):
-        self.side = side
-        self._picture = picture
-        self.pointed = side >= self.POINTS_FROM
-        n = self.step = round(side / self.PITCH) if self.pointed else max(24, round(side / 2.55))
-        pts, colours = _shape(picture, n)
-        self.size = self.PITCH * 0.8 if self.pointed else max(1.3, side / n * 0.80)
-        self.dots, self._lit_by = [], []
-        for u, v, _z, c in pts:
-            c = colours[c]
-            eye = self._eye(u + 0.5, v + 0.5) <= 1.0 and c.blue() - c.red() > 15
-            self._lit_by.append(max(0.0, 1.0 - self._eye(u + 0.5, v + 0.5)) if eye else None)
-            if eye:
-                c = QColor(c.red() // 4, c.green() // 4, c.blue() // 4)
-            elif self.pointed:
-                c = QColor(*(min(255, int(k * 1.15) + 14) for k in (c.red(), c.green(), c.blue())))
-            self.dots.append((u, v, c))
-        self._dpr, self._dark, self._lit = 0, QPixmap(), {}
-
-    @staticmethod
-    def _eye(x, y):
-        return min(math.hypot((x - ex) / 0.15, (y - ey) / 0.10) for ex, ey in _EYES)
-
-    def points(self, x, y):
-        s = self.side
-        return [(x + (u + 0.5) * s, y + (v + 0.5) * s, c) for u, v, c in self.dots]
-
-    def _draw_points(self, dpr):
-        n = round(self.side * dpr)
-        made = []
-        for tint in (None, *TINTS):
-            pix = QPixmap(n, n)
-            pix.setDevicePixelRatio(dpr)
-            pix.fill(Qt.GlobalColor.transparent)
-            q = QPainter(pix)
-            q.setPen(Qt.PenStyle.NoPen)
-            q.setRenderHint(QPainter.RenderHint.Antialiasing)
-            for (x, y, c), lit in zip(self.points(0, 0), self._lit_by):
-                if tint is not None:
-                    if lit is None:
-                        continue
-                    core, halo = tint
-                    c = QColor(*(int(b + (a - b) * lit) for a, b in zip(core, halo)))
-                q.setBrush(c)
-                r = self.PITCH / 2 * (0.52 + 0.42 * max(c.red(), c.green(), c.blue()) / 255)
-                q.drawEllipse(QPointF(x, y), r, r)
-            q.end()
-            made.append(pix)
-        self._dark, self._lit = made[0], dict(zip(TINTS, made[1:]))
-        self._dpr = dpr
-
-    def _draw(self, dpr):
-        if self.pointed:
-            return self._draw_points(dpr)
-        n = round(self.side * dpr)
-        img = QImage(self._picture)
-        if img.isNull() or n < 1:
-            return
-        img = img.scaled(n, n, Qt.AspectRatioMode.IgnoreAspectRatio,
-                         Qt.TransformationMode.SmoothTransformation) \
-            .convertToFormat(QImage.Format.Format_ARGB32)
-        dark, lit = img.copy(), {k: img if k is BLUE else img.copy() for k in TINTS}
-        for y in range(n):
-            for x in range(n):
-                near = self._eye(x / n, y / n)
-                c = img.pixelColor(x, y)
-                if near > 1.0 or not (c.blue() - c.red() > 15 or (near < 0.6 and c.lightness() > 110)):
-                    continue
-                g = c.lightness() / 255
-                dark.setPixelColor(x, y, QColor(int(26 * g), int(38 * g), int(44 * g), c.alpha()))
-                for k in TINTS[1:]:
-                    core, halo = k
-                    w = max(0.0, min(1.0, 2 * g - 0.8))
-                    lit[k].setPixelColor(x, y, QColor(*(int((b + (a - b) * w) * min(1.0, 1.4 * g))
-                                                        for a, b in zip(core, halo)), c.alpha()))
-        self._dark = QPixmap.fromImage(dark)
-        self._lit = {k: QPixmap.fromImage(v) for k, v in lit.items()}
-        for pix in (self._dark, *self._lit.values()):
-            pix.setDevicePixelRatio(dpr)
-        self._dpr = dpr
-
-    def paint(self, p, x, y, eyes=0.0, tint=BLUE, dpr=1.0):
-        if self._dpr != dpr:
-            self._draw(dpr)
-        at = QPointF(x, y)
-        p.drawPixmap(at, self._dark)
-        if eyes <= 0.0:
-            return
-        a = min(1.0, eyes)
-        was = p.opacity()
-        p.setOpacity(was * min(1.0, a * 1.8))
-        p.drawPixmap(at, self._lit.get(tint, self._dark))
-        p.setOpacity(was)
-        a = max(0.0, a - 0.35) / 0.65
-        if self.pointed:
-            a = 0.25 + 0.75 * a if eyes > 0.3 else eyes * 0.8
-        core, halo = tint
-        p.setPen(Qt.PenStyle.NoPen)
-        for ex, ey in _EYES:
-            c, r = QPointF(x + ex * self.side, y + ey * self.side), self.side * (0.13 + 0.07 * a)
-            g = QRadialGradient(c, r)
-            g.setColorAt(0.0, QColor(*core, int(190 * a)))
-            g.setColorAt(0.4, QColor(*halo, int(140 * a)))
-            g.setColorAt(1.0, QColor(*halo, 0))
-            p.setBrush(g)
-            p.drawEllipse(c, r, r)
-
-
-class Perch(QWidget):
-    LARGE, SMALL, LOW = 85, 38, 640
-    OUTLINE = 0.16
-    LEVEL = {"rest": 0.0, "think": 0.6, "tool": 0.75, "ask": 1.0}
+class Eyes(QWidget):
+    SPAN, WIDE, HIGH = 58, 88, 44
+    LOOK = {"rest": (0.12, 0.36), "think": (0.70, 0.80), "tool": (0.82, 0.88), "ask": (1.0, 1.0)}
     TINT = {"think": RED, "tool": GREEN, "ask": AMBER}
-    DONE_S, KEY_S, COME_S, TOOL_S = 0.9, 0.5, 0.25, 0.7
+    SHUT = (0.0, 0.10)
+    DONE_S, KEY_S, TOOL_S = 0.9, 0.5, 0.7
     closed = pyqtSignal()
     menu = pyqtSignal(object)
-    fitted = pyqtSignal()
 
-    def __init__(self, picture, tip, bar, left=8, says=None):
+    def __init__(self, tip, bar, left=8, says=None):
         super().__init__(bar.parentWidget())
-        self._picture, self._bar, self._left = picture, bar, left
-        self.SIDE = 0
+        self._bar = bar
         self.setMouseTracking(True)
         self._tip, self._says = tip, says or {}
         self._last, self._tool, self._next = BLUE, 0.0, None
         self._state, self._here = "rest", False
-        self._level, self._key, self._done, self._came = 0.0, 0.0, 0.0, 0.0
+        self._look = list(self.SHUT)
+        self._key = self._done = 0.0
+        self._embers = []
         self._over = self._on_x = False
         self._timer = QTimer(self)
         self._timer.setInterval(FRAME_MS)
         self._timer.timeout.connect(self._tick)
-        self.parentWidget().installEventFilter(self)
-        self.fit()
-
-    def fit(self):
-        side = self.SMALL if self.parentWidget().height() < self.LOW else self.LARGE
-        if side == self.SIDE:
-            return
-        self.SIDE = side
-        self.helmet = Helmet(self._picture, side)
-        self.setGeometry(self._left, 2, side + 10, side + 4)
+        self.setGeometry(left, 0, self.WIDE, self.HIGH)
         self.raise_()
-        self.fitted.emit()
 
-    def eventFilter(self, _obj, ev):
-        if ev.type() == ev.Type.Resize:
-            self.fit()
-        return False
-
-    def below(self):
-        return max(0, self.geometry().bottom() + 1 - self._bar.height())
-
-    def spot(self):
-        return QRectF(2, 2, self.SIDE, self.SIDE)
+    def middle(self):
+        return QPointF(self.WIDE / 2 - 4, self.HIGH / 2)
 
     def cross(self):
-        return QRectF(self.SIDE - 6, 0, 16, 16)
+        return QRectF(self.WIDE - 17, 2, 15, 15)
 
     def here(self):
         return self._here
@@ -698,19 +611,23 @@ class Perch(QWidget):
     def state(self):
         return self._state
 
-    def set_here(self, on, coming=False):
+    def _want(self):
+        return self.SHUT if not self._here else \
+            self.LOOK["rest" if HOPLITE == "still" else self._state]
+
+    def set_here(self, on):
         if on != self._here:
             self._here = on
-            self._came = time.monotonic() if on and coming and moves() else 0.0
+            if on:
+                self._look = list(self._want())
             self._go()
-            self.update()
 
     def set_state(self, state, ended=False, again=False):
         now = time.monotonic()
         self._next = None
         if state == "tool" and (again or self._state != "tool"):
-            if moves() and self._state == "tool":
-                self._level = 0.15
+            if moves():
+                self._look[0] = 0.05
             self._tool = now
         elif state == "think" and self._state == "tool" and moves() and self.isVisible() \
                 and now - self._tool < self.TOOL_S:
@@ -719,11 +636,11 @@ class Perch(QWidget):
         if state == self._state and not ended and not (again and state == "tool"):
             return
         self._state = state
-        self._last = self.TINT.get(state, self._last)
+        self._last = BLUE if HOPLITE == "still" else self.TINT.get(state, BLUE)
         if not self._on_x:
             self.setToolTip(self._says.get(state, ""))
         if ended and state == "rest" and moves():
-            self._done = time.monotonic()
+            self._done = now
         self._go()
 
     def typed(self):
@@ -731,30 +648,51 @@ class Perch(QWidget):
             self._key = time.monotonic()
             self._go()
 
+    def settle(self):
+        self._last = BLUE if HOPLITE == "still" else self.TINT.get(self._state, BLUE)
+        self._key = self._done = 0.0
+        self._go()
+
     def _go(self):
         if moves() and self.isVisible():
             if not self._timer.isActive():
                 self._timer.start()
         else:
-            self._level = self.LEVEL[self._state]
-            self.update()
+            self._timer.stop()
+            self._look, self._embers = list(self._want()), []
+        self.update()
 
-    def _flashes(self, now):
+    def _flash(self, now):
         key = max(0.0, 1.0 - (now - self._key) / self.KEY_S) if self._key else 0.0
         done = max(0.0, 1.0 - (now - self._done) / self.DONE_S) if self._done else 0.0
-        return key, done
+        return max(key, done)
 
     def _tick(self):
+        if not moves():
+            return self._go()
         now = time.monotonic()
         if self._next is not None and now - self._tool >= self.TOOL_S:
             self.set_state(self._next)
-        want = self.LEVEL[self._state]
-        self._level += (want - self._level) * 0.22
-        if abs(want - self._level) < 0.01:
-            self._level = want
-            if self._next is None and not any(self._flashes(now)) and now - self._came > self.COME_S:
-                self._timer.stop()
+        want, still = self._want(), True
+        for i in (0, 1):
+            self._look[i] += (want[i] - self._look[i]) * 0.24
+            if abs(want[i] - self._look[i]) < 0.01:
+                self._look[i] = want[i]
+            else:
+                still = False
+        works = self._here and self._state in ("think", "tool") and self.window().isActiveWindow()
+        if works and len(self._embers) < 5 and random.random() < 0.07:
+            self._embers.append((now, random.choice((-1, 1)) * random.uniform(0.18, 0.46),
+                                 random.uniform(0.7, 1.3), random.uniform(0, 6.3)))
+        self._embers = [e for e in self._embers if now - e[0] < e[2]]
+        if still and not works and not self._embers and self._next is None and not self._flash(now):
+            self._timer.stop()
         self.update()
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        if ev.type() == ev.Type.ActivationChange:
+            self._go()
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -767,22 +705,21 @@ class Perch(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        now = time.monotonic()
-        if not self._here:
-            p.setOpacity(self.OUTLINE)
-            self.helmet.paint(p, 2, 2, 0.0, BLUE, self.devicePixelRatioF())
-            p.end()
-            return
-        key, done = self._flashes(now)
-        still = HOPLITE == "still"
-        ask = self._state == "ask" and not still
-        s = self.spot()
-        if self._came:
-            p.setOpacity(min(1.0, max(self.OUTLINE, (now - self._came) / self.COME_S)))
-        flash = 0.0 if ask else max(key, done)
-        eyes, tint = max((self._level, self._last), (flash, BLUE), key=lambda e: e[0])
-        self.helmet.paint(p, s.x(), s.y(), 0.0 if still else eyes, tint, self.devicePixelRatioF())
-        p.setOpacity(1.0)
+        now, m = time.monotonic(), self.middle()
+        (open_, power), tint = self._look, self._last if self._here else BLUE
+        flash = self._flash(now) if self._here and self._state != "ask" else 0.0
+        if flash > 0.0:
+            open_, power = open_ + (1.0 - open_) * flash, power + (1.0 - power) * flash
+            if flash > 0.25 or self._state == "rest":
+                tint = BLUE
+        paint_eyes(p, m.x(), m.y(), self.SPAN, open_, power, tint)
+        for born, at, life, ph in self._embers:
+            f = (now - born) / life
+            pen = QPen(QColor(*tint[1], int(200 * (1.0 - f) * min(1.0, f * 6))))
+            pen.setWidthF(1.0 + 0.8 * (1.0 - f))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawPoint(QPointF(m.x() + at * self.SPAN + math.sin(ph + f * 5) * 1.6, m.y() - 4 - f * 15))
         if self._over:
             x = self.cross()
             if self._on_x:
@@ -794,14 +731,13 @@ class Perch(QWidget):
             p.setPen(pen)
             c = x.center()
             for d in (-1, 1):
-                p.drawLine(QPointF(c.x() - 2.8, c.y() - 2.8 * d), QPointF(c.x() + 2.8, c.y() + 2.8 * d))
+                p.drawLine(QPointF(c.x() - 2.7, c.y() - 2.7 * d), QPointF(c.x() + 2.7, c.y() + 2.7 * d))
         p.end()
 
     def mouseMoveEvent(self, ev):
-        over = True
-        on_x = over and self.cross().contains(ev.position())
-        if (over, on_x) != (self._over, self._on_x):
-            self._over, self._on_x = over, on_x
+        on_x = self.cross().contains(ev.position())
+        if (True, on_x) != (self._over, self._on_x):
+            self._over, self._on_x = True, on_x
             self.setCursor(Qt.CursorShape.PointingHandCursor if on_x else Qt.CursorShape.ArrowCursor)
             self.setToolTip(self._tip if on_x else self._says.get(self._state, ""))
             self.update()
@@ -828,34 +764,37 @@ class Perch(QWidget):
 
 
 class Flight(QWidget):
-    FLY_S, LAND = 1.25, 0.84
+    STAY_S, FLY_S, NAME_S = 0.16, 1.05, 1.75
 
-    def __init__(self, host, big, perch, landed):
+    def __init__(self, host, big, eyes, landed, name=None, named=None):
         super().__init__(host)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setStyleSheet("background:transparent;")
         self.setGeometry(host.rect())
-        self._landed = landed
+        self._landed, self._named = landed, named
         self._t0 = time.monotonic()
-        src, self._big = big.dots_at()
-        self._small = perch.helmet.size
+        self._last_s = self.NAME_S if name is not None else self.FLY_S
+        self._tint = big.tint
         o = self.mapToGlobal(QPointF(0, 0))
-        s = perch.spot()
-        at = perch.mapToGlobal(QPointF(s.x(), s.y())) - o
-        near = {}
-        for x, y, u, v in src:
-            near.setdefault((int((u + 0.5) * 40), int((v + 0.5) * 40)), (x - o.x(), y - o.y()))
-        any_ = [(x - o.x(), y - o.y()) for x, y, _u, _v in src]
+        at, span = big.eyes_at()
+        a, c = at - o, eyes.mapToGlobal(eyes.middle()) - o
+        self._path = a, QPointF(c.x() + (a.x() - c.x()) * 0.20, a.y() * 0.72 + c.y() * 0.28), c
+        self._spans = span, eyes.SPAN
+        big.eyes_left = True
         rnd = random.Random(11)
-        self._dots = []
-        for (tx, ty, colour), (u, v, _c) in zip(perch.helmet.points(at.x(), at.y()), perch.helmet.dots):
-            sx, sy = near.get((int((u + 0.5) * 40), int((v + 0.5) * 40))) or rnd.choice(any_)
-            a, far = rnd.uniform(0, 2 * math.pi), rnd.uniform(60, 190)
-            out = (sx + u * 420 + math.cos(a) * far, sy + v * 300 + math.sin(a) * far - 40)
-            into = (tx + rnd.uniform(50, 230), ty + rnd.uniform(60, 190))
-            self._dots.append(((sx, sy), out, into, (tx, ty), colour, rnd.random() * 0.26))
-        self._now, self._area = [], QRect()
+        self._dust = []
+        if name is not None:
+            src = big.dots_at()
+            for x, y, colour in name.pixels():
+                to = name.mapToGlobal(QPointF(x, y)) - o
+                sx, sy = rnd.choice(src)
+                sx, sy = sx - o.x(), sy - o.y()
+                t, far = rnd.uniform(0, 2 * math.pi), rnd.uniform(40, 220)
+                out = (sx + (sx - a.x()) * 1.1 + math.cos(t) * far, sy + (sy - a.y()) * 0.8 + math.sin(t) * far)
+                into = (to.x() + rnd.uniform(30, 260), to.y() + rnd.uniform(40, 170))
+                self._dust.append(((sx, sy), out, into, (to.x(), to.y()), colour, rnd.random() * 0.30))
+        self._sparks, self._now, self._area = [], [], QRect()
         self.step()
         self._timer = QTimer(self)
         self._timer.setInterval(FRAME_MS)
@@ -865,28 +804,54 @@ class Flight(QWidget):
         self._timer.start()
 
     def _tick(self):
-        if time.monotonic() - self._t0 >= self.FLY_S:
+        if time.monotonic() - self._t0 >= self._last_s:
             self.finish()
         else:
             self.update(self.step())
 
+    def _eyes(self, t):
+        f = min(1.0, max(0.0, (t - self.STAY_S) / (self.FLY_S - self.STAY_S)))
+        f = f * f * (3 - 2 * f)
+        a, b, c = self._path
+        m = 1.0 - f
+        return a * (m * m) + b * (2 * m * f) + c * (f * f), \
+            self._spans[0] + (self._spans[1] - self._spans[0]) * (1.0 - m * m)
+
     def step(self):
-        f = min(1.0, (time.monotonic() - self._t0) / self.FLY_S)
-        self._fade = min(1.0, (1.0 - f) / (1.0 - self.LAND))
-        if f >= self.LAND:
+        now = time.monotonic()
+        t = now - self._t0
+        area = QRectF()
+        self._trail = []
+        if t < self.FLY_S:
+            for i in range(18, -1, -1):
+                at, span = self._eyes(max(0.0, t - i * 0.011))
+                self._trail.append((at, span, 1.0 - i / 19))
+                area = area.united(QRectF(at.x() - span * 0.75, at.y() - span * 0.45, span * 1.5, span * 0.9))
+            if t > self.STAY_S:
+                at, span, _k = self._trail[-1]
+                for _ in range(5):
+                    self._sparks.append((now, at.x() + random.choice((-1, 1)) * random.uniform(0.15, 0.5) * span,
+                                         at.y() + random.uniform(-0.1, 0.1) * span, random.uniform(-26, 26),
+                                         random.uniform(8, 70), random.uniform(0.25, 0.65)))
+        else:
             self._land()
-        now, big, small = [], self._big, self._small
-        for (ax, ay), (bx, by), (cx, cy), (dx, dy), colour, late in self._dots:
-            k = min(1.0, max(0.0, (f - late) / (self.LAND + 0.04 - 0.26)))
+        self._sparks = [q for q in self._sparks if now - q[0] < q[5]]
+        self._now = []
+        f = min(1.0, t / (self.NAME_S * 0.88))
+        for (ax, ay), (bx, by), (cx, cy), (dx, dy), colour, late in self._dust:
+            k = min(1.0, max(0.0, (f - late) / 0.70))
             k = k * k * (3 - 2 * k)
             m = 1.0 - k
             a, b, c, d = m * m * m, 3 * m * m * k, 3 * m * k * k, k * k * k
-            now.append((QPointF(a * ax + b * bx + c * cx + d * dx, a * ay + b * by + c * cy + d * dy),
-                        colour, big * m + small * k))
-        xs, ys = [q[0].x() for q in now], [q[0].y() for q in now]
-        area = QRectF(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)).toAlignedRect() \
-            .adjusted(-4, -4, 4, 4) if now else QRect()
-        old, self._area, self._now = self._area, area, now
+            self._now.append((QPointF(a * ax + b * bx + c * cx + d * dx, a * ay + b * by + c * cy + d * dy),
+                              colour, 2.0 * m + 1.25 * k))
+        pts = [q[0] for q in self._now] + [QPointF(x + vx * (now - b), y + vy * (now - b))
+                                           for b, x, y, vx, vy, _l in self._sparks]
+        if pts:
+            xs, ys = [q.x() for q in pts], [q.y() for q in pts]
+            area = area.united(QRectF(min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1))
+        area = area.toAlignedRect().adjusted(-4, -4, 4, 4)
+        old, self._area = self._area, area
         return area.united(old)
 
     def _land(self):
@@ -899,16 +864,117 @@ class Flight(QWidget):
             self._timer.stop()
             self.hide()
             self._land()
+            if self._named is not None:
+                self._named()
             self.deleteLater()
 
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setOpacity(self._fade)
+        now = time.monotonic()
         for at, colour, size in self._now:
             pen = QPen(colour)
             pen.setWidthF(size)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
             p.drawPoint(at)
+        for born, x, y, vx, vy, life in self._sparks:
+            f = (now - born) / life
+            pen = QPen(QColor(*self._tint[1], int(230 * (1.0 - f))))
+            pen.setWidthF(1.0 + 1.6 * (1.0 - f))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawPoint(QPointF(x + vx * (now - born), y + vy * (now - born)))
+        for (a, sa, _k), (b, sb, k) in zip(self._trail, self._trail[1:]):
+            pen = QPen(QColor(*self._tint[1], int(120 * k * k)))
+            pen.setWidthF(max(0.6, sb * 0.13 * k))
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+            p.setPen(pen)
+            for side in (-0.32, 0.32):
+                p.drawLine(QPointF(a.x() + side * sa, a.y()), QPointF(b.x() + side * sb, b.y()))
+        if self._trail:
+            at, span, _k = self._trail[-1]
+            paint_eyes(p, at.x(), at.y(), span, 1.0, 1.0, self._tint)
         p.end()
+
+
+class Summons(Hoplite):
+    ROOM, MOST = (0.70, 0.60), 520
+    GATHER_S, BURST_S, HOLD_S = 1.0, 0.75, 0.9
+    leaving = pyqtSignal()
+
+    def __init__(self, host, picture):
+        super().__init__(None, picture, host)
+        self.tint = AMBER
+        self._from = None
+        from PyQt6.QtWidgets import QApplication
+        QApplication.instance().installEventFilter(self)
+        self._enter()
+
+    def _place(self):
+        side = self._side
+        ok = super()._place()
+        if ok and self._side != side:
+            self._colours = list(self._colours)
+            amber = {}
+            for i, (u, v, z, c, *rest) in enumerate(self._dots):
+                q = self._colours[c]
+                near = min(math.hypot((u + 0.5 - ex) / 0.15, (v + 0.5 - ey) / 0.09) for ex, ey in _EYES)
+                if near <= 1.0 and q.blue() - q.red() > 40:
+                    if c not in amber:
+                        amber[c] = len(self._colours)
+                        k = q.lightness() / 255
+                        self._colours.append(QColor(int(255 * min(1, k * 1.5)), int(205 * min(1, k * 1.5)), int(90 * k)))
+                    self._dots[i] = (u, v, z, amber[c], *rest)
+        return ok
+
+    def sync(self):
+        pass
+
+    def held(self):
+        return time.monotonic() - self._t0 >= self.GATHER_S + self.HOLD_S if self._state == "gather" \
+            else self._state == "still" and time.monotonic() - self._stood >= self.HOLD_S
+
+    def leave(self):
+        if self._state in ("gather", "still"):
+            self.leaving.emit()
+            self._leave()
+
+    def _tick(self):
+        was = self._state
+        super()._tick()
+        if not self._alive():
+            return
+        if was == "gather" and self._state == "still":
+            self._stood = time.monotonic()
+        if self._state == "still" and (self._from is None or not self.window().isActiveWindow()):
+            self._from = QCursor.pos()
+        elif self._state == "still" and self.held() \
+                and (QCursor.pos() - self._from).manhattanLength() > 4:
+            self.leave()
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t in (t.KeyPress, t.MouseButtonPress, t.Wheel) and self._alive() and self._state == "still" \
+                and self.held():
+            self.leave()
+        if t == t.Resize and self._alive() and obj is self.parentWidget():
+            super().eventFilter(obj, ev)
+            if not self._side and self._state != "off":
+                self._off()
+        return False
+
+    def _box(self):
+        return self.rect() if self._state != "still" else super()._box()
+
+    def paintEvent(self, ev):
+        if self._state == "off":
+            return
+        t = time.monotonic() - self._t0
+        k = min(1.0, t / (self.GATHER_S * 0.7)) if self._state == "gather" else \
+            max(0.0, 1.0 - t / (self.BURST_S * 0.8)) if self._state == "burst" else 1.0
+        p = QPainter(self)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        p.fillRect(ev.rect(), QColor(4, 8, 9, int(205 * k)))
+        p.end()
+        super().paintEvent(ev)
