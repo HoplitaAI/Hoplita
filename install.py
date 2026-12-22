@@ -170,11 +170,14 @@ def _make_mac_app(desk, prefix, py, icon_png):
         os.makedirs(macos, exist_ok=True)
         os.makedirs(res, exist_ok=True)
         exe = os.path.join(macos, "HOPLITA")
-        with open(exe, "w", encoding="utf-8") as f:
-            f.write("#!/bin/bash\n"
-                    f'cd "{prefix}"\n'
-                    f'"{py}" "{os.path.join(prefix, "hoplita_launch.py")}"\n')
-        os.chmod(exe, 0o755)
+        if not _mac_native_exe(app, prefix, py):
+            if os.path.exists(exe):
+                os.remove(exe)
+            with open(exe, "w", encoding="utf-8") as f:
+                f.write("#!/bin/bash\n"
+                        f'cd "{prefix}"\n'
+                        f'"{py}" "{os.path.join(prefix, "hoplita_launch.py")}"\n')
+            os.chmod(exe, 0o755)
         icon_key = ""
         if os.path.exists(icon_png) and _mac_icns(icon_png, os.path.join(res, "hoplita.icns")):
             icon_key = "  <key>CFBundleIconFile</key><string>hoplita</string>\n"
@@ -221,6 +224,47 @@ def _make_mac_app(desk, prefix, py, icon_png):
             except Exception:
                 pass
     return created
+
+
+def _mac_native_exe(app, prefix, named):
+    import filecmp
+    contents = os.path.join(app, "Contents")
+    exe = os.path.join(contents, "MacOS", "HOPLITA")
+    venv_dir = os.path.join(prefix, "venv")
+    lib = os.path.join(contents, "lib")
+    cfg = os.path.join(contents, "pyvenv.cfg")
+    try:
+        if os.path.basename(named) != "HOPLITA":
+            return False
+        sites = [os.path.join(venv_dir, "lib", d, "site-packages")
+                 for d in os.listdir(os.path.join(venv_dir, "lib")) if d.startswith("python3")]
+        shutil.copy2(os.path.join(venv_dir, "pyvenv.cfg"), cfg)
+        if os.path.islink(lib):
+            os.remove(lib)
+        os.symlink(os.path.join(venv_dir, "lib"), lib)
+        if not (os.path.exists(exe) and filecmp.cmp(named, exe, shallow=False)):
+            if os.path.exists(exe):
+                os.remove(exe)
+            shutil.copy2(named, exe)
+        r = subprocess.run([exe, "-c", "import sys, encodings; print(sys.prefix)"],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode != 0 or os.path.realpath(r.stdout.strip()) != os.path.realpath(contents):
+            raise RuntimeError((r.stderr or r.stdout or "")[-200:])
+        launcher = os.path.join(prefix, "hoplita_launch.py")
+        for site in sites:
+            with open(os.path.join(site, "hoplita_app.pth"), "w", encoding="utf-8") as f:
+                f.write("import os, sys; len(sys.orig_argv) < 2 and sys.executable.endswith("
+                        f"'/{_MAC_APP}/Contents/MacOS/HOPLITA') and os.execv(sys.executable, "
+                        f"[sys.executable, {launcher!r}])\n")
+        return True
+    except Exception as e:
+        warn(f"{_MAC_APP} starts from a script on this Mac: {e}")
+        for p in (lib, cfg):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        return False
 
 
 def _mac_arch_keys():
@@ -762,6 +806,9 @@ def _shortcut_paths():
 
 
 def _shortcut_is_ours(path, prefix):
+    lib = os.path.join(path, "Contents", "lib")
+    if path.endswith(".app") and os.path.islink(lib):
+        return os.path.realpath(lib) == os.path.realpath(os.path.join(prefix, "venv", "lib"))
     if path.endswith(".app"):
         path = os.path.join(path, "Contents", "MacOS", "HOPLITA")
     if path.endswith(".lnk"):

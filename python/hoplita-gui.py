@@ -3519,7 +3519,7 @@ class ChatAssistantWindow(QMainWindow):
             act_unpin = menu.addAction(t("pin.menu_unpin", name=pin.get("name", "?")))
         else:
             act_pin = menu.addAction(t("pin.menu_pin"))
-        act_title = menu.addAction("✏ " + t("chat.tab_rename"))
+        act_title = menu.addAction(t("chat.tab_rename"))
         act_share = None
         _proj = getattr(ctx, "code_project", "") if ctx is not None else ""
         if _proj:
@@ -3529,7 +3529,7 @@ class ChatAssistantWindow(QMainWindow):
         _mode = ("incognito" if getattr(ctx, "no_log", False)
                  else "local" if getattr(ctx, "local_only", False)
                  else "full")
-        log_menu = menu.addMenu("📓 " + t("log.menu"))
+        log_menu = menu.addMenu(t("log.menu"))
         acts_mode = {}
         for _m, _key in (("full", "log.mode_full"),
                          ("local", "log.mode_local"),
@@ -3554,10 +3554,10 @@ class ChatAssistantWindow(QMainWindow):
         menu.addSeparator()
         _nfw = len(getattr(ctx, "blocked_tools", ()) or ()) if ctx else 0
         act_fw = menu.addAction(
-            "🛡 " + (t("fwtab.menu_n", n=_nfw) if _nfw else t("fwtab.menu")))
+            t("fwtab.menu_n", n=_nfw) if _nfw else t("fwtab.menu"))
         act_fence = menu.addAction(
-            "🔒 " + (t("fence.menu_on") if ctx is not None and getattr(ctx, "fence", None)
-                     else t("fence.menu")))
+            t("fence.menu_on") if ctx is not None and getattr(ctx, "fence", None)
+            else t("fence.menu"))
         menu.addSeparator()
         act_why = menu.addAction(t("why.menu"))
         menu.addSeparator()
@@ -3662,7 +3662,7 @@ class ChatAssistantWindow(QMainWindow):
                 n = 0
         self.add_message(
             (t("fence.set", what=t(
-                "fence.what", folders=", ".join(ctx.fence.get("write") or []) or t("fence.what_none"),
+                "fence.what", folders="".join(f"{d}, " for d in ctx.fence.get("write") or []),
                 net=t("fence.what_net" if ctx.fence.get("net", True) else "fence.what_nonet"))) if ctx.fence
              else t("fence.cleared"))
             + ("\n" + t("fence.terminals_renewed", n=n) if n else ""), "system")
@@ -15990,6 +15990,7 @@ enabled = true
                 extensions=["fenced_code", "codehilite", "tables", "sane_lists"],
                 extension_configs={"codehilite": {"noclasses": True,
                                                   "pygments_style": _CODE_STYLE}})
+            md.ESCAPED_CHARS = list(md.ESCAPED_CHARS) + list("$%~=:;,@^?'")
             html = _pictures_to_links(md.convert(_fix_lists(text)))
             html = _style_md_tables(html)
 

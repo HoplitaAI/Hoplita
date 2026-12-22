@@ -535,6 +535,9 @@ def key_bytes(name):
     return None
 
 
+_OTHER_MARK_RE = re.compile(r"__HOPLITA_(?:BEG|END)_[0-9a-f]{8}__")
+
+
 class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
     _screen_req = pyqtSignal(object)
@@ -585,7 +588,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         self.pty = PTYBackend(self.shell_cmd, cols=100, rows=30, fence=fence)
         self.bridge = TerminalBridge(self.pty)
 
-        self._capture = None
+        self._captures = []
         self._capture_lock = threading.Lock()
 
         self._out = {"log": "", "base": 0, "seq": 0, "at": time.time(),
@@ -595,8 +598,8 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         def on_output(data):
             text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
             with self._capture_lock:
-                if self._capture is not None:
-                    self._capture["buffer"] += text
+                for cap in self._captures:
+                    cap["buffer"] += text
             with self._out_cond:
                 o = self._out
                 o["log"] += text
@@ -654,33 +657,34 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         marker = f"__HOPLITA_END_{uuid.uuid4().hex[:8]}__"
         start = f"__HOPLITA_BEG_{uuid.uuid4().hex[:8]}__"
 
-        with self._capture_lock:
-            self._capture = {"buffer": "", "marker": marker}
-
-        sent = command
         if self.shell_kind in ("powershell", "cmd"):
             return self._execute_windows(command, start, marker, timeout)
-        else:
-            sent = self._as_one_line(command)
-            self.mark_typed()
-            self.pty.write(f"printf '%s\\n' '{start}'; {sent}; "
-                           f"printf '%s_%s_%s\\n' '{marker}' \"$?\" '{marker}'\n")
+        cap = {"buffer": ""}
+        with self._capture_lock:
+            self._captures.append(cap)
+        sent = self._as_one_line(command)
+        self.mark_typed()
+        self.pty.write(f"printf '%s\\n' '{start}'; {sent}; "
+                       f"printf '%s_%s_%s\\n' '{marker}' \"$?\" '{marker}'\n")
 
         marker_pat = re.compile(rf"{re.escape(marker)}_(-?\d+)_{re.escape(marker)}")
         deadline = time.time() + timeout
         exit_code = -1
         while time.time() < deadline:
             time.sleep(0.1)
+            alive = self.pty.alive
             with self._capture_lock:
-                buf = self._capture["buffer"] if self._capture else ""
+                buf = cap["buffer"]
             m = marker_pat.search(buf)
             if m:
                 exit_code = int(m.group(1))
                 break
+            if not alive:
+                break
 
         with self._capture_lock:
-            buf = self._capture["buffer"] if self._capture else ""
-            self._capture = None
+            buf = cap["buffer"]
+            self._captures = [c for c in self._captures if c is not cap]
 
         clean = ANSI_RE.sub('', OSC_RE.sub('', buf))
         raw = clean.replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -693,7 +697,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         for ln in lines:
             if marker_pat.search(ln):
                 break
-            if marker in ln:
+            if marker in ln or _OTHER_MARK_RE.search(ln):
                 continue
             out.append(ln)
         clean = "\n".join(out).strip()
@@ -882,8 +886,6 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
     def _execute_windows(self, command, start, marker, timeout):
         tmp = None
-        with self._capture_lock:
-            self._capture = None
         multi = "\n" in command.strip()
         if self.shell_kind == "powershell":
             if multi:
@@ -925,7 +927,8 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             i = max(n for n in range(stop) if lines[n].strip() == start)
         except ValueError:
             i = -1
-        out = [ln for ln in lines[i + 1:stop] if marker not in ln and start not in ln]
+        out = [ln for ln in lines[i + 1:stop] if marker not in ln and start not in ln
+               and not _OTHER_MARK_RE.search(ln)]
         clean = "\n".join(out).strip()
         if len(clean) > 5000:
             clean = clean[:5000] + "\n...[truncated to 5000 chars]"

@@ -3492,6 +3492,7 @@ def _chat_post(base_url, payload, headers, timeout):
         if r.status_code != 200:
             text = r.text or ""
             if (r.status_code in _STREAM_MAY_REFUSE and proof not in _STREAM_ANSWERED
+                    and "does not support tools" not in text
                     and not _context_overflow_of(text)):
                 return _whole(text or f"HTTP {r.status_code}")
             return _ChatReply(r.status_code, text)

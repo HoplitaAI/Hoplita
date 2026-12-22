@@ -162,10 +162,12 @@ In order, the first time a turn uses the desktop hands:
    open it again. That first turn ends by saying which permission was
    missing; the next one has both.
 4. Nothing is asked again: the switches stay on until you turn them off.
+   An update that replaces the application's own program is a new one for
+   macOS, and it asks once more.
 
 | macOS asks | Answer | What it is for | Without it |
 |---|---|---|---|
-| «HOPLITA» would like to record this computer's screen (**Screen Recording**) | **Open System Settings**: HOPLITA is in the list, turn it on (if it is not, press **+** and pick `venv/bin/HOPLITA` inside the install folder, `~/hoplita`) | The desktop hands look at the screen (`hands_screenshot`, and the check after each action) | The model sees only the desktop background, no windows |
+| «HOPLITA» would like to record this computer's screen (**Screen Recording**) | **Open System Settings**: HOPLITA is in the list, turn it on (if it is not, press **+** and pick HOPLITA in `~/Applications`) | The desktop hands look at the screen (`hands_screenshot`, and the check after each action) | The model sees only the desktop background, no windows |
 | «HOPLITA» would like to control this computer using accessibility features (**Accessibility**) | **Open System Settings**: HOPLITA is already in the list, turn it on | The desktop hands click and type for you (`hands_click`, `hands_type`, `hands_key`) | Clicks and keys do nothing (each action reports `verified: false`) |
 | «HOPLITA» is requesting to bypass the system private window picker and directly access your screen and audio (macOS 15 and later) | **Allow** | The same Screen Recording, confirmed again: macOS asks it of apps that capture the whole screen, after the permission is on and from time to time later (about monthly) | Captures go on while the notice is open; what refusing it does has not been tried |
 | «HOPLITA» would like to access Apple Music… (or Photos, Contacts, Calendars, Reminders…) | **Don't Allow**, unless you asked HOPLITA for something kept there | A command the model ran in the terminal went through your home folder, and macOS guards those folders and libraries one by one | That command does not see those folders. While the notice is unanswered the command waits: one waited until the terminal's time limit (5 minutes) |

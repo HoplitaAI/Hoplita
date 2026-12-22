@@ -14,6 +14,11 @@ if os.name == "nt":
     _pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     if os.path.exists(_pyw):
         _interp = _pyw
+_server_interp = _interp
+if sys.platform == "darwin" and ".app/Contents/MacOS/" in sys.executable:
+    _own = os.path.join(HERE, "venv", "bin", "HOPLITA")
+    if os.path.exists(_own):
+        _server_interp = _own
 
 
 MCP_WAIT = 600
@@ -40,9 +45,9 @@ def mcp_answers(url=None):
         return False
 
 
-def _spawn(script, *args):
+def _spawn(script, *args, interp=None):
     env = {k: v for k, v in os.environ.items() if k != "__CFBundleIdentifier"}
-    return subprocess.Popen([_interp, os.path.join(HERE, script), *args], cwd=HERE, env=env)
+    return subprocess.Popen([interp or _interp, os.path.join(HERE, script), *args], cwd=HERE, env=env)
 
 
 def mcp_args(url):
@@ -58,7 +63,7 @@ def main():
     if not mcp_answers(url):
         os.environ.setdefault("HOPLITA_GUI_PROMPT", "1")
         os.environ.setdefault("HOPLITA_LOGFILE", LOG)
-        mcp = _spawn("hoplita-mcp.py", *mcp_args(url))
+        mcp = _spawn("hoplita-mcp.py", *mcp_args(url), interp=_server_interp)
         deadline = time.time() + MCP_WAIT
         while mcp.poll() is None and time.time() < deadline and not mcp_answers(url):
             time.sleep(0.5)

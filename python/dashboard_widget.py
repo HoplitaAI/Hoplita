@@ -111,6 +111,12 @@ _WRAPPER_HEAD = """<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  if (window.Chart) {
+    Chart.defaults.color = "#d3dcdb";
+    Chart.defaults.borderColor = "#1d2f36";
+  }
+</script>
 <style>
   html, body {
     margin: 0; padding: 16px; box-sizing: border-box;

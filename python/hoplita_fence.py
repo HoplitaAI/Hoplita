@@ -205,8 +205,8 @@ def describe(fence):
     st = state()
     net = "network allowed" if fence.get("net", True) else (
         "no network" if st.get("net") else "network allowed (this kernel cannot close it)")
-    return ("fenced: writes only in " + (", ".join(own) if own else "no folder of its own")
-            + " plus temp folders and caches; " + net)
+    return ("fenced: writes only in " + "".join(f"{p}, " for p in own)
+            + "temp folders and caches; " + net)
 
 
 
@@ -273,8 +273,8 @@ def guard(fence_of, own=()):
                 if i < len(args) and not _inside(args[i], allowed):
                     raise FenceRefused(
                         f"{os.fsdecode(args[i])} is outside this tab's fence: its commands and "
-                        f"tools write only in " + (", ".join(fence.get("write") or []) or "no folder of its own")
-                        + " (plus the open project, temp folders and caches)")
+                        f"tools write only in " + "".join(f"{p}, " for p in fence.get("write") or [])
+                        + "the open project, temp folders and caches")
         finally:
             busy.on = False
     return hook
