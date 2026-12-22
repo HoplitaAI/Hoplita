@@ -2,7 +2,7 @@
 [APP]
 language = en
 effects = true
-hoplite = true
+hoplite = alive
 log_tools_to_notes = true
 
 quit_stops_mcp = true

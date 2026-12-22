@@ -16,6 +16,19 @@ def set_enabled(on):
     ENABLED = bool(on)
 
 
+HOPLITE = "alive"
+
+
+def set_hoplite(mode):
+    global HOPLITE
+    HOPLITE = mode if mode in ("alive", "still", "off") else "alive"
+    return HOPLITE
+
+
+def moves():
+    return ENABLED and HOPLITE == "alive"
+
+
 
 class EdgeLight:
     TAIL = 64
@@ -278,21 +291,31 @@ class Hoplite(QWidget):
         if not self._alive():
             return
         empty = self._view.document().characterCount() <= 1
+        if HOPLITE == "off":
+            if self._state != "off":
+                self._off()
+            return
         if empty and self._state in ("off", "burst"):
             self._enter()
         elif not empty and self._state in ("gather", "still"):
-            if ENABLED and self._view.isVisible():
+            if moves() and self._view.isVisible():
                 self._leave()
             else:
                 self._off()
 
     def typed(self):
-        self._key = time.monotonic()
+        if moves():
+            self._key = time.monotonic()
+
+    def settle(self):
+        self.sync()
+        self._go()
+        self.update()
 
     def _enter(self):
         if not self._place():
             return
-        self._state = "gather" if ENABLED else "still"
+        self._state = "gather" if moves() else "still"
         self._t0 = time.monotonic()
         self.changed.emit(self)
         self._cache = QPixmap()
@@ -312,7 +335,7 @@ class Hoplite(QWidget):
         self.changed.emit(self)
 
     def _go(self):
-        if ENABLED and self.isVisible() and not self._timer.isActive():
+        if moves() and self.isVisible() and not self._timer.isActive():
             self._timer.start()
 
     def dots_at(self):
@@ -368,7 +391,7 @@ class Hoplite(QWidget):
         if self._state == "gather" and now - self._t0 >= self.GATHER_S:
             self._state = "still"
             self._cache = QPixmap()
-        if not ENABLED:
+        if not moves():
             self._state = "still" if self._state != "burst" else "off"
             self._timer.stop()
             self.update()
@@ -459,7 +482,7 @@ class Hoplite(QWidget):
             p.drawPixmap(0, 0, self._still_picture())
         typed = max(0.0, 1.0 - (now - self._key) / 0.45) if self._key else 0.0
         self._paint_eyes(p, now, eyes, typed)
-        if self._state == "still" and ENABLED:
+        if self._state == "still" and moves():
             self._paint_sparks(p, now)
         p.end()
 
@@ -619,6 +642,7 @@ class Perch(QWidget):
     LEVEL = {"rest": 0.0, "work": 0.45, "ask": 1.0}
     DONE_S, KEY_S, COME_S = 0.9, 0.5, 0.25
     closed = pyqtSignal()
+    menu = pyqtSignal(object)
     fitted = pyqtSignal()
 
     def __init__(self, picture, tip, bar, left=8):
@@ -669,7 +693,7 @@ class Perch(QWidget):
     def set_here(self, on, coming=False):
         if on != self._here:
             self._here = on
-            self._came = time.monotonic() if on and coming and ENABLED else 0.0
+            self._came = time.monotonic() if on and coming and moves() else 0.0
             self._go()
             self.update()
 
@@ -677,17 +701,17 @@ class Perch(QWidget):
         if state == self._state and not ended:
             return
         self._state = state
-        if ended and state == "rest" and ENABLED:
+        if ended and state == "rest" and moves():
             self._done = time.monotonic()
         self._go()
 
     def typed(self):
-        if ENABLED and self._here:
+        if moves() and self._here:
             self._key = time.monotonic()
             self._go()
 
     def _go(self):
-        if ENABLED and self.isVisible():
+        if moves() and self.isVisible():
             if not self._timer.isActive():
                 self._timer.start()
         else:
@@ -726,11 +750,12 @@ class Perch(QWidget):
             p.end()
             return
         key, done = self._flashes(now)
-        ask = self._state == "ask"
+        still = HOPLITE == "still"
+        ask = self._state == "ask" and not still
         s = self.spot()
         if self._came:
             p.setOpacity(min(1.0, max(self.OUTLINE, (now - self._came) / self.COME_S)))
-        self.helmet.paint(p, s.x(), s.y(), max(self._level, 0.0 if ask else max(key, done)),
+        self.helmet.paint(p, s.x(), s.y(), 0.0 if still else max(self._level, 0.0 if ask else max(key, done)),
                           AMBER if ask else BLUE, self.devicePixelRatioF())
         p.setOpacity(1.0)
         if self._over:
@@ -762,8 +787,11 @@ class Perch(QWidget):
         super().leaveEvent(ev)
 
     def mousePressEvent(self, ev):
-        if not self._on_x:
+        if not self._on_x and ev.button() == Qt.MouseButton.LeftButton:
             self._bar.mousePressEvent(ev)
+
+    def contextMenuEvent(self, ev):
+        self.menu.emit(ev.globalPos())
 
     def mouseDoubleClickEvent(self, ev):
         if not self._on_x:

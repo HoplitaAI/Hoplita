@@ -98,7 +98,7 @@ MEMORY_TAB = [
 APP_TAB = [
     ("APP", "language", "choice", ["en", "es"]),
     ("APP", "effects", "bool", None),
-    ("APP", "hoplite", "bool", None),
+    ("APP", "hoplite", "choice", ["alive", "still", "off"]),
     ("APP", "log_tools_to_notes", "bool", None),
     ("APP", "quit_stops_mcp", "bool", None),
     ("MCP", "url", "str", None),
@@ -173,7 +173,7 @@ OWN_ALL = (set(OWN_CHAT) | set(OWN_WEB) | set(OWN_SEARCH) | set(OWN_HANDS)
 DEFAULTS = {
     ("APP", "language"): "en",
     ("APP", "effects"): "true",
-    ("APP", "hoplite"): "true",
+    ("APP", "hoplite"): "alive",
     ("APP", "quit_stops_mcp"): "true",
     ("REVIEW", "enabled"): "true",
     ("REVIEW", "max_iterations"): "12",

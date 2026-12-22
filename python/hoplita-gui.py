@@ -7782,11 +7782,16 @@ enabled = true
         return getattr(getattr(self, "title_bar", None), "perch", None)
 
     def _perch_setup(self):
+        import living
+        want = living.set_hoplite(self.config.get("APP", "hoplite", fallback="alive").strip()) != "off"
+        for v in getattr(self, "_chat_view_by_tab", {}).values():
+            v.hoplite.settle()
         bar = getattr(self, "title_bar", None)
         if bar is None or getattr(self, "nav", None) is None:
             return
-        want = self.config.getboolean("APP", "hoplite", fallback=True)
         if want == (bar.perch is not None):
+            if want:
+                bar.perch.update()
             return
         if not want:
             old, bar.perch = bar.perch, None
@@ -7796,7 +7801,8 @@ enabled = true
         from living import Perch
         bar.perch = perch = Perch(self._asset_path("hoplita.png", "hoplita-tray.png") or "",
                                   t("perch.close"), bar, bar.left_edge())
-        perch.closed.connect(self._perch_dismiss)
+        perch.closed.connect(lambda: self._hoplite_set("off"))
+        perch.menu.connect(self._hoplite_menu)
         perch.fitted.connect(self._perch_room)
         perch.show()
         self._perch_room()
@@ -7808,19 +7814,31 @@ enabled = true
         self.title_bar.make_room()
         self.nav.leave_top(self.title_bar.perch.below() if self.title_bar.perch else 0)
 
-    def _perch_dismiss(self):
+    def _hoplite_menu(self, at=None):
+        import living
+        m = QMenu(self)
+        for mode in ("alive", "still", "off"):
+            a = m.addAction(t(f"cfg.v.APP.hoplite.{mode}"))
+            a.setCheckable(True)
+            a.setChecked(mode == living.HOPLITE)
+            a.triggered.connect(lambda _=False, k=mode: self._hoplite_set(k))
+        if at is not None:
+            m.exec(at)
+        return m
+
+    def _hoplite_set(self, mode):
         import hoplita_llmcfg
         try:
             path = self._get_config_path()
             with open(path, encoding="utf-8") as f:
                 text = f.read()
-            text = hoplita_llmcfg.set_value(text, "APP", "hoplite", "false")
+            text = hoplita_llmcfg.set_value(text, "APP", "hoplite", mode)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
         except OSError as e:
             print(f"[CONFIG] hoplite: {e}", file=sys.stderr)
-        self.config["APP"]["hoplite"] = "false"
-        self._perch_setup()
+        self.config["APP"]["hoplite"] = mode
+        self._apply_effects()
 
     def _perch_follow(self, big):
         perch = self._perch()
