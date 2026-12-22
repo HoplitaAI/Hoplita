@@ -612,6 +612,7 @@ class CurtainGrip(QWidget):
 class ChatInput(QTextEdit):
 
     returnPressed = pyqtSignal()
+    nowPressed = pyqtSignal()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -709,6 +710,8 @@ class ChatInput(QTextEdit):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
                 super().keyPressEvent(event)
+            elif event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self.nowPressed.emit()
             else:
                 self.returnPressed.emit()
             return
@@ -10907,6 +10910,7 @@ enabled = true
         self.entry.setPlaceholderText(t("gui.chat_placeholder"))
         self.entry.default_placeholder = self._placeholder_text
         self.entry.returnPressed.connect(self.send_message)
+        self.entry.nowPressed.connect(self._say_now)
         il.addWidget(self.entry, 1)
 
         self.send_btn = QPushButton(t("chat.send"))
@@ -18666,6 +18670,7 @@ enabled = true
             lines.append(_html.escape(t("queue.box_sent", n=len(sent))))
             lines += [f"&nbsp;&nbsp;{_x(f'sx:{i}')}{_link(f's:{i}', _cut(m))}"
                       for i, m in enumerate(sent, 1)]
+            lines.append("&nbsp;&nbsp;" + _link("now", _html.escape(t("queue.read_now"))))
         if q:
             lines.append(_html.escape(t("queue.box_header", n=len(q))))
             lines += [f"&nbsp;&nbsp;{_x(f'x:{i}')}{_link(f'q:{i}', f'{i}. {_cut(m)}')}"
@@ -18688,6 +18693,9 @@ enabled = true
                 _c.compact_pending = False
                 self.add_message(t("ctx.compact_unqueued"), "system")
             self._update_queue_label()
+            return
+        if href == "now":
+            self._read_now()
             return
         if href.startswith("s:") or href.startswith("sx:"):
             try:
@@ -18721,6 +18729,37 @@ enabled = true
             self.add_message(t("msg.queue_pulled", n=n), "system")
         self._update_queue_label()
         return True
+
+    def _say_now(self):
+        msg = self.entry.toPlainText().strip()
+        ctx = self._chat_ctxs.get(self._active_tab_id)
+        if ctx is None or not self._task_running or msg.startswith("/") \
+                or getattr(self.entry, "pending_files", None):
+            self.send_message()
+            return
+        if not msg:
+            self._read_now()
+            return
+        if getattr(ctx, "turn_id", None) and self._inject_into_turn(ctx.turn_id, msg, now=True):
+            ctx.injected_pending.append(msg)
+            self.add_message(t("chat.injected_sent", msg=msg), "system")
+            self.add_message(t("queue.reading_now"), "system")
+        else:
+            ctx.msg_queue.insert(0, (msg, []))
+            if self._task_running:
+                self.add_message(t("queue.now_stopped"), "system")
+                self.request_stop()
+            else:
+                self._drain_tab_queue(self._active_tab_id)
+        self.entry.clear()
+        self._update_queue_label()
+
+    def _read_now(self):
+        ctx = self._chat_ctxs.get(self._active_tab_id)
+        if ctx is None or not getattr(ctx, "injected_pending", None):
+            return
+        if self._inject_into_turn(getattr(ctx, "turn_id", None) or "", "", now=True):
+            self.add_message(t("queue.reading_now"), "system")
 
     def _injected_take(self, n, drop=False):
         ctx = self._view_ctx()
@@ -19688,11 +19727,11 @@ enabled = true
             self._refresh_tools_list()
         return ok
 
-    def _inject_into_turn(self, turn_id, msg, kind="user"):
+    def _inject_into_turn(self, turn_id, msg, kind="user", now=False):
         try:
             r = requests.post(f"{self._tab_url()}/agent/inject", timeout=15,
                               json={"turn_id": turn_id, "message": msg,
-                                    "kind": kind})
+                                    "kind": kind, "now": now})
             return bool(r.ok and r.json().get("injected"))
         except Exception as e:
             print(f"[INJECT] {e}", file=sys.stderr)
@@ -21226,7 +21265,7 @@ enabled = true
                 except Exception:
                     _j = {}
                 if isinstance(_j, dict) and _j.get("accepted") is False \
-                        and not (_turn_stop.is_set() or _was_stopped["v"]):
+                        and not _j.get("interrupted") and not (_turn_stop.is_set() or _was_stopped["v"]):
                     self.thread_msg(t("msg.tool_result_lost", tool=name,
                                       why=str(_j.get("error") or "")[:160]),
                                     "error")
@@ -21542,6 +21581,12 @@ enabled = true
                                 {"step": tool_idx, "action": name,
                                  "detail": str(ev.get("args_preview") or "")[:200],
                                  "t0": time.time()})
+                    elif et == "said":
+                        _st = str(ev.get("text") or "")
+                        if ev.get("aside"):
+                            self.thread_msg(_st, f"seat|{ev.get('model') or t('label.assistant')}|")
+                        else:
+                            self.thread_msg("💬 " + _st)
                     elif et == "thought":
                         self.thread_msg(str(ev.get("text") or ""), "thought")
                         self._machine_emit("thought", chars=len(str(ev.get("text") or "")))

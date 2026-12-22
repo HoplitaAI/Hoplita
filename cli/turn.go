@@ -297,6 +297,8 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 		case "iteration":
 			toolIdx = 0
 			fmt.Printf("🔄 Iteration %d/%d\n", int(num("n")), int(num("max")))
+		case "said":
+			fmt.Printf("💬 %s\n", str("text"))
 		case "injected":
 			if str("kind") == "background" {
 

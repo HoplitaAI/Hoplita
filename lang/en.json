@@ -1380,7 +1380,7 @@
   "inject.escalated_down": "[HANDED OVER — you are now {model}] The previous model stopped answering on this turn; its trace is above. Carry on from where it was.",
   "inject.facts_header": "[MEMORY — WHO THE USER IS: the lasting facts. What is ongoing in their life (projects, plans, recent matters) is NOT listed here: what matches this message comes in a block at the end, and when something comes up that you do not know, or that may have been talked over before (a decision, a reason, a problem already met), SEARCH before answering or assuming: recall(query, terms=[…]), session_search(query) for the exact words said, search_web for the rest. “I have no record” is not an answer. Never claim a record you have not seen here or in a search. A fact is a short note; what was actually said is in the conversation it came from: when the detail matters (figures, names, what was decided), recall it from what was said instead of answering from the note. They are REFERENCE: use them only when they bear on what is asked NOW. Use add_fact ONLY for NEW facts the user states in this message.] AND PRECEDENCE, which is sacred: what the user tells you NOW about their own life BEATS any fact in this list, always — a stored fact is an old photo, the owner is the source. If they say something that contradicts a fact, do not argue or ask them to confirm: update the memory with add_fact and move on — the memory itself recognises it as the same fact, an update or a newer truth, and retires the stale one. Each fact carries its id in brackets: that id is THE one edit_fact and delete_fact accept — never invent one.",
   "inject.facts_truncated": "[Not all fit: {n} missing. If what you need is not above, use recall(query, terms=[…]).]",
-  "inject.mid_turn": "[WHILE YOU WORK — the user says:] {text}\nAn aside, not a new request: deal with it, then resume the original task where you left it, unless this message cancels it.",
+  "inject.mid_turn": "[WHILE YOU WORK — the user says:] {text}\nThey are watching you work and said this about it, so it outranks your plan. STOP and think before you act: which of your assumptions does it make false (the place you are working in, the target, the approach, whether this is still needed)? What you were about to do was decided without knowing it. Your next reply STARTS with one or two lines of plain text for them, read at once: what it changes, or the answer if they asked something. Any call in that reply already obeys it. Then RESUME the original request as it now stands, or end there if this cancels it.",
   "inject.background": "[WHILE YOU WORK — one of your background jobs reports:] {text}\nThis is not a new request. Take it into account now, then RESUME the task you were on exactly where you left it: the turn is not over until the ORIGINAL request is complete.",
   "inject.metacog_background": "[YOUR BACKGROUND JOBS] {n} of them are live: {names}. If what you need is one of their results, do not wait for it with more tool calls: end the turn with a short answer and it will wake you when it lands. Stop the ones you no longer need with background_stop.",
   "inject.resume_original": "[BEFORE YOU ANSWER] The request that started this turn:\n{request}\nIf it is not complete, carry on with it. If it is, or the aside made it moot, answer.",
@@ -1883,7 +1883,7 @@
   "qa.unknown": "🔍 \"{name}\" is not in the pool ({pool}). /qa off disables; /qa auto returns to config.",
   "qa.usage": "/qa <name> sets THIS tab's judge · /qa off disables it here · /qa auto returns to config",
   "queue.box_header": "⏳ Queued ({n}) — run when the current turn ends · click a line to edit it · ✕ drops it:",
-  "queue.box_sent": "📨 Handed to the running turn ({n}) — waiting for it to read · click a line to take it back · ✕ drops it",
+  "queue.box_sent": "📨 Handed to the running turn ({n}): it reads this at its next step · click a line to take it back · ✕ drops it:",
   "queue.cmd_skipped": "⏭ \"{cmd}\" was queued in this tab: commands don't run deferred. Type it again if you still need it.",
   "queue.injected_missed": "The turn ended before reading {n} message(s) of yours: they run as a new turn.",
   "queue.session_queued": "⏳ Queued ({n} waiting): the remote agent is still on the previous turn.",
@@ -3730,5 +3730,10 @@
   "alarm.title": "Alarm",
   "alarm.ok": "Got it",
   "alarm.open": "Open HOPLITA",
-  "alarm.job": "{name} has finished"
+  "alarm.job": "{name} has finished",
+  "inject.interrupted": "Interrupted: the user has something to say and it could not wait. This call did not finish; what it was changing may be half done: check before relying on it, and run it again only if it is still needed.",
+  "inject.not_run": "Not run: the user has something to say and it could not wait. Call it again only if it is still needed.",
+  "queue.read_now": "⚡ Read it now (Ctrl+Enter)",
+  "queue.reading_now": "⚡ What it was doing is cut so it reads you now. The turn goes on with everything it had.",
+  "queue.now_stopped": "⚡ This turn cannot be told anything while it runs: it stops, and your message goes next."
 }

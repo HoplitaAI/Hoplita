@@ -10,7 +10,7 @@ for _stream in (sys.stdout, sys.stderr):
         except (ValueError, OSError):
             pass
 
-from collections import OrderedDict
+from collections import OrderedDict, deque as _deque
 import asyncio
 import hoplita_memgraph as _mg
 import threading
@@ -15312,7 +15312,8 @@ def call_tool(req: ToolCallReq):
                      else "")
         try:
             with hoplita_kill.enter(_kill_key), _orchestration_ctx(OrchestrationCtx(
-                    cancel=_turn_cancel.is_set if _turn_cancel is not None else None,
+                    cancel=(_either(_turn_cancel.is_set, hoplita_kill.cut_probe())
+                            if _turn_cancel is not None else None),
                     turn_id=_call_turn, **_turn_facts)):
                 import fed_agent as _fa
                 result = (_fa.args_contract_complaint(req.tool, req.arguments,
@@ -17012,6 +17013,13 @@ class OrchestrationCtx:
 _ORCH = threading.local()
 
 
+def _either(*probes):
+    return lambda: any(p() for p in probes)
+
+
+_TOOLS_LEFT = _deque(maxlen=200)
+
+
 def _current_turn_cancel():
     ctx = getattr(_ORCH, "ctx", None)
     return getattr(ctx, "cancel", None)
@@ -18206,8 +18214,15 @@ def _agent_turn_events(req):
                 if cancel_ev.is_set():
                     return None
                 try:
-                    return waiter.get(timeout=1.0)
+                    return waiter.get(timeout=0.25)
                 except _queue.Empty:
+                    if hoplita_kill.was_cut():
+                        try:
+                            return waiter.get(timeout=1.0)
+                        except _queue.Empty:
+                            _TOOLS_LEFT.append((turn_id, call_id))
+                            import fed_agent as _fa
+                            return _fa.interrupted()
                     if not _said and time.time() - _t0 >= 20.0:
                         _said = True
                         events.put({"event": "client_tool_slow", "tool": name,
@@ -18221,7 +18236,7 @@ def _agent_turn_events(req):
                 _AGENT_TOOL_WAITS.pop((turn_id, call_id), None)
 
     orch_ctx = OrchestrationCtx(
-        emit=events.put, cancel=cancel_ev.is_set,
+        emit=events.put, cancel=lambda: cancel_ev.is_set() or hoplita_kill.was_cut(),
         delegate=_delegate if req.delegate else None,
         delegate_names=tuple(req.delegate),
         endpoint=ep, ack_mode=req.ack_mode,
@@ -19158,6 +19173,7 @@ def agent_tool_result(req: AgentToolResultReq):
         waiter = _AGENT_TOOL_WAITS.get((req.turn_id, req.call_id))
     if waiter is None:
         return {"accepted": False,
+                "interrupted": (req.turn_id, req.call_id) in _TOOLS_LEFT,
                 "error": f"nobody is waiting ({req.turn_id}, {req.call_id}) — "
                          "turn cancelled or timeout?"}
     try:
@@ -21084,6 +21100,7 @@ class AgentInjectReq(BaseModel):
     message: str
     kind: str = "user"
     withdraw: bool = False
+    now: bool = False
 
 
 _VAULT_LOCK = threading.Lock()
@@ -21254,8 +21271,10 @@ def agent_inject(req: AgentInjectReq):
     if req.withdraw:
         return {"withdrawn": fed_agent.withdraw(req.turn_id, req.message),
                 "turn_id": req.turn_id}
-    if fed_agent.inject(req.turn_id, req.message, kind=req.kind or "user"):
-        return {"injected": True, "turn_id": req.turn_id}
+    if (fed_agent.inject(req.turn_id, req.message, kind=req.kind or "user")
+            or (req.now and not req.message.strip() and fed_agent.has_mail(req.turn_id))):
+        return {"injected": True, "turn_id": req.turn_id,
+                "cut": hoplita_kill.cut(req.turn_id) if req.now else None}
     return {"injected": False,
             "error": f"turn '{req.turn_id}' does not exist or already finished"}
 

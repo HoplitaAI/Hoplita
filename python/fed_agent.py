@@ -4,6 +4,8 @@ import os
 import re
 import threading
 import time
+
+import hoplita_kill
 from hoplita_prompts import _JUDGE_GROUP_SYSTEM, _JUDGE_SYSTEM, _QA_SYSTEM, _QA_SYSTEM_FULL
 
 
@@ -59,7 +61,15 @@ def _shared_resource(name, args):
     return None
 
 
-def _start_delegated(delegate, emit, call_id, name, args, after=None):
+def interrupted():
+    return json.dumps({"interrupted": True, "note": _t("inject.interrupted")}, ensure_ascii=False)
+
+
+def not_run():
+    return json.dumps({"interrupted": True, "note": _t("inject.not_run")}, ensure_ascii=False)
+
+
+def _start_delegated(delegate, emit, call_id, name, args, after=None, turn_id=""):
     import concurrent.futures as _cf
     fut = _cf.Future()
 
@@ -69,6 +79,9 @@ def _start_delegated(delegate, emit, call_id, name, args, after=None):
                 after.result()
             except BaseException:
                 pass
+        if hoplita_kill.was_cut() or (after is not None and has_mail(turn_id)):
+            fut.set_result(not_run())
+            return
         try:
             emit({"event": "client_tool_call", "call_id": call_id,
                   "tool": name, "args": args})
@@ -226,11 +239,23 @@ _FALLBACK_STRINGS = {
         "paint.",
     "inject.mid_turn":
         "[WHILE YOU WORK — the user says:] {text}\n"
-        "This is an ASIDE, not a new request. Deal with it now, then RESUME "
-        "the task you were on exactly where you left it: the turn is not "
-        "over until the ORIGINAL request is complete. If this message "
-        "cancels or replaces that request, it will say so — do not assume "
-        "it does.",
+        "They are watching you work and said this about it, so it outranks "
+        "your plan. STOP and think before you act: which of your assumptions "
+        "does it make false (the place you are working in, the target, the "
+        "approach, whether this is still needed)? What you were about to do "
+        "was decided without knowing it. Your next reply STARTS with one or "
+        "two lines of plain text for them, read at once: what it changes, or "
+        "the answer if they asked something. Any call in that reply already "
+        "obeys it. Then RESUME the original request as it now stands, or end "
+        "there if this cancels it.",
+    "inject.interrupted":
+        "Interrupted: the user has something to say and it could not wait. "
+        "This call did not finish; what it was changing may be half done: "
+        "check before relying on it, and run it again only if it is still "
+        "needed.",
+    "inject.not_run":
+        "Not run: the user has something to say and it could not wait. Call "
+        "it again only if it is still needed.",
     "inject.background":
         "[WHILE YOU WORK — one of your background jobs reports:] {text}\n"
         "This is not a new request. Take it into account now, then RESUME "
@@ -571,6 +596,11 @@ def inject(turn_id, text, kind="user"):
             return False
         _INJECT[turn_id].append((text, kind if kind == "background" else "user"))
         return True
+
+
+def has_mail(turn_id):
+    with _INJECT_LOCK:
+        return any(k == "user" for _m, k in _INJECT.get(turn_id) or [])
 
 
 def withdraw(turn_id, text):
@@ -2377,6 +2407,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     _resume_original = None
     _resume_chase_at = -1
     _resume_snapshot = None
+    _owes_words = False
     _injected_any = False
     _asides = []
     _resume_chased = False
@@ -2457,12 +2488,14 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             break
         iteration += 1
 
+        hoplita_kill.renew()
         for _msg, _kind in _drain_injections(turn_id):
             messages.append({"role": "user", "content": _t(
                 "inject.mid_turn" if _kind != "background" else "inject.background",
                 text=_msg)})
             _injected_any = True
             _asides.append({"kind": _kind, "text": _msg})
+            _owes_words = _owes_words or _kind != "background"
             if _kind == "background":
                 _progress()
             emit({"event": "injected", "message": _msg, "n": iteration,
@@ -2588,7 +2621,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         _t_llm = time.time()
         raw, _llm_err = None, None
         for _try in range(3):
-            if is_cancelled():
+            if is_cancelled() or hoplita_kill.was_cut():
                 break
             try:
                 raw = chat(single_system(messages), tools)
@@ -2600,13 +2633,14 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     emit({"event": "context_overflow", "prompt": e.prompt,
                           "reply": e.reply, "window": e.window})
                     break
-                if getattr(e, "no_retry", False) or is_cancelled():
+                if getattr(e, "no_retry", False) or is_cancelled() or hoplita_kill.was_cut():
                     break
                 if _try < 2:
                     emit({"event": "tool_progress", "key": "chat.llm_retry",
                           "args": {"n": _try + 1, "e": str(e)[:80]}})
                     _until = time.time() + (5, 15)[_try]
-                    while time.time() < _until and not is_cancelled():
+                    while time.time() < _until and not is_cancelled() \
+                            and not hoplita_kill.was_cut():
                         time.sleep(0.1)
         if is_cancelled():
             emit({"event": "cancelled", "iterations": iteration,
@@ -2614,6 +2648,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                                     failed="cancelled")})
             return {"cancelled": True, "tool_trace": tool_trace,
                     "iterations": iteration}
+        if hoplita_kill.was_cut():
+            iteration -= 1
+            continue
         if (_llm_err is not None and not getattr(_llm_err, "overflow", False)
                 and not _escalated and not _no_handover and escalate is not None):
             try:
@@ -3051,6 +3088,16 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                  "why": qa_verdicts[-1]["improvable"]}
             return out
 
+        _words = ("" if _tc_rescued else
+                  re.sub(r"<think>.*?(?:</think>|$)", "", content, flags=re.S | re.I)
+                  .replace("</think>", "").strip())
+        if _resume_original is not None and _owes_words:
+            _words = "\n\n".join(w for w in (_resume_original.strip(), _words) if w)
+        if _words:
+            emit({"event": "said", "text": _words, "aside": _owes_words,
+                  "iteration": iteration, "model": model_label})
+            _owes_words = False
+
         messages.append(_assistant_as_generated(msg, tool_calls,
                                                 keep_content=not _tc_rescued))
 
@@ -3091,6 +3138,10 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 args, _bad_args = call_args_or_complaint(raw_args, name,
                                                          cut=finish_reason == "length")
                 call_id = tc.get("id") or f"call_{iteration}_{name}"
+                if hoplita_kill.was_cut() or has_mail(turn_id):
+                    messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
+                                     "content": not_run()})
+                    continue
                 if not _bad_args and name == "use_tool" and "arguments" in args:
                     _ureal = str(args.get("name", "") or "").strip()
                     _ui, _bad_args = call_args_or_complaint(
@@ -3345,7 +3396,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     _slot = len(messages)
                     messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
                                      "content": ""})
-                    _fut = _start_delegated(delegate, emit, call_id, name, args, _prev)
+                    _fut = _start_delegated(delegate, emit, call_id, name, args, _prev, turn_id)
                     if _key:
                         _chains[_key] = _fut
                     _deferred.append({"tc": tc, "name": name, "args": args,

@@ -714,7 +714,11 @@ Turns are serialized per tab — talking in one does not interrupt another's wor
 what you type while a turn runs is handed to the turn, or waits in the tab's
 queue when it carries files; both show above the box, where a click on a line
 takes it back to edit (out of the turn's hands while it has not read it) and
-✕ drops it —
+✕ drops it. It is read before the next step starts, it outranks the plan the
+model had, and what it answers you shows at once while the work goes on.
+**Ctrl+Enter** does not wait for that step: the reply it was writing, the
+command or the search it had running are cut, it reads you, and the same turn
+goes on with everything it had —
 and the session is stored encrypted and synced. The CRON tab is a special case:
 a singleton, and it only exists from the moment a cron fires or you open it.
 

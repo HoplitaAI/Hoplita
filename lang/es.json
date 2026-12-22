@@ -1380,7 +1380,7 @@
   "inject.escalated_down": "[RELEVO — ahora eres {model}] El modelo anterior dejó de responder en este turno; su rastro está arriba. Sigue desde donde lo dejó.",
   "inject.facts_header": "[MEMORIA — QUIÉN ES EL USUARIO: los hechos duraderos. Lo que está en curso en su vida (proyectos, planes, asuntos recientes) NO va aquí: lo que toca este mensaje llega en un bloque al final, y cuando salga algo que no conoces, o que pudo hablarse antes (una decisión, un porqué, un problema ya visto), BUSCA antes de contestar o suponer: recall(query, terms=[…]), session_search(query) para las palabras exactas, search_web para lo demás. «No me consta» no es una respuesta. Nunca afirmes un registro que no hayas visto aquí o en una búsqueda. Un hecho es una nota corta; lo que se dijo de verdad está en la conversación de la que salió: cuando el detalle importa (cifras, nombres, qué se decidió), búscalo con recall en lo hablado en vez de contestar con la nota. Son REFERENCIA: úsalos solo si vienen a cuento de lo que se pregunta AHORA. Usa add_fact ÚNICAMENTE para hechos NUEVOS que el usuario afirme en este mensaje.] Y LA PRECEDENCIA, que es sagrada: lo que el usuario te diga AHORA sobre su propia vida GANA a cualquier hecho de esta lista, siempre — un hecho guardado es una foto vieja, el dueño es la fuente. Si te dice algo que contradice un hecho, no se lo discutas ni le pidas confirmación: actualiza la memoria con add_fact y sigue — la propia memoria reconoce si es el mismo hecho, una actualización o una verdad más nueva, y retira el rancio. Cada hecho lleva delante su id entre corchetes: ese id es EL que aceptan edit_fact y delete_fact — nunca inventes uno.",
   "inject.facts_truncated": "[No caben todos: faltan {n}. Si lo que buscas no está arriba, usa recall(query, terms=[…]).]",
-  "inject.mid_turn": "[MIENTRAS TRABAJAS — el usuario dice:] {text}\nUn aparte, no una petición nueva: atiéndelo y retoma la tarea original donde la dejaste, salvo que este mensaje la cancele.",
+  "inject.mid_turn": "[MIENTRAS TRABAJAS — el usuario dice:] {text}\nTe está viendo trabajar y lo dice por lo que estás haciendo: pesa más que tu plan. PARA y piensa antes de actuar: ¿cuál de tus suposiciones deja de ser cierta (el sitio en el que trabajas, el objetivo, el enfoque, si esto sigue haciendo falta)? Lo que ibas a hacer lo decidiste sin saberlo. Tu próxima respuesta EMPIEZA con una o dos líneas de texto que lee al momento: qué cambia, o la contestación si preguntaba algo. Cualquier llamada de esa respuesta ya le hace caso. Después RETOMA la petición original tal y como queda ahora, o termina ahí si esto la cancela.",
   "inject.background": "[MIENTRAS TRABAJAS — uno de tus trabajos en segundo plano informa:] {text}\nNo es una petición nueva. Tenlo en cuenta ahora y luego RETOMA la tarea que llevabas exactamente donde la dejaste: el turno no termina hasta completar la petición ORIGINAL.",
   "inject.metacog_background": "[TUS TRABAJOS EN SEGUNDO PLANO] {n} siguen vivos: {names}. Si lo que necesitas es el resultado de uno de ellos, no lo esperes con más llamadas a tools: termina el turno con una respuesta breve y te despertará cuando llegue. Para los que ya no necesites con background_stop.",
   "inject.resume_original": "[ANTES DE RESPONDER] La petición que abrió este turno:\n{request}\nSi no está completa, sigue con ella. Si lo está, o el aparte la dejó sin sentido, responde.",
@@ -1883,7 +1883,7 @@
   "qa.unknown": "🔍 «{name}» no está en el pool ({pool}). /qa off apaga; /qa auto vuelve a la config.",
   "qa.usage": "/qa <nombre> fija el juez de ESTA pestaña · /qa off lo apaga aquí · /qa auto vuelve a la config",
   "queue.box_header": "⏳ En cola ({n}) — se envían al terminar el turno actual · pulsa una línea para editarla · ✕ la quita:",
-  "queue.box_sent": "📨 Entregado al turno ({n}) — esperando a que lo lea · pulsa una línea para recuperarla · ✕ la quita",
+  "queue.box_sent": "📨 Entregado al turno en curso ({n}): lo lee en su siguiente paso · clic en una línea para recuperarla · ✕ la quita:",
   "queue.cmd_skipped": "⏭ «{cmd}» estaba en cola en esta pestaña: los comandos no se ejecutan en diferido. Escríbelo de nuevo si sigue haciendo falta.",
   "queue.injected_missed": "El turno acabó antes de leer {n} mensaje(s) tuyo(s): van como turno nuevo.",
   "queue.session_queued": "⏳ Encolado ({n} en espera): el agente remoto sigue con el turno anterior.",
@@ -3730,5 +3730,10 @@
   "alarm.title": "Alarma",
   "alarm.ok": "Entendido",
   "alarm.open": "Abrir HOPLITA",
-  "alarm.job": "{name} ha terminado"
+  "alarm.job": "{name} ha terminado",
+  "queue.read_now": "⚡ Que lo lea ya (Ctrl+Enter)",
+  "queue.reading_now": "⚡ Corto lo que estaba haciendo para que te lea ya. El turno sigue con todo lo que llevaba.",
+  "queue.now_stopped": "⚡ A este turno no se le puede decir nada mientras corre: se para, y tu mensaje va el siguiente.",
+  "inject.interrupted": "Interrumpida: el usuario tiene algo que decir y no podía esperar. Esta llamada no terminó; lo que estaba cambiando puede haber quedado a medias: compruébalo antes de contar con ello, y repítela solo si sigue haciendo falta.",
+  "inject.not_run": "No ejecutada: el usuario tiene algo que decir y no podía esperar. Repítela solo si sigue haciendo falta."
 }

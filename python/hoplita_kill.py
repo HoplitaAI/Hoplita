@@ -19,6 +19,7 @@ class Scope:
     def __init__(self, key):
         self.key = key
         self.killed = threading.Event()
+        self.cut = threading.Event()
         self.conns = weakref.WeakSet()
         self.procs = {}
         self.tasks = set()
@@ -33,8 +34,28 @@ def _refuses(s):
     return s is not None and s.killed.is_set() and _SCOPES.get(s.key) is s
 
 
+def _cut_of(s):
+    ev = getattr(_TLS, "cut", None)
+    return (s is not None and ev is not None and ev.is_set()
+            and _SCOPES.get(s.key) is s)
+
+
 def is_killed():
     return _refuses(current())
+
+
+def was_cut():
+    return _cut_of(current())
+
+
+def renew():
+    s = current()
+    _TLS.cut = s.cut if s is not None else None
+
+
+def cut_probe():
+    s, ev = current(), getattr(_TLS, "cut", None)
+    return lambda: s is not None and ev is not None and ev.is_set()
 
 
 class _Enter:
@@ -45,8 +66,9 @@ class _Enter:
 
     def __enter__(self):
         self.prev = current()
+        self.prev_cut = getattr(_TLS, "cut", None)
         if not self.key:
-            _TLS.scope = None
+            _TLS.scope = _TLS.cut = None
             return None
         with _LOCK:
             s = _SCOPES.get(self.key)
@@ -55,10 +77,12 @@ class _Enter:
             s.users += 1
         self.scope = s
         _TLS.scope = s
+        _TLS.cut = s.cut
         return s
 
     def __exit__(self, *exc):
         _TLS.scope = self.prev
+        _TLS.cut = self.prev_cut
         if self.scope is not None:
             with _LOCK:
                 self.scope.users -= 1
@@ -81,6 +105,21 @@ def kill(key):
         if s is None:
             s = _SCOPES[key] = Scope(key)
         s.killed.set()
+    return _end_running(s)
+
+
+def cut(key):
+    with _LOCK:
+        s = _SCOPES.get((key or "").strip())
+        if s is None:
+            return {"sockets": 0, "processes": 0, "tasks": 0}
+        old, s.cut = s.cut, threading.Event()
+        old.set()
+    return _end_running(s)
+
+
+def _end_running(s):
+    with _LOCK:
         conns = list(s.conns)
         procs = list(s.procs.values())
         tasks = list(s.tasks)
@@ -153,7 +192,7 @@ def run_coro(coro):
         if s is not None:
             with _LOCK:
                 s.tasks.add((loop, task))
-            if s.killed.is_set():
+            if s.killed.is_set() or _cut_of(s):
                 task.cancel()
         try:
             return loop.run_until_complete(task)
@@ -191,15 +230,36 @@ def install():
         _tg = getattr(self, "_target", None)
         _pool = getattr(_tg, "__module__", "") == "concurrent.futures.thread"
         self._hoplita_scope = None if _pool else current()
+        self._hoplita_cut = None if _pool else getattr(_TLS, "cut", None)
 
     def _run(self):
         _s = getattr(self, "_hoplita_scope", None)
         if _s is not None:
             _TLS.scope = _s
+            _TLS.cut = getattr(self, "_hoplita_cut", None)
         return _t_run(self)
 
     threading.Thread.__init__ = _init
     threading.Thread.run = _run
+
+    from concurrent.futures import ThreadPoolExecutor
+    _submit = ThreadPoolExecutor.submit
+
+    def _submit_scoped(self, fn, /, *a, **k):
+        s, ev = current(), getattr(_TLS, "cut", None)
+        if s is None:
+            return _submit(self, fn, *a, **k)
+
+        def _in_scope(*a_, **k_):
+            prev = current(), getattr(_TLS, "cut", None)
+            _TLS.scope, _TLS.cut = s, ev
+            try:
+                return fn(*a_, **k_)
+            finally:
+                _TLS.scope, _TLS.cut = prev
+        return _submit(self, _in_scope, *a, **k)
+
+    ThreadPoolExecutor.submit = _submit_scoped
 
     try:
         import urllib3.connectionpool as _cp
@@ -209,7 +269,7 @@ def install():
         def _make_request(self, conn, *a, **k):
             s = current()
             if s is not None:
-                if _refuses(s):
+                if _refuses(s) or _cut_of(s):
                     raise Stopped("the turn was stopped")
                 with _LOCK:
                     s.conns.add(conn)
@@ -232,7 +292,7 @@ def install():
     def _popen_init(self, *a, **k):
         s = current()
         if s is not None:
-            if _refuses(s):
+            if _refuses(s) or _cut_of(s):
                 raise Stopped("the turn was stopped")
             if os.name == "posix":
                 if not (k.get("start_new_session") or k.get("preexec_fn")
