@@ -354,15 +354,6 @@ class ToolPicker(QWidget):
 
 
 
-_BTN_CSS = ("QPushButton { background:#131f23; color:#d3dcdb; border:1px "
-            "solid #2a4049; border-radius:8px; padding:7px 14px; "
-            f"font-size:{_FS_DESC}px; }} "
-            "QPushButton:hover { background:#1d2f36; }")
-_BTN_MAIN_CSS = ("QPushButton { background:#2a4049; color:#e6edf7; border:1px "
-                 "solid #2f5a8a; border-radius:8px; padding:7px 16px; "
-                 f"font-size:{_FS_DESC}px; font-weight:600; }} "
-                 "QPushButton:hover { background:#2a4049; }")
-
 
 class TabFirewallDialog(QDialog):
 
@@ -393,21 +384,18 @@ class TabFirewallDialog(QDialog):
         lay.addWidget(self.picker, 1)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.btn_clear = QPushButton(t("fwtab.clear"))
+        self.btn_clear = kit.button(t("fwtab.clear"))
         self.btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_clear.setToolTip(t("fwtab.clear_tip"))
-        self.btn_clear.setStyleSheet(_BTN_CSS)
         self.btn_clear.clicked.connect(self._clear)
         row.addWidget(self.btn_clear)
         row.addStretch()
-        self.btn_cancel = QPushButton(t("fwtab.cancel"))
+        self.btn_cancel = kit.button(t("fwtab.cancel"))
         self.btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_cancel.setStyleSheet(_BTN_CSS)
         self.btn_cancel.clicked.connect(self.reject)
         row.addWidget(self.btn_cancel)
-        self.btn_save = QPushButton(t("fwtab.save"))
+        self.btn_save = kit.button(t("fwtab.save"), "accent")
         self.btn_save.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_save.setStyleSheet(_BTN_MAIN_CSS)
         self.btn_save.setDefault(True)
         self.btn_save.clicked.connect(self.accept)
         row.addWidget(self.btn_save)

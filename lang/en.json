@@ -2567,6 +2567,7 @@
   "ovw.agent_tools": "{n} calls",
   "ovw.job_watch": "{label} · every {s} s · {fires} changes · {last}",
   "ovw.job_run": "{label} · {tool}  {ago}",
+  "ovw.background": "{n} in the background",
   "ovw.stop_turn_tip": "Stop this turn",
   "ovw.stop_job_tip": "End this background job",
   "canvas.toggle_tip": "The canvas beside the transcript: this tab's own page, drawn by its turns",

@@ -2567,6 +2567,7 @@
   "ovw.agent_tools": "{n} llamadas",
   "ovw.job_watch": "{label} · cada {s} s · {fires} cambios · {last}",
   "ovw.job_run": "{label} · {tool}  {ago}",
+  "ovw.background": "{n} en segundo plano",
   "ovw.stop_turn_tip": "Parar este turno",
   "ovw.stop_job_tip": "Terminar este trabajo en segundo plano",
   "canvas.toggle_tip": "El lienzo junto al transcript: la página propia de esta pestaña, dibujada por sus turnos",

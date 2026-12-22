@@ -7926,7 +7926,7 @@ enabled = true
             _fl.setSpacing(0)
             _mark_w = _fm.horizontalAdvance("◐")
             _blank = " " * max(2, round(_fm.horizontalAdvance("◐ ") / max(1.0, _fm.horizontalAdvance(" "))))
-            _eye = "👁 " if getattr(self._chat_ctxs.get(tab["id"]), "bg_live", 0) else ""
+            _eye = "◉ " if getattr(self._chat_ctxs.get(tab["id"]), "bg_live", 0) else ""
             _pre = "⏸ " if waiting else _blank if working else _eye
             _room = int(_title_w) - _fm.horizontalAdvance(_pre + _mark)
             _shown_label = _pre + _fm.elidedText(
@@ -8836,7 +8836,7 @@ enabled = true
             if j.get("kind") == "watch":
                 text = t("ovw.job_watch", label=j.get("label", ""), s=j.get("every_s", 0),
                          fires=j.get("fires", 0), last=str(j.get("last_preview") or "")[:60])
-                glyph = "👁"
+                glyph = "◉"
             else:
                 text = t("ovw.job_run", label=j.get("label", ""), tool=j.get("tool", ""),
                          ago=tabs_overview_ago(j.get("age_s") or 0))
@@ -8923,7 +8923,7 @@ enabled = true
                 if getattr(c, "blocked_tools", None):
                     foot.append("🛡")
                 if getattr(c, "bg_live", 0):
-                    foot.append("👁 " + str(c.bg_live))
+                    foot.append(t("ovw.background", n=c.bg_live))
             try:
                 tree = self._tab_tree(tab, c, working, since, now)
             except Exception as _e:
@@ -14454,7 +14454,6 @@ enabled = true
         parent_layout.addWidget(splitter, 1)
 
         cat_widget = QWidget()
-        cat_widget.setMaximumWidth(200)
         cat_widget.setMinimumWidth(160)
         cat_layout = QVBoxLayout(cat_widget)
         cat_layout.setContentsMargins(4, 4, 4, 4)
@@ -14474,7 +14473,6 @@ enabled = true
         splitter.addWidget(cat_widget)
 
         list_widget = QWidget()
-        list_widget.setMaximumWidth(250)
         list_layout = QVBoxLayout(list_widget)
         list_layout.setContentsMargins(4, 4, 4, 4)
         self.notes_title_label = QLabel(f"<b>{t('notes.notes_list')}</b>")
@@ -14639,6 +14637,9 @@ enabled = true
         editor_layout.addLayout(btn_row)
 
         splitter.addWidget(editor_widget)
+        for i, w in enumerate((180, 220, 600)):
+            splitter.setCollapsible(i, False)
+            splitter.setStretchFactor(i, int(i == 2))
         splitter.setSizes([180, 220, 600])
 
         self.selected_category = None

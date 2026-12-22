@@ -1141,7 +1141,7 @@ never to another tab, and never into the queue of what you typed: into its
 running turn, or, with nothing running, all the reports that arrived
 together start one turn, shown as a line of that turn's tool usage. A job a
 model at the conversation's table started reports to that model, not to the
-conversation's own. An idle tab with jobs alive wears 👁; `/watch list`
+conversation's own. An idle tab with jobs alive wears ◉; `/watch list`
 shows them, `/watch stop <id|all>` ends them, as does closing the tab, and the
 model has `background_stop` for the same, so saying so in words works too,
 mid-turn or not. Stopping the turn (■) ends them too: a job or a watch left

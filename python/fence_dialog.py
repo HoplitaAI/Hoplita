@@ -1,10 +1,11 @@
 import os
 
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox,
-                             QListWidget, QPushButton, QFileDialog)
+                             QListWidget, QFileDialog)
 from PyQt6.QtCore import Qt
 
-from tools_firewall import _BTN_CSS, _BTN_MAIN_CSS, _FS_NAME, _FS_DESC
+import kit
+from tools_firewall import _FS_NAME, _FS_DESC
 
 try:
     from hoplita_i18n import t
@@ -55,15 +56,14 @@ class FenceDialog(QDialog):
         always.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         lay.addWidget(always)
         frow = QHBoxLayout()
-        b_add = QPushButton(t("fence.add"))
-        b_add.setStyleSheet(_BTN_CSS)
-        b_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        b_add = kit.button(t("fence.add"))
         b_add.clicked.connect(self._add)
-        b_rm = QPushButton(t("fence.remove"))
-        b_rm.setStyleSheet(_BTN_CSS)
-        b_rm.setCursor(Qt.CursorShape.PointingHandCursor)
+        b_rm = kit.button(t("fence.remove"))
         b_rm.clicked.connect(lambda: [self.folders.takeItem(self.folders.row(i))
                                       for i in self.folders.selectedItems()])
+        lit = lambda: b_rm.setEnabled(bool(self.folders.selectedItems()))
+        self.folders.itemSelectionChanged.connect(lit)
+        lit()
         frow.addWidget(b_add)
         frow.addWidget(b_rm)
         frow.addStretch()
@@ -81,11 +81,9 @@ class FenceDialog(QDialog):
         lay.addWidget(note)
         row = QHBoxLayout()
         row.addStretch()
-        b_cancel = QPushButton(t("fwtab.cancel"))
-        b_cancel.setStyleSheet(_BTN_CSS)
+        b_cancel = kit.button(t("fwtab.cancel"))
         b_cancel.clicked.connect(self.reject)
-        b_save = QPushButton(t("fwtab.save"))
-        b_save.setStyleSheet(_BTN_MAIN_CSS)
+        b_save = kit.button(t("fwtab.save"), "accent")
         b_save.setDefault(True)
         b_save.clicked.connect(self.accept)
         row.addWidget(b_cancel)
