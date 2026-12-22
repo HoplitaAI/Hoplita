@@ -66,7 +66,7 @@ def _style_md_tables(html):
 _CODE_FG = "#e6edf7"
 
 from PyQt6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QApplication, QMainWindow, QSpacerItem, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QGraphicsDropShadowEffect, QLineEdit, QTextEdit, QTabWidget,
     QSplitter, QComboBox, QSlider, QSpinBox, QTimeEdit, QListWidget, QFrame,
     QListWidgetItem, QDialog, QDialogButtonBox, QMessageBox, QPlainTextEdit,
@@ -1502,10 +1502,10 @@ class CustomTitleBar(QWidget):
             lights.installEventFilter(self)
             lights.setFixedWidth(lights.sizeHint().width())
             lay.addWidget(lights)
-            lay.addStretch(1)
+            self._gap = QSpacerItem(0, 0)
+            lay.addItem(self._gap)
             lay.addWidget(self.title_lbl)
             lay.addStretch(1)
-            lay.addSpacing(lights.width())
             return
         lay.addWidget(self.title_lbl)
         lay.addStretch(1)
@@ -1521,13 +1521,19 @@ class CustomTitleBar(QWidget):
             b.clicked.connect(slot)
             lay.addWidget(b)
 
-    def set_perch(self, perch):
-        old, self.perch = self.perch, perch
-        if old is not None:
-            old.hide()
-            old.deleteLater()
-        if perch is not None:
-            self.title_lbl.layout().addWidget(perch, 0, Qt.AlignmentFlag.AlignVCenter)
+    def left_edge(self):
+        return 14 + self._lights[0].parentWidget().width() + 6 if getattr(self, "_lights", None) else 8
+
+    def make_room(self):
+        m = self.layout().contentsMargins()
+        x = 12 if self.perch is None else self.perch.geometry().right() + 3
+        if getattr(self, "_lights", None):
+            m.setLeft(14)
+            self._gap.changeSize(0 if self.perch is None else x - self.left_edge(), 0)
+        else:
+            m.setLeft(x)
+        self.layout().setContentsMargins(m)
+        self.layout().invalidate()
 
     def eventFilter(self, obj, ev):
         from PyQt6.QtCore import QEvent
@@ -5555,7 +5561,6 @@ enabled = true
 
         self.title_bar = CustomTitleBar(self, t("app.title") + " · " + HOPLITA_LABEL)
         main_layout.addWidget(self.title_bar)
-        self._perch_setup()
 
         from side_nav import PageTabs, SideNav, WIDTH as _NAV_W
         self.tabs = PageTabs()
@@ -5578,6 +5583,7 @@ enabled = true
             lambda *_a: QSettings("hoplita", "hoplita").setValue(
                 "nav/width", self.nav.width()))
         main_layout.addWidget(self._nav_split, 1)
+        self._perch_setup()
 
         chat_widget = QWidget()
         chat_layout = QVBoxLayout(chat_widget)
@@ -7777,21 +7783,30 @@ enabled = true
 
     def _perch_setup(self):
         bar = getattr(self, "title_bar", None)
-        if bar is None:
+        if bar is None or getattr(self, "nav", None) is None:
             return
         want = self.config.getboolean("APP", "hoplite", fallback=True)
         if want == (bar.perch is not None):
             return
         if not want:
-            return bar.set_perch(None)
+            old, bar.perch = bar.perch, None
+            old.hide()
+            old.deleteLater()
+            return self._perch_room()
         from living import Perch
-        perch = Perch(self._asset_path("hoplita.png", "hoplita-tray.png") or "",
-                      t("perch.close"))
+        bar.perch = perch = Perch(self._asset_path("hoplita.png", "hoplita-tray.png") or "",
+                                  t("perch.close"), bar, bar.left_edge())
         perch.closed.connect(self._perch_dismiss)
-        bar.set_perch(perch)
+        perch.fitted.connect(self._perch_room)
+        perch.show()
+        self._perch_room()
         v = getattr(self, "chat_display", None)
         if v is not None:
             self._perch_follow(v.hoplite)
+
+    def _perch_room(self):
+        self.title_bar.make_room()
+        self.nav.leave_top(self.title_bar.perch.below() if self.title_bar.perch else 0)
 
     def _perch_dismiss(self):
         import hoplita_llmcfg

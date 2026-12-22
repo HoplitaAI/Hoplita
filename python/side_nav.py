@@ -159,6 +159,9 @@ class SideNav(QWidget):
     page_clicked = pyqtSignal(int)
     resized = pyqtSignal()
 
+    def leave_top(self, px):
+        self._column.setContentsMargins(8, 10 + px, 8, 10)
+
     def __init__(self, tabs, parent=None):
         super().__init__(parent)
         self.setObjectName("side_nav")
@@ -181,6 +184,7 @@ class SideNav(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(8, 10, 8, 10)
         v.setSpacing(1)
+        self._column = v
         self._pages = QVBoxLayout()
         self._pages.setSpacing(1)
         v.addLayout(self._pages)
