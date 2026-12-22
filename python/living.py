@@ -564,7 +564,35 @@ class Helmet:
                 k = 0.35 + 0.85 * max(c.red(), c.green(), c.blue()) / 255
                 c = QColor(*(min(255, int(q * k * 1.1) + 6) for q in (c.red(), c.green(), c.blue())))
             self.dots.append((u, v, c))
+        if self.pointed:
+            self._visor()
         self._dpr, self._dark, self._lit = 0, QPixmap(), {}
+
+    def _visor(self):
+        n, mid = self.step, (self.step - 1) / 2
+        at = {(round((u + 0.5) * n - 0.5), round((v + 0.5) * n - 0.5)): i
+              for i, (u, v, _c) in enumerate(self.dots)}
+
+        def put(x, y, level):
+            c = QColor(int(level * 0.93), int(level * 0.97), int(level))
+            u, v = (x + 0.5) / n - 0.5, (y + 0.5) / n - 0.5
+            if (x, y) in at:
+                self.dots[at[x, y]] = (u, v, c)
+            else:
+                at[x, y] = len(self.dots)
+                self.dots.append((u, v, c))
+                self._lit_by.append(None)
+
+        top, chin = round(n * 0.62), round(n * 0.91)
+        for y in range(top, chin):
+            half = n * (0.10 - 0.065 * (y - top) / (chin - 1 - top))
+            row = [x for x in range(n) if half < abs(x - mid) <= n * 0.225]
+            edge = min(abs(x - mid) for x in row)
+            for x in row:
+                d = abs(x - mid)
+                if y - top < 2 and (x, y) not in at and d > half + 3:
+                    continue
+                put(x, y, 150 if d == edge else 46 + 4 * d * 34 / n)
 
     @staticmethod
     def _eye(x, y):
@@ -647,7 +675,7 @@ class Helmet:
         p.setPen(Qt.PenStyle.NoPen)
         for ex, ey in _EYES:
             c = QPointF(x + ex * self.side, y + ey * self.side)
-            r = self.side * ((0.10 + 0.06 * a) if self.pointed else (0.13 + 0.07 * a))
+            r = self.side * ((0.10 + 0.03 * a) if self.pointed else (0.13 + 0.07 * a))
             g = QRadialGradient(c, r)
             g.setColorAt(0.0, QColor(*core, int(190 * a)))
             g.setColorAt(0.4, QColor(*halo, int(140 * a)))
