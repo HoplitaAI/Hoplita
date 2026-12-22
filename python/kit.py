@@ -1,5 +1,8 @@
+import contextlib
+import weakref
+
 from PyQt6 import sip
-from PyQt6.QtCore import (QEasingCurve, QEvent, QPropertyAnimation, QRectF, QSize, Qt,
+from PyQt6.QtCore import (QCoreApplication, QEasingCurve, QEvent, QPropertyAnimation, QRectF, QSize, Qt,
                           QLocale, QVariantAnimation, pyqtProperty, pyqtSignal)
 from PyQt6.QtGui import QColor, QFont, QIcon, QPainter
 from PyQt6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout,
@@ -12,6 +15,7 @@ from side_nav import line_icon
 BG, PANEL, RAISED, HOVER = "#070c0d", "#0b1214", "#0e171a", "#131f23"
 LINE, LINE2, LINE3 = "#16242a", "#1d2f36", "#2a4049"
 INK, TEXT, INK2, DIM = "#e9efee", "#e6edf7", "#a9b6b5", "#8a9898"
+_watchers = []
 ACC, TEAL, RED, GREEN, AMBER = "#eecb88", "#5fd4c4", "#f08a7e", "#7fd6a4", "#fbbf24"
 
 
@@ -46,6 +50,27 @@ _BUTTON = {
     "quiet": (INK2, "transparent", "transparent", INK, HOVER, "transparent"),
     "danger": (RED, "transparent", LINE3, "#ffd9d3", "#2a1614", "#7d3a33"),
 }
+
+
+def watch_app(obj):
+    app = QCoreApplication.instance()
+    if app is not None:
+        app.installEventFilter(obj)
+        _watchers.append(weakref.ref(obj))
+
+
+@contextlib.contextmanager
+def quiet():
+    app = QCoreApplication.instance()
+    there = [o for o in (r() for r in _watchers) if o is not None and not sip.isdeleted(o)]
+    for o in there:
+        app.removeEventFilter(o)
+    try:
+        yield
+    finally:
+        for o in there:
+            if not sip.isdeleted(o):
+                app.installEventFilter(o)
 
 
 def main(b):

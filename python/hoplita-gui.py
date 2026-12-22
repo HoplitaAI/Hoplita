@@ -3948,7 +3948,8 @@ class ChatAssistantWindow(QMainWindow):
         self._apply_dark_theme()
         self._open_width()
         self._setup_tray()
-        QApplication.instance().installEventFilter(self)
+        import kit
+        kit.watch_app(self)
         self._setup_shortcuts()
         self.tabs.currentChanged.connect(self._on_tab_changed)
 

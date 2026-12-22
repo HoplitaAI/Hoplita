@@ -103,9 +103,8 @@ class TerminalTabs(QWidget):
             self._own_keys.append(QKeySequence(keys))
         self._app_mod = (Qt.KeyboardModifier.ControlModifier
                          if sys.platform == "darwin" else None)
-        _app = QCoreApplication.instance()
-        if _app is not None:
-            _app.installEventFilter(self)
+        import kit
+        kit.watch_app(self)
 
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Type.ShortcutOverride and isinstance(obj, QWidget) \

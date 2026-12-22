@@ -247,8 +247,9 @@ class Row(QWidget):
         self.title = kit.label(name, 14, kit.INK, 500, True)
         words.addWidget(self.title)
         self.under = kit.label(line, 13, kit.INK2, 400, True)
-        self.under.setVisible(bool(line))
         words.addWidget(self.under)
+        if not line:
+            self.under.hide()
         self.lay.addLayout(words, 1)
         if control is not None:
             if wide:
@@ -322,8 +323,9 @@ class Panel(QWidget):
         v.setSpacing(8)
         self.title = kit.label(title, 13, kit.INK, 600)
         self.title.setContentsMargins(2, 0, 0, 0)
-        self.title.setVisible(bool(title))
         v.addWidget(self.title)
+        if not title:
+            self.title.hide()
         self.box = QFrame()
         self.box.setObjectName("setpanel")
         self.box.setStyleSheet(f"#setpanel {{ background:{kit.PANEL}; border:1px solid {kit.LINE2}; "

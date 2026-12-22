@@ -127,7 +127,6 @@ def dress(dlg):
         lay.setContentsMargins(20, 8, 20, 18)
         for lb in dlg.findChildren(QLabel):
             if lb.objectName() in ("qt_msgbox_label", "qt_msgbox_informativelabel"):
-                lb.setMinimumWidth(340)
                 lb.setStyleSheet(f"color:{kit.TEXT}; font-size:13px; padding:0;")
                 lb.setContentsMargins(0, 0, 0, 0)
                 lb.setIndent(0)
@@ -142,6 +141,14 @@ def dress(dlg):
     if isinstance(dlg, QMessageBox):
         lay.activate()
         words = dlg.findChild(QLabel, "qt_msgbox_label")
+        for lb in (words, dlg.findChild(QLabel, "qt_msgbox_informativelabel")):
+            if lb is not None:
+                lb.ensurePolished()
+                lb.setWordWrap(False)
+                wide = min(460, max(340, lb.sizeHint().width() + 2))
+                lb.setWordWrap(True)
+                lb.setMinimumWidth(wide)
+                lb.setMinimumHeight(lb.heightForWidth(wide))
         if words is not None:
             m = lay.contentsMargins()
             lay.setContentsMargins(max(0, m.left() - (words.x() - 20)), m.top(), m.right(), m.bottom())
@@ -228,8 +235,9 @@ def _exec(dlg):
 
 def _ask(icon):
     B = QMessageBox.StandardButton
+    usual = B.Yes | B.No if icon == QMessageBox.Icon.Question else B.Ok
 
-    def static(parent, title, text, buttons=B.Ok, defaultButton=B.NoButton):
+    def static(parent, title, text, buttons=usual, defaultButton=B.NoButton):
         box = QMessageBox(parent)
         box.setIcon(icon)
         box.setWindowTitle(title)

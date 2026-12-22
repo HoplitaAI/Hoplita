@@ -774,9 +774,15 @@ class SettingsPage(QWidget):
             self._parse_ok, self._parse_err = False, str(e)
 
     def build(self):
+        with kit.quiet():
+            self._build()
+
+    def _build(self):
         keep = self._place() if self._body is not None else None
         self._read_file()
         old, self._body = self._body, QWidget()
+        self._body.hide()
+        self._root.addWidget(self._body)
         h = QHBoxLayout(self._body)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
@@ -786,6 +792,12 @@ class SettingsPage(QWidget):
         side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         side.setFixedWidth(212)
         self._side = side
+        h.addWidget(side)
+        right = QVBoxLayout()
+        right.setSpacing(0)
+        h.addLayout(right, 1)
+        self.stack = QStackedWidget()
+        right.addWidget(self.stack, 1)
         sv = QVBoxLayout(side)
         sv.setContentsMargins(14, 18, 12, 12)
         sv.setSpacing(1)
@@ -800,6 +812,7 @@ class SettingsPage(QWidget):
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().hide()
+        self.stack.addWidget(self.tabs)
         self._nav, self._names = [], []
         makers = {"models": self._models_tab, "mcp": self._mcp_tab, "raw": self._raw_tab}
         for name, word, icon in SUBJECTS:
@@ -816,21 +829,14 @@ class SettingsPage(QWidget):
             self._names.append(name)
         sv.addStretch(1)
         self.tabs.currentChanged.connect(self._went)
-        h.addWidget(side)
-        right = QVBoxLayout()
-        right.setSpacing(0)
-        self.stack = QStackedWidget()
-        self.stack.addWidget(self.tabs)
         self._found = QWidget()
         self.stack.addWidget(self._found)
-        right.addWidget(self.stack, 1)
         self.bar = SP.SaveBar(t("cfg.discard"), t("cfg.save"), self.build, self._save)
         right.addWidget(self.bar)
-        h.addLayout(right, 1)
-        self._root.addWidget(self._body)
         if old is not None:
             old.hide()
             old.deleteLater()
+        self._body.show()
         for _what, on, _vals in self._shown_if:
             self._listen(self._widgets[on][0], self._hang)
         self._hang()
