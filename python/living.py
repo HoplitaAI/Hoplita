@@ -526,18 +526,21 @@ class Hoplite(QWidget):
 
 BLUE = ((170, 242, 255), (52, 190, 240))
 AMBER = ((255, 232, 170), (245, 184, 0))
+RED = ((255, 190, 180), (240, 60, 60))
+GREEN = ((205, 255, 215), (40, 205, 120))
+TINTS = (BLUE, AMBER, RED, GREEN)
 
 
 class Helmet:
-    PITCH, DOT, POINTS_FROM = 3, 2, 60
+    PITCH, POINTS_FROM = 2.5, 60
 
     def __init__(self, picture, side):
         self.side = side
         self._picture = picture
         self.pointed = side >= self.POINTS_FROM
-        n = self.step = side // self.PITCH if self.pointed else max(24, round(side / 2.55))
+        n = self.step = round(side / self.PITCH) if self.pointed else max(24, round(side / 2.55))
         pts, colours = _shape(picture, n)
-        self.size = self.DOT if self.pointed else max(1.3, side / n * 0.80)
+        self.size = self.PITCH * 0.8 if self.pointed else max(1.3, side / n * 0.80)
         self.dots, self._lit_by = [], []
         for u, v, _z, c in pts:
             c = colours[c]
@@ -546,7 +549,7 @@ class Helmet:
             if eye:
                 c = QColor(c.red() // 4, c.green() // 4, c.blue() // 4)
             elif self.pointed:
-                c = QColor(*(min(255, int(k * 1.35) + 18) for k in (c.red(), c.green(), c.blue())))
+                c = QColor(*(min(255, int(k * 1.15) + 14) for k in (c.red(), c.green(), c.blue())))
             self.dots.append((u, v, c))
         self._dpr, self._dark, self._lit = 0, QPixmap(), {}
 
@@ -555,19 +558,19 @@ class Helmet:
         return min(math.hypot((x - ex) / 0.15, (y - ey) / 0.10) for ex, ey in _EYES)
 
     def points(self, x, y):
-        s, d = self.side, (self.PITCH - self.DOT) / 2 if self.pointed else 0
-        return [(x + (u + 0.5) * s - d, y + (v + 0.5) * s - d, c) for u, v, c in self.dots]
+        s = self.side
+        return [(x + (u + 0.5) * s, y + (v + 0.5) * s, c) for u, v, c in self.dots]
 
     def _draw_points(self, dpr):
-        n, r = round(self.side * dpr), self.DOT / 2
+        n = round(self.side * dpr)
         made = []
-        for tint in (None, BLUE, AMBER):
+        for tint in (None, *TINTS):
             pix = QPixmap(n, n)
             pix.setDevicePixelRatio(dpr)
             pix.fill(Qt.GlobalColor.transparent)
             q = QPainter(pix)
             q.setPen(Qt.PenStyle.NoPen)
-            q.setRenderHint(QPainter.RenderHint.Antialiasing, dpr > 1)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
             for (x, y, c), lit in zip(self.points(0, 0), self._lit_by):
                 if tint is not None:
                     if lit is None:
@@ -575,11 +578,11 @@ class Helmet:
                     core, halo = tint
                     c = QColor(*(int(b + (a - b) * lit) for a, b in zip(core, halo)))
                 q.setBrush(c)
-                box = QRectF(x - r, y - r, self.DOT, self.DOT)
-                q.drawEllipse(box) if dpr > 1 else q.drawRect(box)
+                r = self.PITCH / 2 * (0.52 + 0.42 * max(c.red(), c.green(), c.blue()) / 255)
+                q.drawEllipse(QPointF(x, y), r, r)
             q.end()
             made.append(pix)
-        self._dark, self._lit = made[0], {BLUE: made[1], AMBER: made[2]}
+        self._dark, self._lit = made[0], dict(zip(TINTS, made[1:]))
         self._dpr = dpr
 
     def _draw(self, dpr):
@@ -592,7 +595,7 @@ class Helmet:
         img = img.scaled(n, n, Qt.AspectRatioMode.IgnoreAspectRatio,
                          Qt.TransformationMode.SmoothTransformation) \
             .convertToFormat(QImage.Format.Format_ARGB32)
-        dark, lit = img.copy(), {BLUE: img, AMBER: img.copy()}
+        dark, lit = img.copy(), {k: img if k is BLUE else img.copy() for k in TINTS}
         for y in range(n):
             for x in range(n):
                 near = self._eye(x / n, y / n)
@@ -601,8 +604,11 @@ class Helmet:
                     continue
                 g = c.lightness() / 255
                 dark.setPixelColor(x, y, QColor(int(26 * g), int(38 * g), int(44 * g), c.alpha()))
-                lit[AMBER].setPixelColor(x, y, QColor(min(255, int(330 * g)), min(255, int(245 * g)),
-                                                      int(90 * g * g), c.alpha()))
+                for k in TINTS[1:]:
+                    core, halo = k
+                    w = max(0.0, min(1.0, 2 * g - 0.8))
+                    lit[k].setPixelColor(x, y, QColor(*(int((b + (a - b) * w) * min(1.0, 1.4 * g))
+                                                        for a, b in zip(core, halo)), c.alpha()))
         self._dark = QPixmap.fromImage(dark)
         self._lit = {k: QPixmap.fromImage(v) for k, v in lit.items()}
         for pix in (self._dark, *self._lit.values()):
@@ -637,20 +643,22 @@ class Helmet:
 
 
 class Perch(QWidget):
-    LARGE, SMALL, LOW = 84, 38, 640
+    LARGE, SMALL, LOW = 85, 38, 640
     OUTLINE = 0.16
-    LEVEL = {"rest": 0.0, "work": 0.45, "ask": 1.0}
-    DONE_S, KEY_S, COME_S = 0.9, 0.5, 0.25
+    LEVEL = {"rest": 0.0, "think": 0.6, "tool": 0.75, "ask": 1.0}
+    TINT = {"think": RED, "tool": GREEN, "ask": AMBER}
+    DONE_S, KEY_S, COME_S, TOOL_S = 0.9, 0.5, 0.25, 0.7
     closed = pyqtSignal()
     menu = pyqtSignal(object)
     fitted = pyqtSignal()
 
-    def __init__(self, picture, tip, bar, left=8):
+    def __init__(self, picture, tip, bar, left=8, says=None):
         super().__init__(bar.parentWidget())
         self._picture, self._bar, self._left = picture, bar, left
         self.SIDE = 0
         self.setMouseTracking(True)
-        self._tip = tip
+        self._tip, self._says = tip, says or {}
+        self._last, self._tool, self._next = BLUE, 0.0, None
         self._state, self._here = "rest", False
         self._level, self._key, self._done, self._came = 0.0, 0.0, 0.0, 0.0
         self._over = self._on_x = False
@@ -697,10 +705,23 @@ class Perch(QWidget):
             self._go()
             self.update()
 
-    def set_state(self, state, ended=False):
-        if state == self._state and not ended:
+    def set_state(self, state, ended=False, again=False):
+        now = time.monotonic()
+        self._next = None
+        if state == "tool" and (again or self._state != "tool"):
+            if moves() and self._state == "tool":
+                self._level = 0.15
+            self._tool = now
+        elif state == "think" and self._state == "tool" and moves() and self.isVisible() \
+                and now - self._tool < self.TOOL_S:
+            self._next = state
+            return
+        if state == self._state and not ended and not (again and state == "tool"):
             return
         self._state = state
+        self._last = self.TINT.get(state, self._last)
+        if not self._on_x:
+            self.setToolTip(self._says.get(state, ""))
         if ended and state == "rest" and moves():
             self._done = time.monotonic()
         self._go()
@@ -724,11 +745,14 @@ class Perch(QWidget):
         return key, done
 
     def _tick(self):
-        now, want = time.monotonic(), self.LEVEL[self._state]
+        now = time.monotonic()
+        if self._next is not None and now - self._tool >= self.TOOL_S:
+            self.set_state(self._next)
+        want = self.LEVEL[self._state]
         self._level += (want - self._level) * 0.22
         if abs(want - self._level) < 0.01:
             self._level = want
-            if not any(self._flashes(now)) and now - self._came > self.COME_S:
+            if self._next is None and not any(self._flashes(now)) and now - self._came > self.COME_S:
                 self._timer.stop()
         self.update()
 
@@ -755,8 +779,9 @@ class Perch(QWidget):
         s = self.spot()
         if self._came:
             p.setOpacity(min(1.0, max(self.OUTLINE, (now - self._came) / self.COME_S)))
-        self.helmet.paint(p, s.x(), s.y(), 0.0 if still else max(self._level, 0.0 if ask else max(key, done)),
-                          AMBER if ask else BLUE, self.devicePixelRatioF())
+        flash = 0.0 if ask else max(key, done)
+        eyes, tint = max((self._level, self._last), (flash, BLUE), key=lambda e: e[0])
+        self.helmet.paint(p, s.x(), s.y(), 0.0 if still else eyes, tint, self.devicePixelRatioF())
         p.setOpacity(1.0)
         if self._over:
             x = self.cross()
@@ -778,7 +803,7 @@ class Perch(QWidget):
         if (over, on_x) != (self._over, self._on_x):
             self._over, self._on_x = over, on_x
             self.setCursor(Qt.CursorShape.PointingHandCursor if on_x else Qt.CursorShape.ArrowCursor)
-            self.setToolTip(self._tip if on_x else "")
+            self.setToolTip(self._tip if on_x else self._says.get(self._state, ""))
             self.update()
 
     def leaveEvent(self, ev):

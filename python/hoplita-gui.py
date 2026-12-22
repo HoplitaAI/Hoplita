@@ -1005,6 +1005,7 @@ class WorkerSignals(QObject):
     switch_to_agents = pyqtSignal(str)
     plan_ack_close = pyqtSignal(object)
     switch_to_chat = pyqtSignal(str)
+    turn_phase = pyqtSignal(str)
     task_state = pyqtSignal(str, bool)
     queue_changed = pyqtSignal(str)
     ensure_cron_tab = pyqtSignal()
@@ -2332,6 +2333,8 @@ class ChatAssistantWindow(QMainWindow):
         self.signals.send_text.connect(lambda m: self.send_message((m, [])))
         self.signals.plan_ack_close.connect(self._on_plan_ack_close)
         self.signals.cancel_ack_tab.connect(self._cancel_pending_ack)
+        self._perch_phase = {}
+        self.signals.turn_phase.connect(self._perch_turn)
         self.signals.task_state.connect(self._on_task_state)
         self.signals.task_state.connect(self._machine_task_state)
         self.signals.machine_event.connect(self._on_machine_event)
@@ -3116,6 +3119,7 @@ class ChatAssistantWindow(QMainWindow):
         self._feed_me262_from_session(peer, direction, ev)
 
     def _mp_feed_session(self, tid, ev):
+        self._perch_event(tid, ev)
         if getattr(self, "machine_panel", None) is None \
                 or self._tab_by_id(tid) is None:
             return
@@ -7800,7 +7804,8 @@ enabled = true
             return self._perch_room()
         from living import Perch
         bar.perch = perch = Perch(self._asset_path("hoplita.png", "hoplita-tray.png") or "",
-                                  t("perch.close"), bar, bar.left_edge())
+                                  t("perch.close"), bar, bar.left_edge(),
+                                  {k: t(f"perch.{k}") for k in ("think", "tool", "ask")})
         perch.closed.connect(lambda: self._hoplite_set("off"))
         perch.menu.connect(self._hoplite_menu)
         perch.fitted.connect(self._perch_room)
@@ -7865,7 +7870,11 @@ enabled = true
             perch.set_here(True)
         self._perch_state()
 
-    def _perch_state(self):
+    def _perch_turn(self, tab):
+        if tab == self._active_tab_id:
+            self._perch_state(again=True)
+
+    def _perch_state(self, again=False):
         perch = self._perch()
         if perch is None:
             return
@@ -7873,10 +7882,26 @@ enabled = true
         c = self._chat_ctxs.get(tid)
         asks = getattr(c, "pending_ack", None) is not None \
             or getattr(c, "council_ack", None) is not None
-        state = "ask" if asks else "work" if self._tab_working(tid) else "rest"
+        state = "ask" if asks else "rest" if not self._tab_working(tid) else \
+            self._perch_phase.get(tid, "think")
         was = getattr(self, "_perch_was", None)
         self._perch_was = (tid, state)
-        perch.set_state(state, ended=state == "rest" and was in ((tid, "work"), (tid, "ask")))
+        perch.set_state(state, again=again, ended=state == "rest" and was is not None and was[0] == tid
+                        and was[1] != "rest")
+
+    def _perch_event(self, tab, ev):
+        et = ev.get("event")
+        if et == "orch":
+            et = str((ev.get("orch") or {}).get("type") or "")
+        if et in ("tool_call", "client_tool_call"):
+            phase = "tool"
+        elif et in ("asked", "turn_start", "iteration", "llm_call", "qa_run", "council"):
+            phase = "think"
+        else:
+            return
+        if phase == "tool" or self._perch_phase.get(tab) != phase:
+            self._perch_phase[tab] = phase
+            self.signals.turn_phase.emit(tab)
 
     def _eyes_typed(self):
         self.chat_display.hoplite.typed()
@@ -8262,6 +8287,7 @@ enabled = true
                 f"background:{u['panel2']}; }}")
 
     def _mp_feed(self, tab, ev):
+        self._perch_event(tab, ev)
         if ev.get("event") == "tokens" and ev.get("prompt_tokens"):
             st0 = getattr(self, "_mp_states", {}).get(tab) or {}
             self._machine_emit("tokens", prompt=ev.get("prompt_tokens"),
