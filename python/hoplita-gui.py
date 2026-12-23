@@ -10803,12 +10803,15 @@ enabled = true
         self._ensure_green_tab(peer)
         self._switch_chat_tab(tid)
         if fresh:
+            from fed_agent import user_said
             for m in sess.get("history") or []:
                 c = m.get("content")
                 if not isinstance(c, str) or not c.strip() or m.get("tool_calls"):
                     continue
                 if m.get("role") == "user" and not m.get("tool_call_id"):
-                    self.add_message(c, "user")
+                    said = user_said(m).strip()
+                    if said and not said.startswith(BG_EVENT_PREFIX):
+                        self.add_message(said, "user")
                 elif m.get("role") == "assistant":
                     self._append_html_to_tab(tid, self._chat_frag(
                         c, "#22c55e", f"🤖 {peer}", rich=True))
