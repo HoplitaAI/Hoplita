@@ -3582,11 +3582,7 @@ class ChatAssistantWindow(QMainWindow):
                 if direction == "out":
                     self._ensure_green_tab(peer)
                 else:
-                    _tid = f"red:{peer}"
-                    _existed = self._tab_by_id(_tid) is not None
                     self._ensure_red_tab(peer)
-                    if not _existed:
-                        self._switch_chat_tab(_tid)
                 self.signals.session_event.emit(peer, direction, ev)
         except Exception:
             pass

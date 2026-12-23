@@ -394,7 +394,7 @@ class SessionOriginator:
                     self._flush_all()
                     self._done.set()
                     return ev
-                if ev.get("event") in TERMINAL_EVENTS:
+                if ev.get("event") in TERMINAL_EVENTS and (persistent or not ev.get("aside")):
                     terminal = ev
                     got_terminal = True
                     if not persistent:
@@ -684,12 +684,9 @@ def on_live(data):
         o = inbound.open_live(sender, T_STOP, d.get("box", ""))
         if o is None or o.rid != sid:
             return
-        with _CANCELS_LOCK:
-            ev = _CANCELS.get(sid)
-        if ev is not None:
+        if _cancel_all(sid):
             print(f"[SESSION-IN] stop by the live lane · session={sid}",
                   file=sys.stderr)
-            ev.set()
 
 
 def _serve_lend_request(req, sender, sender_pub, session_id, payload, store,
@@ -1083,10 +1080,7 @@ def close_inbound_session(peer):
               {"event": "session_closed", "by": "peer"}, session_id)
     except Exception:
         pass
-    with _CANCELS_LOCK:
-        cev = _CANCELS.get(session_id)
-    if cev is not None:
-        cev.set()
+    if _cancel_all(session_id):
         hoplita_kill.kill(session_id)
     _unregister_inbound_session(peer)
     return {"ok": True}
@@ -1115,12 +1109,12 @@ def inject_local_turn(peer, message, local_sink=None):
                 local_sink(ev)
             except Exception:
                 pass
-        live.route(live.stamp(dict(ev, t_exec=time.time())), outbox)
+        live.route(live.stamp(dict(ev, t_exec=time.time(), aside=True)), outbox)
 
     try:
         _send(server_url, token, my_priv, peer, sender_pub, T_EVENT,
-              {"event": "user_message", "from": my_handle, "text": message},
-              session_id)
+              {"event": "user_message", "from": my_handle, "text": message,
+               "aside": True}, session_id)
     except Exception:
         pass
 
@@ -1180,8 +1174,9 @@ def inject_local_turn(peer, message, local_sink=None):
                 qa=_incoming_qa_mode(),
                 delegate=delegate, delegate_names=_delegated)
     finally:
-        _unregister_cancel(session_id)
-        hoplita_kill.release(session_id)
+        _unregister_cancel(session_id, cancel_flag)
+        if session_id not in _CANCELS:
+            hoplita_kill.release(session_id)
         if not outbox.close(timeout=60):
             print(f"[SESSION-OUT] outbox did not drain in 60s "
                   f"(session {session_id})", file=sys.stderr)
@@ -1196,25 +1191,35 @@ _CANCELS_LOCK = threading.Lock()
 
 def _register_cancel(session_id, ev):
     with _CANCELS_LOCK:
-        _CANCELS[session_id] = ev
+        _CANCELS.setdefault(session_id, []).append(ev)
 
 
-def _unregister_cancel(session_id):
+def _unregister_cancel(session_id, ev=None):
     with _CANCELS_LOCK:
-        _CANCELS.pop(session_id, None)
+        left = [e for e in _CANCELS.get(session_id, []) if ev is not None and e is not ev]
+        if left:
+            _CANCELS[session_id] = left
+        else:
+            _CANCELS.pop(session_id, None)
+
+
+def _cancel_all(session_id):
+    with _CANCELS_LOCK:
+        flags = list(_CANCELS.get(session_id, []))
+    for f in flags:
+        f.set()
+    return bool(flags)
 
 
 def handle_incoming_stop(env):
     verdict, o, why = inbound.open_env(env)
     if verdict != inbound.TAKE:
         return {"ok": False, "reason": why}
-    with _CANCELS_LOCK:
-        ev = _CANCELS.get(o.rid)
-    if ev is not None:
-        ev.set()
+    ran = _cancel_all(o.rid)
+    if ran:
         hoplita_kill.kill(o.rid)
     return {"ok": True, "verified": True, "session_id": o.rid,
-            "sender": o.sender, "cancelled": ev is not None}
+            "sender": o.sender, "cancelled": ran}
 
 
 

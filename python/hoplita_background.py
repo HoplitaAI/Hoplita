@@ -766,11 +766,8 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
     out_path = "" if capture_only else output_path(stem)
     t0 = _now()
     kw = {}
-    try:
-        import hoplita_paths
-        kw.update(hoplita_paths.no_console())
-    except Exception:
-        pass
+    import hoplita_paths
+    kw.update(hoplita_paths.no_console())
     import hoplita_fence
     why = hoplita_fence.refusal(fence)
     if why:
@@ -796,7 +793,7 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
         try:
             if capture_only:
                 data, _ = proc.communicate(timeout=timeout)
-                text = (data or b"").decode("utf-8", "replace")
+                text = hoplita_paths.command_text(data)
             else:
                 proc.wait(timeout=timeout)
                 fh.close()
@@ -837,7 +834,8 @@ def _tail(path, n=OUTPUT_TAIL * 4):
             fh.seek(0, 2)
             size = fh.tell()
             fh.seek(max(0, size - n))
-            return fh.read().decode("utf-8", "replace")
+            import hoplita_paths
+            return hoplita_paths.command_text(fh.read(), cut=size > n)
     except Exception:
         return ""
 

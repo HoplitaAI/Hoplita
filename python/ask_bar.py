@@ -74,7 +74,11 @@ class AskBar(QWidget):
         self.answer.setFrameShape(QTextBrowser.Shape.NoFrame)
         self.answer.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.answer.document().setDocumentMargin(0)
-        self.answer.setStyleSheet("QTextBrowser { background:transparent; border:0; color:#e6edf7; font-size:16px; }")
+        self.answer.setStyleSheet("QTextBrowser { background:transparent; border:0; color:#e6edf7; font-size:16px; }"
+                                  "QScrollBar:vertical { background:transparent; border:0; width:6px; margin:0; }"
+                                  "QScrollBar::handle:vertical { background:#3d5058; border-radius:3px; min-height:28px; }"
+                                  "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; border:0; }"
+                                  "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; }")
         self.foot = QWidget()
         h = QHBoxLayout(self.foot)
         h.setContentsMargins(0, 6, 0, 0)
@@ -110,6 +114,8 @@ class AskBar(QWidget):
         for name, b in (("yes", self.yes_btn), ("no", self.no_btn), ("open", self.open_btn), ("stop", self.stop_btn)):
             b.setVisible(name in shows)
         self.line.setReadOnly(state in ("think", "ask", "wait"))
+        if self.line.isReadOnly():
+            self.line.setCursorPosition(0)
         self.line.setPlaceholderText(t("ask.more") if state == "answer" else t("ask.line"))
         self.said.setText(text if state in ("ask", "wait") else t("ask.thinking") if state == "think"
                           else t("ask.about", what=self.where) if self.where else t("ask.about_front"))
@@ -139,7 +145,10 @@ class AskBar(QWidget):
         inner = WIDTH - 128
         if self.answer.isVisibleTo(self):
             self.answer.document().setTextWidth(inner)
-            self.answer.setFixedHeight(min(TALLEST, math.ceil(self.answer.document().size().height()) + 6))
+            tall = math.ceil(self.answer.document().size().height()) + 6
+            self.answer.setFixedHeight(min(TALLEST, tall))
+            if tall > TALLEST:
+                self.answer.document().setTextWidth(inner - 14)
         self.said.setFixedHeight(self.said.heightForWidth(inner))
         self.card.layout().activate()
         h = self.card.layout().sizeHint().height()
@@ -284,10 +293,13 @@ class Asker:
         board = self._board()
         if board is not None:
             return board.windowTitle()
-        if sys.platform != "darwin":
+        if sys.platform == "darwin":
+            from mac_dialogs import front_app
+        elif sys.platform == "win32":
+            from win_front import front_app
+        else:
             return ""
-        import mac_dialogs
-        name = mac_dialogs.front_app()
+        name = front_app()
         return "" if name.upper().startswith("HOPLITA") else name
 
     def _ctx(self):
@@ -315,9 +327,11 @@ class Asker:
                    f"{board.board.root}. Read it with the whiteboard tools and the project's files, not from the screen"
                    if board is not None else
                    (f"In front of the person: {where}. " if where else "")
-                   + "If the answer is on their screen, read it there with the hands tools; change nothing on it "
-                     "unless they ask for that")
-                + ". The answer is read in a small box: short, the fact first.]")
+                   + "If what they ask about is on their screen, read it there with the hands tools. What they ask to be "
+                     "done, do there with the same tools, in that program and to its end, and look that it was done: "
+                     "a text only written here has done nothing. What they did not ask to change stays as it is")
+                + ". Your last words are read in a small box: three or four lines, the fact first, then what you did, if "
+                  "anything; what is on their screen is not copied out.]")
         self.mark, self.running = len(ctx.history), True
         self.bar.question = q
         self.bar.set_state("think")

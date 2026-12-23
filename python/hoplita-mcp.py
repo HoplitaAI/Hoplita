@@ -9,6 +9,8 @@ for _stream in (sys.stdout, sys.stderr):
             _stream.reconfigure(encoding="utf-8", errors="replace")
         except (ValueError, OSError):
             pass
+if os.name == "nt":
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 from collections import OrderedDict, deque as _deque
 import asyncio
@@ -4546,10 +4548,11 @@ def tool_run_command(command, cwd=None, timeout=60):
     if why:
         return {"error": why}
     what, kw = hoplita_fence.shell_start(fence, command)
+    import hoplita_paths
     try:
         p = subprocess.Popen(what, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True, cwd=cwd, **kw,
-                             **__import__("hoplita_paths").no_console())
+                             stderr=subprocess.PIPE, cwd=cwd, **kw,
+                             **hoplita_paths.no_console())
         try:
             so, se = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -4559,8 +4562,8 @@ def tool_run_command(command, cwd=None, timeout=60):
                 p.kill()
             p.communicate()
             return {"error": f"Timeout ({timeout}s)"}
-        out = {"exit_code": p.returncode, "stdout": (so or "")[-5000:],
-               "stderr": (se or "")[-2000:]}
+        so, se = (hoplita_paths.command_text(b).replace("\r\n", "\n").replace("\r", "\n") for b in (so, se))
+        out = {"exit_code": p.returncode, "stdout": so[-5000:], "stderr": se[-2000:]}
         if fence:
             out["fence"] = hoplita_fence.describe(fence)
         return out

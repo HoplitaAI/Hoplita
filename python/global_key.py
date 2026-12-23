@@ -1,6 +1,6 @@
 import sys
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSlot
+from PyQt6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, QTimer, pyqtSlot
 
 _MAC_CODES = {
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
@@ -100,6 +100,52 @@ class MacKey:
             lib.UnregisterEventHotKey.argtypes = [type(ref)]
             lib.UnregisterEventHotKey(ref)
             self._ref = None
+
+
+class WinKey(QAbstractNativeEventFilter):
+
+    HOTKEY, ONCE = 0x0312, 0x4000
+    MODS = {"alt": 1, "ctrl": 2, "shift": 4, "cmd": 8}
+    _next = 1
+
+    def __init__(self, pressed):
+        super().__init__()
+        self.pressed, self._on = pressed, False
+        self._id, WinKey._next = WinKey._next, WinKey._next + 1
+
+    @staticmethod
+    def code(key):
+        if key[0] == "f" and key[1:].isdigit():
+            return 0x6F + int(key[1:])
+        return {"space": 0x20, "return": 0x0D}.get(key) or ord(key.upper())
+
+    def register(self, text):
+        self.release()
+        got = parse(text)
+        if not got:
+            return "not a key"
+        import ctypes
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        if not user.RegisterHotKey(None, self._id, self.ONCE | sum(self.MODS[m] for m in got[0]), self.code(got[1])):
+            return f"error {ctypes.get_last_error()}"
+        self._on = True
+        QCoreApplication.instance().installNativeEventFilter(self)
+        return ""
+
+    def nativeEventFilter(self, _kind, message):
+        from ctypes import wintypes
+        msg = wintypes.MSG.from_address(int(message))
+        if msg.message == self.HOTKEY and msg.wParam == self._id:
+            QTimer.singleShot(0, self.pressed)
+            return True, 0
+        return False, 0
+
+    def release(self):
+        if self._on:
+            import ctypes
+            self._on = False
+            ctypes.windll.user32.UnregisterHotKey(None, self._id)
+            QCoreApplication.instance().removeNativeEventFilter(self)
 
 
 class PlasmaKey(QObject):
@@ -203,4 +249,6 @@ def take(key, text, name):
 def make(pressed, name, title):
     if sys.platform == "darwin":
         return MacKey(pressed)
+    if sys.platform == "win32":
+        return WinKey(pressed)
     return PlasmaKey(pressed, name, title) if sys.platform.startswith("linux") and PlasmaKey.here() else None

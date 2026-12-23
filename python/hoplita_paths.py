@@ -110,3 +110,21 @@ def take_the_shells_path():
             theirs = [d for d in got[1].split(":") if d.startswith("/")]
             os.environ["PATH"] = ":".join(dict.fromkeys(theirs + have))
             return
+
+
+def command_text(data, cut=False):
+    data = data or b""
+    if cut:
+        n = 0
+        while n < 3 and n < len(data) and 0x80 <= data[n] < 0xC0:
+            n += 1
+        data = data[n:]
+    if os.name != "nt":
+        return data.decode("utf-8", "replace")
+    out = []
+    for line in data.replace(b"\r\n", b"\n").split(b"\n"):
+        try:
+            out.append(line.decode("utf-8"))
+        except UnicodeDecodeError:
+            out.append(line.decode("oem", "replace"))
+    return "\n".join(out)
