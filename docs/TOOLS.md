@@ -121,9 +121,9 @@ One turn holds the hands per machine; a second is told who has them. The app's o
 | Tool | Args | What it does |
 |---|---|---|
 | `hands_status` | — | What this machine offers: whether windows describe themselves, whether the screen can be captured and read, whether pointer and keyboard work, who holds the hands, and how to work with them. |
-| `hands_windows` | — | Every window, on any virtual desktop, minimized or not: application, title, desktop, and the tabs it has (a browser's pages). |
+| `hands_windows` | `find?` | Every window, on any virtual desktop, minimized or not, the one in front first: application, title, desktop, and its tabs (a browser's pages). With many tabs it lists those around the one in use and says how many more there are; `find` (words apart by commas) looks in every tab of every window at once. |
 | `hands_show` | `window` `tab?` `stay?` | Brings a window to the front from wherever it is, and picks a tab of it by part of its name. |
-| `hands_tree` | `window` `query?` | What a window shows now. It does not need to be in front (one read off its picture is brought there). `query` narrows it. |
+| `hands_tree` | `window` `query?` `whole_page?` `from_line?` | What a window shows now, and the rest of its page, out of view, when it all fits in one answer; when it does not, it says so and `whole_page` reads it from `from_line` on, with no scrolling. It does not need to be in front (one read off its picture is brought there). `query` narrows it to what contains it, in the whole page. |
 | `hands_click` | `element?` `x?` `y?` `button?` `double?` `hold?` | Presses an element by its id, or a point read in the **last** image the model was shown: its scaling and cropping are undone. What cannot be pressed by its own action is pressed with the pointer. |
 | `hands_drag` | `element?` `x?` `y?` `to_element?` `to_x?` `to_y?` | Drags from one place to another: a slider, a card, a selection, a map. |
 | `hands_scroll` | `direction?` `amount?` `element?` `x?` `y?` | Turns the wheel, and answers with what came into view. |

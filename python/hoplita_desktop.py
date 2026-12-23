@@ -2135,6 +2135,9 @@ def screen_changed(before, after, pct):
 
 
 
+TABS_IN_FRONT, TABS_ELSEWHERE, TABS_IN_ALL = 40, 12, 80
+
+
 class Hands:
 
     def __init__(self, config=None):
@@ -2234,7 +2237,9 @@ class Hands:
         acc = el.windows(session, own) if el.available else []
         wm = self._window_manager()
         got, free = {}, list(acc)
-        for w in wm:
+        told = {a["id"]: session.windows[a["id"]] for a in acc}
+        named = {a["title"] for a in acc}
+        for w in sorted(wm, key=lambda w: w["title"] not in named):
             if w["pid"] in own:
                 continue
             same = [a for a in free if a["pid"] == w["pid"]] or [a for a in free if a["title"] and a["title"] == w["title"]]
@@ -2243,7 +2248,7 @@ class Hands:
                 free.remove(hit)
             wid = session.wm_ids.setdefault(w["id"], hit["id"] if hit else session.id_of("w", "wm:" + w["id"]))
             if hit:
-                session.windows[wid] = session.elements[wid] = session.windows[hit["id"]]
+                session.windows[wid] = session.elements[wid] = told[hit["id"]]
             rect = self.pixels.on_screen(w["inside"])
             got[wid] = {"id": wid, "app": (hit or {}).get("app") or w["app"], "title": w["title"], "pid": w["pid"],
                         "active": w["active"], "minimized": w["minimized"], "desktop": w["desktop"],
@@ -2282,7 +2287,7 @@ class Hands:
         here = [w for w in wins.values() if w["here"]]
         return max(here, key=lambda w: w["order"])["id"] if here else next(iter(wins), None)
 
-    def windows(self, session):
+    def windows(self, session, find=""):
         if not self.elements.available and not self._window_manager():
             return {"error": f"element layer unavailable ({self.elements.name}): {self.elements.why}",
                     "hint": "hands_screenshot still works if capture does; act by coordinates"}
@@ -2291,7 +2296,11 @@ class Hands:
             self._told = True
             hands_linux.make_readable()
         out = []
-        wins = self._refresh(session).values()
+        wins = self._refresh(session)
+        front = self._front(wins)
+        wins = sorted(wins.values(), key=lambda w: (w["id"] != front, not w["here"], -w["order"]))
+        wanted = [" ".join(x.lower().split()) for x in str(find or "").split(",") if x.strip()]
+        listed = 0
         if hasattr(self.elements, "wake"):
             for w in wins:
                 self.elements.wake(w["pid"])
@@ -2303,13 +2312,43 @@ class Hands:
                 d["desktop"] = w["desktop"]
             if not w["here"] and not w["minimized"]:
                 d["on_screen"] = False
+            if w["id"] == front:
+                d["in_front"] = True
             tabs = self._tabs(w["acc"]) if w["acc"] is not None else []
-            if len(tabs) > 1:
-                d["tabs"] = tabs
+            if wanted:
+                hits = [n for n in tabs if any(x in n.lower() for x in wanted)]
+                if not hits and not any(x in f"{w['title']} {w['app']}".lower() for x in wanted):
+                    continue
+                if len(tabs) > 1:
+                    d["tabs"], d["tabs_open"] = hits, len(tabs)
+            elif len(tabs) > 1:
+                d["tabs"] = self._some_tabs(tabs, TABS_IN_FRONT if w["id"] == front
+                                            else min(TABS_ELSEWHERE, max(0, TABS_IN_ALL - listed)))
+                listed += len(d["tabs"])
+                if len(d["tabs"]) < len(tabs):
+                    d["tabs_open"] = len(tabs)
+                    d["tabs_not_listed"] = len(tabs) - len(d["tabs"])
             out.append(d)
-        return {"windows": out, "count": len(out),
-                "note": "windows of every virtual desktop, minimized ones included. hands_show(window, tab=) brings "
-                        "one to the front, wherever it is; hands_tree(window) reads it without moving anything."}
+        res = {"windows": out, "count": len(out),
+               "note": "windows of every virtual desktop, minimized ones included, the one in front first; tabs in "
+                       "their order, * the one in use: what goes with it is usually beside it. hands_show(window, "
+                       "tab=) brings one to the front, wherever it is; hands_tree(window) reads it without moving "
+                       "anything."}
+        if any(d.get("tabs_not_listed") for d in out):
+            res["more"] = ("some windows have more tabs than are listed: hands_windows(find='word, word') looks in "
+                           "all of them at once. Never open tabs one by one to see what they are.")
+        if wanted and not out:
+            res["note"] = (f"no window or tab is called like that. Try fewer or other words (a tab is called what "
+                           f"its page is titled), or hands_windows() for the whole list.")
+        return res
+
+    @staticmethod
+    def _some_tabs(tabs, n):
+        if len(tabs) <= n:
+            return tabs
+        at = next((i for i, x in enumerate(tabs) if x.startswith("* ")), 0)
+        lo = max(0, min(at - n // 2, len(tabs) - n))
+        return tabs[lo:lo + n]
 
     def _tabs(self, root):
         el, out, n = self.elements, [], [0]
@@ -2317,11 +2356,11 @@ class Hands:
         def walk(o, d):
             for c in el.kids(o):
                 n[0] += 1
-                if n[0] > 500 or len(out) >= 40:
+                if n[0] > 4000:
                     return
                 role = el.role(c)
                 if role == "page tab":
-                    out.append((("* " if "selected" in el._states(c) else "") + (el.name_of(c, role) or "?"))[:90])
+                    out.append((("* " if "selected" in el._states(c) else "") + (el.name_of(c, role) or "?"))[:80])
                 elif d < 10 and not role.startswith("document"):
                     walk(c, d + 1)
         try:
@@ -2342,8 +2381,9 @@ class Hands:
                            f"hands_windows / hands_tree of THIS turn")
         return o
 
-    def _element_lines(self, session, w):
+    def _element_lines(self, session, w, page=False, limit=None):
         el = self.elements
+        session.beyond = False
         if w["acc"] is None:
             return [], True
         if hasattr(el, "wake") and w["pid"] not in session.awake:
@@ -2356,14 +2396,17 @@ class Hands:
                 n = now if n is None else n
                 time.sleep(0.4)
         seen, docs = [0], [0, 0]
+        session.beyond = False
         t0 = time.time()
 
         def walk(o, d, inside):
             for c in el.kids(o):
                 seen[0] += 1
-                if seen[0] > 6000 or time.time() - t0 > 8:
+                if seen[0] > (20000 if page else 6000) or time.time() - t0 > (limit or (15 if page else 8)):
+                    session.beyond = True
                     return
-                if not el.showing(c, w["acc"]):
+                if not (page and inside) and not el.showing(c, w["acc"]):
+                    session.beyond = session.beyond or inside
                     continue
                 role = el.role(c)
                 if role in ("title bar", "scroll bar"):
@@ -2383,7 +2426,7 @@ class Hands:
                     if says or act or role.startswith("document"):
                         docs[1] += inside or doc
                         yield {"obj": c, "role": role, "name": name, "text": text, "act": can, "marks": marks,
-                               "inside": inside or doc}
+                               "inside": inside or doc, "depth": d}
                 yield from walk(c, d + 1, inside or doc)
 
         lines, inside = hands_view.element_lines(walk(w["acc"], 1, False), lambda o: session.id_of("e", el.key_of(o), o))
@@ -2444,9 +2487,12 @@ class Hands:
             return out, lines
         return out, []
 
-    def look(self, session, wid=None, query="", whole=True, picture=False, max_width=None):
+    def look(self, session, wid=None, query="", whole=True, picture=False, max_width=None, page=False, from_line=1):
         w = self._win(session, wid) if wid else None
-        lines, bare = self._element_lines(session, w) if w else ([], True)
+        lines, bare = self._element_lines(session, w, page=page) if w else ([], True)
+        beyond = w is not None and session.beyond
+        if not query:
+            lines = self._fewer_tabs(lines)
         out = {"window": wid, "title": w["title"]} if w else {}
         read_by = "elements"
         if (bare or picture) and self.pixels.can_capture():
@@ -2469,10 +2515,20 @@ class Hands:
                                    + (": " + pic["no_text"] if pic.get("no_text") else ""))
         out.pop("no_text", None)
         before = session.shown.get(wid)
-        session.shown[wid] = lines
+        if not page:
+            session.shown[wid] = lines
+        if beyond and page:
+            out["page_goes_on"] = "there was more than could be read in time: narrow with query"
+        elif beyond and whole:
+            rest, note = self._out_of_view(session, w, lines)
+            if rest:
+                lines = lines + ["── further on in the page, out of view (no need to scroll to read it) ──"] + rest
+            elif note:
+                out["page_goes_on"] = note
+        elif beyond:
+            out["page_goes_on"] = "the page has more, out of view: hands_tree(window, whole_page=true)"
         if query:
-            q = query.lower()
-            lines = [ln for ln in lines if q in ln.lower()]
+            lines = self._around(lines, query.lower())
         elif not whole:
             diff = hands_view.changes(before, lines)
             if diff is not None:
@@ -2480,20 +2536,67 @@ class Hands:
                 out["changed"] = "\n".join(diff) or "nothing"
                 out["the_rest"] = f"{same} lines as you read them before"
                 return out
-        text = "\n".join(lines)
+        first = max(1, int(from_line or 1))
+        text = "\n".join(lines[first - 1:])
         cap = _VIEW_CHARS
         if len(text) > cap:
             cut = text.rfind("\n", 0, cap)
-            text = text[:cut] + f"\n… {text.count(chr(10), cut)} more lines: narrow with query"
+            if cut < 1:
+                cut = cap
+            text = text[:cut] + (f"\n… {text.count(chr(10), cut)} more lines: "
+                                 f"from_line={first + text.count(chr(10), 0, cut) + 1} goes on, query narrows")
         out["read_by"] = read_by
         out["shows"] = text
         return out
 
-    def tree(self, session, window, query=""):
+    @staticmethod
+    def _fewer_tabs(lines, near=4):
+        tabs = [i for i, ln in enumerate(lines) if re.match(r"e\d+ page tab ", ln)]
+        if len(tabs) <= 2 * near + 4:
+            return list(lines)
+        at = next((k for k, i in enumerate(tabs) if "selected" in lines[i].rsplit('"', 1)[-1]), 0)
+        keep = set(tabs[max(0, at - near):at + near + 1])
+        gone = [i for i in tabs if i not in keep]
+        note = f"({len(gone)} more tabs in this window: hands_windows(find=) looks in them)"
+        out = [ln for i, ln in enumerate(lines) if i not in set(gone)]
+        out.insert(out.index(lines[max(keep)]) + 1, note)
+        return out
+
+    def _out_of_view(self, session, w, lines):
+        rest = self._fewer_tabs(self._element_lines(session, w, page=True, limit=2)[0])
+        whole = not session.beyond
+        for ln in lines:
+            if ln in rest:
+                rest.remove(ln)
+        if not rest:
+            return [], ""
+        if whole and sum(len(x) + 1 for x in lines + rest) < _VIEW_CHARS - 100:
+            return rest, ""
+        heads = [ln.split('"', 1)[1].rsplit('"', 1)[0][:60] for ln in rest if ln.startswith("heading ")]
+        said = f"NOT READ YET, out of view in this page: {len(rest)} more lines"
+        if heads:
+            said += ", under " + ", ".join(f"«{h}»" for h in heads[:15]) + (" and others" if len(heads) > 15 else "")
+        return [], said + ". hands_tree(window, whole_page=true) reads them with no scrolling, query= looks in them"
+
+    @staticmethod
+    def _around(lines, q, near=3):
+        keep = set()
+        for i, ln in enumerate(lines):
+            if q in ln.lower():
+                keep.update(range(max(0, i - near), min(len(lines), i + near + 1)) if ln.startswith('"') else (i,))
+        out, last = [], None
+        for i in sorted(keep):
+            if last is not None and i > last + 1 and (lines[i].startswith('"') or lines[last].startswith('"')):
+                out.append("…")
+            out.append(lines[i])
+            last = i
+        return out
+
+    def tree(self, session, window, query="", whole_page=False, from_line=1):
         if not self.elements.available and not self.pixels.can_capture():
             return {"error": f"element layer unavailable ({self.elements.name}): {self.elements.why}"}
         self._refresh(session)
-        return self.look(session, window, query=query or "")
+        return self.look(session, window, query=query or "", page=bool(whole_page or query), from_line=from_line)
 
     @staticmethod
     def set_view(session, ox, oy, shown_size, captured_size):
@@ -2582,9 +2685,19 @@ class Hands:
                         walk(c, d + 1)
             walk(w["acc"], 0)
             if best is None or best[0] < 0.5:
-                return {"error": f"no tab like '{tab}' in that window", "tabs": self._tabs(w["acc"])}
+                there = self.windows(session, find=tab)["windows"]
+                res = {"error": f"no tab like '{tab}' in that window"}
+                if there:
+                    res["found_in"] = there
+                else:
+                    res["tabs"] = self._some_tabs(self._tabs(w["acc"]), TABS_IN_FRONT)
+                return res
             el.press(best[1])
             self._settle(session, window)
+            t0 = time.time()
+            while time.time() - t0 < 3 and self._element_lines(session, self._win(session, window))[1]:
+                time.sleep(0.3)
+            self._refresh(session)
         session.actions += 1
         return dict({"ok": True}, **self.look(session, window))
 

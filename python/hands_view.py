@@ -13,7 +13,7 @@ FIELDS = {"entry", "text", "password text", "combo box", "spin button", "slider"
 
 
 def element_lines(nodes, new_id):
-    out, inside, said = [], 0, []
+    out, inside, above, controls = [], 0, [], []
     for n in nodes:
         name = " ".join((n["name"] or "").split())
         text = " ".join((n["text"] or "").replace("\ufffc", " ").split())
@@ -21,9 +21,13 @@ def element_lines(nodes, new_id):
         act = n["act"] and n["role"] in ACTS
         if not label and not (act and n["role"] in FIELDS):
             continue
-        if not act and any(label in s for s in said[-12:]):
+        depth = n.get("depth", 0)
+        while above and above[-1][0] >= depth:
+            above.pop()
+        if not act and (any(label in s for _d, s in above) or label in controls[-3:]):
             continue
-        said.append(label)
+        above.append((depth, label))
+        controls.append(label if act else None)
         inside += bool(n.get("inside"))
         line = f'{new_id(n["obj"])} ' if act else ""
         line += (n["role"] + " " if act or n["role"] in ("heading", "alert", "notification") else "")

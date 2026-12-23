@@ -13550,15 +13550,17 @@ def register_hands_tools():
               "description": "[x, y, width, height] read in the last image you were shown: that part, enlarged."}
     _t("hands_status", "The DESKTOP HANDS: what this machine offers — whether windows describe themselves, whether the screen can be captured and read, whether pointer and keyboard work, who holds the hands — and how to work with them.",
        lambda H, s, a: H.status(), {})
-    _t("hands_windows", "Every window open on this machine, on any virtual desktop, minimized or not: its application, title, desktop, and the tabs it has (a browser's pages). Start here to find what the user means: the page may be open already.",
-       lambda H, s, a: H.windows(s), {})
+    _t("hands_windows", "Every window open on this machine, on any virtual desktop, minimized or not: its application, title, desktop, and its tabs (a browser's pages). Start here: the page they mean may be open already. `find` looks in every tab of every window at once.",
+       lambda H, s, a: H.windows(s, a.get("find", "")), {"find": {"type": "string", "description": "Words of the pages looked for, apart by commas: 'invoice, bank'."}})
     _t("hands_show", "Brings a window to the front, from whatever desktop it is on, and picks a `tab` of it by (part of) its name. Answers with what it shows. The user is taken there with it, and back to where they were when you finish: `stay` when they asked to be left there.",
        lambda H, s, a: H.show(s, a["window"], a.get("tab", ""), a.get("stay", False)),
        {"window": win, "tab": {"type": "string", "description": "Part of the tab's title."},
         "stay": {"type": "boolean", "description": "They asked to have it in front: do not take them back."}}, ["window"])
     _t("hands_tree", "What a window shows now, one line for each thing, the ones you can act on with an id. A window that does not describe itself (a game, a video, a remote screen) is read off its picture, each text with an id and its place. It does not need to be in front. `query` narrows to what contains it. An action already answers with this: do not ask again after one.",
-       lambda H, s, a: H.tree(s, a["window"], a.get("query", "")),
-       {"window": win, "query": {"type": "string", "description": "Only lines that contain this."}}, ["window"])
+       lambda H, s, a: H.tree(s, a["window"], a.get("query", ""), a.get("whole_page", False), a.get("from_line", 1)),
+       {"window": win, "query": {"type": "string", "description": "Only what contains this, in the whole page."},
+        "whole_page": {"type": "boolean", "description": "Also what is out of view, with no scrolling: a table further down, a long list."},
+        "from_line": I}, ["window"])
     _t("hands_click", "Presses something: `element` by its id, or the point x, y read in the last image you were shown (its shrinking and cropping are undone for you). `verified` says whether anything came of it, and the answer carries what is on the screen now, or only what changed.",
        lambda H, s, a: H.click(s, element=a.get("element"), x=a.get("x"), y=a.get("y"), button=a.get("button", "left"),
                                double=bool(a.get("double", False)), hold=a.get("hold", 0)),
