@@ -19406,7 +19406,10 @@ def _session_run_turn(**kw):
 
     if emit is not None:
         kw["on_event"] = on_event
-    return fed_agent.run_agentic_turn(**kw)
+    try:
+        return fed_agent.run_agentic_turn(**kw)
+    finally:
+        _hands_turn_end(kw.get("turn_id") or "", emit or (lambda ev: None))
 
 
 @app.get("/agent/context_limit")
