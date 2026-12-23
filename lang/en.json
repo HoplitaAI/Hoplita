@@ -3765,5 +3765,17 @@
   "cfg.h.APP.ask_key": "The key that opens HOPLITA's line over any program, to ask about what you have in front: ctrl, alt, shift or cmd, and a letter, a digit, space or F1 to F12, joined with +. Empty or off: no key. It works on macOS as it is; on Linux and Windows make a shortcut of your desktop that runs hoplita_launch.py --ask.",
   "cfg.n.APP.ask_key": "Key to ask from any program",
   "cfg.d.APP.ask_key": "Opens a line over whatever you are doing. For example ctrl+alt+h.",
-  "ask.key": "{press} to type here"
+  "ask.key": "{press} to type here",
+  "wbc.sub_map": "Drawing",
+  "wbc.map_all": "The whole drawing",
+  "wbc.map_uses": "A line runs from a part to the one it uses",
+  "wbc.map_touched": "In green, what this change touches",
+  "wbc.map_prev": "Before",
+  "wbc.map_next": "Then",
+  "wbc.map_line": "The project's parts, from its code",
+  "tray.board": "Whiteboard",
+  "board.title": "Whiteboard · {project}",
+  "cfg.h.APP.board_key": "The key that opens the project's whiteboard in a window of its own over any program, and closes it. Written like the key to ask. Empty or off: no key. It works on macOS as it is; on Linux and Windows make a shortcut of your desktop that runs hoplita_launch.py --board.",
+  "cfg.n.APP.board_key": "Key to see the whiteboard",
+  "cfg.d.APP.board_key": "Opens it in its own window, and closes it. For example ctrl+alt+b."
 }

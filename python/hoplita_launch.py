@@ -59,7 +59,7 @@ def mcp_args(url):
 
 
 def main():
-    asked = [a for a in sys.argv[1:] if a == "--ask"]
+    asked = [a for a in sys.argv[1:] if a in ("--ask", "--board")]
     url = mcp_url()
     if not mcp_answers(url):
         os.environ.setdefault("HOPLITA_GUI_PROMPT", "1")

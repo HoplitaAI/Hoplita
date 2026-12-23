@@ -35,10 +35,13 @@ def words(text):
 class MacKey:
 
     _handler = None
+    _made = {}
 
     def __init__(self, pressed):
         self.pressed = pressed
         self._ref = None
+        self._id = len(MacKey._made) + 1
+        MacKey._made[self._id] = self
 
     def register(self, text):
         self.release()
@@ -57,7 +60,15 @@ class MacKey:
         target = lib.GetApplicationEventTarget()
         if MacKey._handler is None:
             kind = C.CFUNCTYPE(C.c_int32, C.c_void_p, C.c_void_p, C.c_void_p)
-            call = kind(lambda *_a: MacKey._fire())
+
+            def which(_next, event, _data):
+                got = _Id()
+                lib.GetEventParameter.argtypes = [C.c_void_p, C.c_uint32, C.c_uint32, C.c_void_p, C.c_ulong,
+                                                  C.c_void_p, C.c_void_p]
+                lib.GetEventParameter(event, int.from_bytes(b"----", "big"), int.from_bytes(b"hkid", "big"), None,
+                                      C.sizeof(got), None, C.byref(got))
+                return MacKey._fire(got.id)
+            call = kind(which)
             lib.InstallEventHandler.argtypes = [C.c_void_p, kind, C.c_uint32, C.c_void_p, C.c_void_p, C.c_void_p]
             err = lib.InstallEventHandler(target, call, 1,
                                           C.byref(_Type(int.from_bytes(b"keyb", "big"), 5)), None, None)
@@ -67,20 +78,19 @@ class MacKey:
         lib.RegisterEventHotKey.argtypes = [C.c_uint32, C.c_uint32, _Id, C.c_void_p, C.c_uint32, C.c_void_p]
         ref = C.c_void_p()
         mods = sum(_MAC_MODS[m] for m in got[0])
-        err = lib.RegisterEventHotKey(_MAC_CODES[got[1]], mods, _Id(int.from_bytes(b"HOPL", "big"), 1),
+        err = lib.RegisterEventHotKey(_MAC_CODES[got[1]], mods, _Id(int.from_bytes(b"HOPL", "big"), self._id),
                                       target, 0, C.byref(ref))
         if err:
             return f"error {err}"
-        self._ref, MacKey._now = (lib, ref), self
+        self._ref = (lib, ref)
         return ""
 
-    _now = None
-
     @staticmethod
-    def _fire():
+    def _fire(which):
         from PyQt6.QtCore import QTimer
-        if MacKey._now is not None:
-            QTimer.singleShot(0, MacKey._now.pressed)
+        key = MacKey._made.get(which)
+        if key is not None:
+            QTimer.singleShot(0, key.pressed)
         return 0
 
     def release(self):
@@ -89,6 +99,16 @@ class MacKey:
             lib.UnregisterEventHotKey.argtypes = [type(ref)]
             lib.UnregisterEventHotKey(ref)
             self._ref = None
+
+
+def take(key, text, name):
+    if key is None:
+        return
+    key.release()
+    if text and text.lower() != "off":
+        why = key.register(text)
+        if why:
+            print(f"[KEY] {name} = {text} could not be taken: {why}", file=sys.stderr)
 
 
 def make(pressed):

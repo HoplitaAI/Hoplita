@@ -3765,5 +3765,17 @@
   "cfg.h.APP.ask_key": "La tecla que abre la línea de HOPLITA encima de cualquier programa, para preguntar por lo que tienes delante: ctrl, alt, shift o cmd, y una letra, un número, space o F1 a F12, unidos con +. Vacío u off: sin tecla. En macOS funciona tal cual; en Linux y Windows crea un atajo de tu escritorio que ejecute hoplita_launch.py --ask.",
   "cfg.n.APP.ask_key": "Tecla para preguntar desde cualquier programa",
   "cfg.d.APP.ask_key": "Abre una línea encima de lo que estés haciendo. Por ejemplo ctrl+alt+h.",
-  "ask.key": "{press} para escribir aquí"
+  "ask.key": "{press} para escribir aquí",
+  "wbc.sub_map": "Dibujo",
+  "wbc.map_all": "El dibujo entero",
+  "wbc.map_uses": "Cada línea va de una parte a la que usa",
+  "wbc.map_touched": "En verde, lo que toca este cambio",
+  "wbc.map_prev": "Antes",
+  "wbc.map_next": "Después",
+  "wbc.map_line": "Las partes del proyecto, según su código",
+  "tray.board": "Pizarra",
+  "board.title": "Pizarra · {project}",
+  "cfg.h.APP.board_key": "La tecla que abre la pizarra del proyecto en una ventana propia encima de cualquier programa, y la cierra. Se escribe como la tecla de preguntar. Vacío u off: sin tecla. En macOS funciona tal cual; en Linux y Windows crea un atajo de tu escritorio que ejecute hoplita_launch.py --board.",
+  "cfg.n.APP.board_key": "Tecla para ver la pizarra",
+  "cfg.d.APP.board_key": "La abre en su propia ventana, y la cierra. Por ejemplo ctrl+alt+b."
 }

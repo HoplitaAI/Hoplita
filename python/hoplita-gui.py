@@ -4106,6 +4106,8 @@ class ChatAssistantWindow(QMainWindow):
         self._setup_tray()
         from ask_bar import Asker
         self.asker = Asker(self, t)
+        from board_window import Boards
+        self.boards = Boards(self, t)
         import kit
         kit.watch_app(self)
         self._setup_shortcuts()
@@ -5448,6 +5450,9 @@ enabled = true
         ask_action = QAction(t("tray.ask"), self)
         ask_action.triggered.connect(lambda: self.asker.call())
         tray_menu.addAction(ask_action)
+        board_action = QAction(t("tray.board"), self)
+        board_action.triggered.connect(lambda: self.boards.call())
+        tray_menu.addAction(board_action)
         tray_menu.addSeparator()
 
         tray_menu.addSeparator()
@@ -19837,6 +19842,7 @@ enabled = true
 
         self._apply_effects()
         self.asker.listen()
+        self.boards.listen()
         self.browser_headless = self.config.getboolean("BROWSER", "headless", fallback=False)
         self._update_headless_button()
         model = self._base_model_name()
@@ -23326,6 +23332,7 @@ def main():
     import argparse
     parser = argparse.ArgumentParser(description="HOPLITA Harness, the window")
     parser.add_argument("--ask", action="store_true", help="The bar to ask from any program (a running HOPLITA answers)")
+    parser.add_argument("--board", action="store_true", help="The whiteboard in a window of its own (a running HOPLITA answers)")
     parser.add_argument("-s", "--solo", action="store_true", help="No system tray")
     args = parser.parse_args()
     from hoplita_paths import keep_running_on_errors, take_the_shells_path
@@ -23393,7 +23400,7 @@ def main():
         _probe = QLocalSocket()
         _probe.connectToServer(_key)
         if _probe.waitForConnected(400):
-            _probe.write(b"ask" if args.ask else b"raise")
+            _probe.write(b"ask" if args.ask else b"board" if args.board else b"raise")
             _probe.flush()
             _probe.waitForBytesWritten(400)
             _probe.disconnectFromServer()
@@ -23426,6 +23433,9 @@ def main():
         if said == b"ask":
             window.asker.call()
             return
+        if said == b"board":
+            window.boards.call()
+            return
         window.showNormal()
         window.raise_()
         window.activateWindow()
@@ -23434,6 +23444,8 @@ def main():
         _single.newConnection.connect(_raise_existing)
     if args.ask:
         QTimer.singleShot(0, window.asker.call)
+    if args.board:
+        QTimer.singleShot(0, window.boards.call)
     if args.solo:
         app.setQuitOnLastWindowClosed(True)
     sys.exit(app.exec())

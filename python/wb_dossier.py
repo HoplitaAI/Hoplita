@@ -105,13 +105,18 @@ def _py_imports(text):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             out += [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            out.append(node.module)
-            out += [f"{node.module}.{a.name}" for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                out.append(node.module)
+                out += [f"{node.module}.{a.name}" for a in node.names]
+            else:
+                out += [a.name for a in node.names]
     return out
 
 
 _JS_IMPORT = re.compile(r"""(?:import\s[^'"]*?from\s*|import\s*\(|require\s*\()\s*['"](\.[^'"]+)['"]""")
+_C_EXT = (".c", ".h", ".cc", ".cpp", ".hpp")
+_C_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
 _GO_IMPORT = re.compile(r'"([\w./-]+)"')
 
 
@@ -124,47 +129,60 @@ def _resolve_rel(rel, target, files_set):
     return None
 
 
-def import_graph(root, files):
+def import_edges(files, sources, read):
     files_set = set(files)
     pyidx = _py_module_index(files)
-    go_mod = ""
-    gm = _read(root, "go.mod", 4000)
-    m = re.search(r"^module\s+(\S+)", gm, re.M)
-    if m:
-        go_mod = m.group(1)
-    go_dirs = {}
+    go_dirs, go_mod, by_name = {}, "", {}
+    if any(f.endswith(".go") for f in sources):
+        m = re.search(r"^module\s+(\S+)", read("go.mod") if "go.mod" in files_set else "", re.M)
+        go_mod = m.group(1) if m else ""
+        for rel in files:
+            if rel.endswith(".go"):
+                go_dirs.setdefault(os.path.dirname(rel), []).append(rel)
     for rel in files:
-        if rel.endswith(".go"):
-            go_dirs.setdefault(os.path.dirname(rel), []).append(rel)
-    indeg = Counter()
+        if os.path.splitext(rel)[1] in _C_EXT:
+            by_name.setdefault(os.path.basename(rel), []).append(rel)
+    out = {}
     parsed = 0
-    for rel in files:
+    for rel in sources:
         ext = os.path.splitext(rel)[1]
-        if ext not in (".py", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".go"):
+        if ext not in (".py", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".go") + _C_EXT:
             continue
         if parsed >= MAX_PARSE:
             break
         parsed += 1
-        text = _read(root, rel)
+        text = read(rel) or ""
         targets = set()
         if ext == ".py":
             for name in _py_imports(text) or []:
                 t = pyidx.get(name) or pyidx.get(name.rsplit(".", 1)[0])
-                if t and t != rel:
+                if t:
                     targets.add(t)
         elif ext == ".go":
             for imp in _GO_IMPORT.findall(text):
                 if go_mod and imp.startswith(go_mod + "/"):
-                    d = imp[len(go_mod) + 1:]
-                    for t in go_dirs.get(d, [])[:1]:
-                        targets.add(t)
+                    targets.update(go_dirs.get(imp[len(go_mod) + 1:], [])[:1])
+        elif ext in _C_EXT:
+            for imp in _C_INCLUDE.findall(text):
+                near = os.path.normpath(os.path.join(os.path.dirname(rel), imp)).replace(os.sep, "/")
+                same = [f for f in by_name.get(os.path.basename(imp), []) if f == imp or f.endswith("/" + imp)]
+                t = near if near in files_set else same[0] if len(same) == 1 else None
+                if t:
+                    targets.add(t)
         else:
             for imp in _JS_IMPORT.findall(text):
                 t = _resolve_rel(rel, imp, files_set)
-                if t and t != rel:
+                if t:
                     targets.add(t)
-        for t in targets:
-            indeg[t] += 1
+        targets.discard(rel)
+        out[rel] = targets
+    return out
+
+
+def import_graph(root, files):
+    indeg = Counter()
+    for targets in import_edges(files, files, lambda rel: _read(root, rel)).values():
+        indeg.update(targets)
     return indeg
 
 

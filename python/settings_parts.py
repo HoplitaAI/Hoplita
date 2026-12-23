@@ -55,7 +55,7 @@ LAYOUT = {
         ("curate", ["MEMORY.auto_review", "MEMORY.review_every_hours"], ["MEMORY.review_facts"]),
     ],
     "app": [
-        ("window", ["APP.language", "APP.effects", "APP.hoplite", "APP.ask_key", "APP.log_tools_to_notes"], []),
+        ("window", ["APP.language", "APP.effects", "APP.hoplite", "APP.ask_key", "APP.board_key", "APP.log_tools_to_notes"], []),
         ("machines", ["MCP.sync_on_boot", "MCP.sync_every_min"], []),
         ("server", ["APP.quit_stops_mcp", "MCP.url"], []),
     ],

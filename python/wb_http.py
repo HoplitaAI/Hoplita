@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import asyncio
 import json
 import mimetypes
 import os
@@ -487,6 +488,33 @@ def wb_peek(wid: str, file: str, startSide: str = "head", startLine: int = 1,
             rows.append(rv)
         return {"file": path, "mode": fr["mode"], "rows": rows,
                 "status": fr["status"], "previousPath": fr["previousPath"]}
+    except (S.WbError, D.DocError, V.VcsError) as e:
+        return _err(e)
+
+
+def _tree_files(root, commit):
+    import wb_dossier as WD
+    if commit == "worktree":
+        return WD._files(root)
+    out = V._git(root, ["ls-tree", "-r", "-z", "--name-only", commit])
+    return [f for f in out.split("\0") if f]
+
+
+@router.post("/wb/api/{wid}/uses")
+async def wb_uses(wid: str, request: Request):
+    try:
+        cited = [D.check_path(f) for f in (await request.json()).get("files", [])][:400]
+        root, _b, head = _anchor(_st().snapshot(wid))
+
+        def work():
+            import wb_dossier as WD
+            files = _tree_files(root, head)
+
+            def read(rel):
+                return (V.read_file(root, head, rel) or b"")[:WD.MAX_BYTES].decode("utf-8", "replace")
+            got = WD.import_edges(files, [f for f in cited if f in set(files)], read)
+            return {f: sorted(t & set(cited)) for f, t in got.items() if t & set(cited)}
+        return {"uses": await asyncio.to_thread(work)}
     except (S.WbError, D.DocError, V.VcsError) as e:
         return _err(e)
 

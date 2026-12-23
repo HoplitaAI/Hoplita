@@ -96,3 +96,12 @@ def panel_in_front(widget, take_keys=True):
             send(win, "makeKeyWindow", gives=None)
     except Exception as e:
         print(f"[MAC] the panel could not be made non-activating: {e}", file=sys.stderr)
+
+
+def has_keys(widget):
+    try:
+        import ctypes
+        _lib, send = _objc()
+        return bool(send(send(int(widget.winId()), "window"), "isKeyWindow", gives=ctypes.c_bool))
+    except Exception:
+        return True

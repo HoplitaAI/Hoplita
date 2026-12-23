@@ -48,7 +48,7 @@ class AskBar(QWidget):
         self.t, self.state, self.where = t, "write", ""
         self.question, self.key = "", ""
         self._overlay = _is_wayland() if overlay is None else bool(overlay)
-        self.typing = False
+        self.typing, self._came = False, 0.0
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                             | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -99,7 +99,7 @@ class AskBar(QWidget):
         for w in (self.card, self.line, self.answer.viewport()):
             w.installEventFilter(self)
         self._timer = QTimer(self)
-        self._timer.timeout.connect(lambda: self.card.update(0, 0, 100, 80))
+        self._timer.timeout.connect(self._tick)
         self.set_state("write")
 
     def set_state(self, state, text=""):
@@ -169,7 +169,7 @@ class AskBar(QWidget):
             self.show()
         self._timer.start(60)
         self._fit()
-        self.typing = take_keys
+        self.typing, self._came = take_keys, time.monotonic()
         self.line.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         if take_keys:
             self.line.setFocus()
@@ -196,12 +196,24 @@ class AskBar(QWidget):
         super().keyPressEvent(ev)
 
     def event(self, ev):
-        if ev.type() == QEvent.Type.WindowDeactivate and self.state == "write" and not self.line.text().strip():
-            self.hide()
         if ev.type() == QEvent.Type.WindowDeactivate:
-            self.typing = False
-            self._say_keys()
+            QTimer.singleShot(120, self._left)
         return super().event(ev)
+
+    def _tick(self):
+        self.card.update(0, 0, 100, 80)
+        if sys.platform == "darwin" and self.typing and time.monotonic() - self._came > .5:
+            import mac_dialogs
+            if not mac_dialogs.has_keys(self):
+                self._left(sure=True)
+
+    def _left(self, sure=False):
+        if not self.isVisible() or (self.isActiveWindow() and not sure):
+            return
+        self.typing = False
+        self._say_keys()
+        if self.state == "write" and not self.line.text().strip():
+            self.hide()
 
     def eventFilter(self, w, ev):
         if ev.type() == QEvent.Type.MouseButtonPress and not self.typing:
@@ -234,14 +246,8 @@ class Asker:
         return (self.win.config.get("APP", "ask_key", fallback="ctrl+alt+h") or "").strip()
 
     def listen(self):
-        if self.key is None:
-            return
-        self.key.release()
-        text = self.key_text()
-        if text and text.lower() != "off":
-            why = self.key.register(text)
-            if why:
-                print(f"[ASK] the key {text} could not be taken: {why}", file=sys.stderr)
+        import global_key
+        global_key.take(self.key, self.key_text(), "ask_key")
 
     def _bar(self):
         if self.bar is None:
@@ -270,7 +276,14 @@ class Asker:
                 b.set_state("write")
         b.come()
 
+    def _board(self):
+        w = getattr(getattr(self.win, "boards", None), "window", None)
+        return w if w is not None and w.isVisible() and w.board.current else None
+
     def _front(self):
+        board = self._board()
+        if board is not None:
+            return board.windowTitle()
         if sys.platform != "darwin":
             return ""
         import mac_dialogs
@@ -296,10 +309,15 @@ class Asker:
         ctx = self._ctx()
         self.when = time.time()
         where = self.bar.where
-        note = ("[Asked from HOPLITA's bar, over another program"
-                + (f". In front of the person: {where}" if where else "")
-                + ". If the answer is on their screen, read it there with the hands tools; change nothing on it "
-                  "unless they ask for that. The answer is read in a small box: short, the fact first.]")
+        board = self._board()
+        note = ("[Asked from HOPLITA's bar. "
+                + (f"In front of the person: HOPLITA's whiteboard {board.board.current}, of the project at "
+                   f"{board.board.root}. Read it with the whiteboard tools and the project's files, not from the screen"
+                   if board is not None else
+                   (f"In front of the person: {where}. " if where else "")
+                   + "If the answer is on their screen, read it there with the hands tools; change nothing on it "
+                     "unless they ask for that")
+                + ". The answer is read in a small box: short, the fact first.]")
         self.mark, self.running = len(ctx.history), True
         self.bar.question = q
         self.bar.set_state("think")
