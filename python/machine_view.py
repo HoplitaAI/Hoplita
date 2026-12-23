@@ -46,6 +46,53 @@ def _clock(secs):
     return f"{int(secs // 3600)} h {int((secs % 3600) // 60):02d} min"
 
 
+def turn_moves(ev):
+    et = ev.get("event")
+    failed = str(ev.get("result_preview") or "").lstrip().startswith(('{"error"', "❌"))
+    if et == "turn_start":
+        return [{"kind": "turn"}]
+    if et in ("reply", "error", "cancelled", "session_closed"):
+        return [{"kind": "end"}]
+    if et == "iteration":
+        return [{"kind": "round", "n": ev.get("n"), "max": ev.get("max")}]
+    if et == "llm_call":
+        return [{"kind": "model", "model": ev.get("model")}]
+    if et == "llm_done":
+        return [{"kind": "model_done", "duration": ev.get("duration_s")}]
+    if et == "tokens" and ev.get("prompt_tokens"):
+        return [{"kind": "tokens", "prompt": ev.get("prompt_tokens"), "cached": ev.get("cached_tokens"),
+                 "completion": ev.get("completion_tokens"), "duration": ev.get("duration_s"),
+                 "prefill_n": ev.get("prefill_tokens"), "prefill_s": ev.get("prefill_s"),
+                 "decode_n": ev.get("decode_tokens"), "decode_s": ev.get("decode_s"),
+                 "timing": ev.get("timing"), "limit": ev.get("context_limit")}]
+    if et == "thought":
+        return [{"kind": "thought", "chars": ev.get("chars") or len(str(ev.get("text") or ""))}]
+    if et in ("tool_call", "client_tool_call"):
+        return [{"kind": "call", "tool": ev.get("tool"), "args": str(ev.get("args_preview") or ev.get("args") or "")[:200]}]
+    if et == "tool_result":
+        return [{"kind": "result", "tool": ev.get("tool"), "ok": not failed, "duration": ev.get("duration_s")}]
+    if et == "orch":
+        o = ev.get("orch") or {}
+        what, who = o.get("type"), str(o.get("id") or "")
+        if what == "step":
+            return [{"kind": "call", "tool": o.get("tool"), "args": str(o.get("args") or "")[:200], "agent": who}]
+        if what == "step_done":
+            return [{"kind": "result", "tool": o.get("tool"), "ok": bool(o.get("ok", True)),
+                     "duration": o.get("duration_s"), "agent": who}]
+        if what in ("subtask_start", "subtask_done", "subtask_failed"):
+            return [{"kind": "agent_start" if what == "subtask_start" else "agent_done", "agent": who,
+                     "label": str(o.get("role") or o.get("goal") or "")[:80], "model": o.get("model"),
+                     "ok": None if what == "subtask_start" else what == "subtask_done"}]
+    if et == "council":
+        c = ev.get("council") or {}
+        if c.get("type") in ("speak_start", "speak_done", "speak_failed"):
+            start = c["type"] == "speak_start"
+            return [{"kind": "seat_start" if start else "seat_done", "agent": str(c.get("member") or "?"),
+                     "phase": str(c.get("phase") or ""),
+                     "ok": None if start else c["type"] == "speak_done" and c.get("produced", True) is not False}]
+    return []
+
+
 class Machine:
 
     def __init__(self):

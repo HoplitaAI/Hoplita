@@ -2319,6 +2319,8 @@ class ChatAssistantWindow(QMainWindow):
         self._session_waiting = set()
         self._session_acked = set()
         self._session_models = {}
+        self._session_asked = {}
+        self._session_clock = {}
         self._session_queue = {}
         self._sessions_closed = set()
         self._stream_bufs = {}
@@ -3021,6 +3023,8 @@ class ChatAssistantWindow(QMainWindow):
             t("fed.session_no_ack", peer=peer), "#f59e0b", t("label.system")))
 
     def _on_session_send(self, peer, message):
+        self._session_asked[f"green:{peer}"] = str(message)
+
         def worker():
             try:
                 r = requests.post(f"{self._mcp_url}/agent/session-send",
@@ -3038,6 +3042,8 @@ class ChatAssistantWindow(QMainWindow):
                          name=f"session-send-{peer}").start()
 
     def _on_session_inject(self, peer, message):
+        self._session_asked[f"red:{peer}"] = str(message)
+
         def worker():
             try:
                 r = requests.post(f"{self._mcp_url}/agent/session-inject",
@@ -3148,8 +3154,10 @@ class ChatAssistantWindow(QMainWindow):
 
     def _mp_feed_session(self, tid, ev):
         self._perch_event(tid, ev)
-        if getattr(self, "machine_panel", None) is None \
-                or self._tab_by_id(tid) is None:
+        if self._tab_by_id(tid) is None:
+            return
+        self._machine_feed_session(tid, ev)
+        if getattr(self, "machine_panel", None) is None:
             return
         try:
             from machine_panel import apply_event, fresh_state
@@ -3162,6 +3170,29 @@ class ChatAssistantWindow(QMainWindow):
                 self.machine_panel.show_state(st)
         except Exception as e:
             print(f"[machine panel] {e}", file=sys.stderr)
+
+    def _machine_feed_session(self, tid, ev):
+        if getattr(self, "machine_view", None) is None:
+            return
+        try:
+            from machine_view import turn_moves
+            if ev.get("event") == "user_message":
+                self._session_asked[tid] = str(ev.get("text") or "")
+            m, moves = self._machine(tid), turn_moves(ev)
+            now, there = time.time(), float(ev.get("t_exec") or 0)
+            if moves and not m.alive and moves[0]["kind"] != "end":
+                self._session_clock[tid] = now - there if there else 0.0
+                if moves[0]["kind"] != "turn":
+                    moves.insert(0, {"kind": "turn"})
+            at = min(now, there + self._session_clock.get(tid, 0.0)) if there else now
+            for mv in moves:
+                if mv["kind"] == "end" and not m.alive:
+                    continue
+                if mv["kind"] == "turn":
+                    mv["label"] = " ".join(self._session_asked.pop(tid, "").split())[:140]
+                self._on_machine_event(tid, mv, at)
+        except Exception as e:
+            print(f"[machine] {e}", file=sys.stderr)
 
     def _on_session_closed(self, peer, direction):
         tid = f"green:{peer}" if direction == "out" else f"red:{peer}"
@@ -8776,11 +8807,11 @@ enabled = true
             m = self._machines[tab_id] = Machine()
         return m
 
-    def _on_machine_event(self, tab_id, ev):
+    def _on_machine_event(self, tab_id, ev, now=None):
         if not tab_id:
             return
         m = self._machine(tab_id)
-        m.event(ev)
+        m.event(ev, now)
         if tab_id == self._active_tab_id and self.machine_view.isVisible():
             if self.machine_view.machine() is not m:
                 self.machine_view.set_machine(m)

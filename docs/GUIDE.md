@@ -829,6 +829,9 @@ tokens, speed, context and time in tools below. A long conversation shows its
 last turns and goes with the one that runs; **⤢** shows the whole session and,
 pressed again, the last turns; the wheel zooms where the pointer is and a drag
 moves along. Where there is no web view to draw it, a dial takes its place.
+A session with a contact or an emancipated child has its Machine too: the turn
+that runs over there drawn in your tab, on that machine's clock, and on their
+side the same work in theirs.
 
 ## The CODE tab — a real repo, not a chat about files
 
