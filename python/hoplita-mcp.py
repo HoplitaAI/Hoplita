@@ -7340,9 +7340,52 @@ def _cron_context_from_session(ref, live=False):
             "live": False, "frozen": True}, ""
 
 
+_CRON_TYPES = ("interval", "daily", "weekly", "fixed", "startup")
+_CRON_WHEN = ("schedule_type", "interval_minutes", "fixed_datetime", "daily_times", "weekdays")
+
+
+def _cron_when(w):
+    kind = w.get("schedule_type")
+    if kind not in _CRON_TYPES:
+        return (f"schedule_type {kind!r} does not exist: it is one of {', '.join(_CRON_TYPES)} "
+                "(every so many minutes = interval with interval_minutes)")
+    if kind == "interval":
+        try:
+            if int(w.get("interval_minutes") or 0) < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            return "an interval job needs interval_minutes, a whole number of 1 or more"
+    if kind in ("daily", "weekly"):
+        try:
+            if not [datetime.strptime(str(x), "%H:%M") for x in w.get("daily_times") or []]:
+                raise ValueError
+        except ValueError:
+            return f"a {kind} job needs daily_times, a list of HH:MM"
+    if kind == "weekly":
+        try:
+            if not w.get("weekdays") or not all(0 <= int(d) <= 6 for d in w["weekdays"]):
+                raise ValueError
+        except (TypeError, ValueError):
+            return "a weekly job needs weekdays, a list of 0 (Monday) to 6 (Sunday)"
+    if kind == "fixed":
+        try:
+            at = datetime.strptime(str(w.get("fixed_datetime") or "").strip(), "%Y-%m-%d %H:%M")
+        except ValueError:
+            return "a fixed job needs fixed_datetime, YYYY-MM-DD HH:MM"
+        if at <= datetime.now():
+            return f"{w['fixed_datetime']} has already passed"
+    return ""
+
+
 def tool_add_cron(name, instruction, stype, interval=0, fixed_dt="", daily_times=None,
                   target="local", context_session="", model="",
-                  context_live=None, context_current=None, own_tab=False):
+                  context_live=None, context_current=None, own_tab=False, weekdays=None):
+    wrong = _cron_when({"schedule_type": stype, "interval_minutes": interval,
+                        "fixed_datetime": fixed_dt, "daily_times": daily_times,
+                        "weekdays": weekdays})
+    if wrong:
+        return {"error": wrong + ". Nothing was created."}
+    interval = int(interval or 0)
     ctx = None
     if context_current is True and not (context_session or "").strip() \
             and not _turn_session():
@@ -7366,8 +7409,9 @@ def tool_add_cron(name, instruction, stype, interval=0, fixed_dt="", daily_times
                          "child or a friend runs on their machine, in their tabs"}
     j = cron_mgr.add_job(name, instruction, stype, interval, fixed_dt, daily_times,
                          target=target, context=ctx, model=model,
-                         own_tab=bool(own_tab))
-    out = {"added": True, "id": j["id"], "target": j.get("target", "local"),
+                         own_tab=bool(own_tab), weekdays=weekdays)
+    out = {"added": True, "id": j["id"], "next": j.get("next_run"),
+           "target": j.get("target", "local"),
            "own_tab": j.get("own_tab", False)}
     if ctx:
         out["context"] = {"title": ctx["title"], "dated": ctx["dated"],
@@ -7409,18 +7453,12 @@ def tool_update_cron(a):
         return {"error": "nothing to change: give instruction, name, "
                          "schedule_type, interval_minutes, daily_times, "
                          "weekdays, fixed_datetime, model or enabled"}
-    st = ch.get("schedule_type", old.get("schedule_type"))
-    if st not in ("interval", "daily", "weekly", "fixed", "startup"):
-        return {"error": f"schedule_type {st!r}: interval, daily, weekly, "
-                         "fixed or startup"}
+    if any(k in ch for k in _CRON_WHEN):
+        wrong = _cron_when({k: ch.get(k, old.get(k)) for k in _CRON_WHEN})
+        if wrong:
+            return {"error": wrong + ". Nothing was changed."}
     if "interval_minutes" in ch:
-        try:
-            ch["interval_minutes"] = int(ch["interval_minutes"])
-        except (TypeError, ValueError):
-            return {"error": "interval_minutes must be a whole number"}
-    if st == "interval" and int(ch.get("interval_minutes",
-                                       old.get("interval_minutes") or 0)) < 1:
-        return {"error": "an interval job needs interval_minutes of 1 or more"}
+        ch["interval_minutes"] = int(ch["interval_minutes"] or 0)
     if "instruction" in ch and (old.get("instruction") or "").startswith(
             "__ALERT_ON_COMPLETE__\n") \
             and not ch["instruction"].startswith("__ALERT_ON_COMPLETE__\n"):
@@ -12194,7 +12232,7 @@ def register_tools():
                                     "ALARM or a reminder: 'fixed', its instruction to "
                                     "call alert. "
                                     "schedule_type: 'interval' (every interval_minutes), "
-                                    "'daily' (daily_times, HH:MM), 'weekly', 'fixed' (once, "
+                                    "'daily' (daily_times, HH:MM), 'weekly' (and weekdays), 'fixed' (once, "
                                     "fixed_datetime 'YYYY-MM-DD HH:MM') or 'startup' (every "
                                     "time HOPLITA starts — for a machine that is not on all "
                                     "day; a daily or weekly job whose hour passed while it "
@@ -12216,7 +12254,8 @@ def register_tools():
                                                                   a.get("model", ""),
                                                                   a.get("context_live", True),
                                                                   a.get("context_current", False),
-                                                                  a.get("own_tab", False))},
+                                                                  a.get("own_tab", False),
+                                                                  a.get("weekdays"))},
         "load_tools":             {"desc": "Get the full schema (parameters) of tools you can see "
                                     "listed by name but not yet expanded. Pass the exact names. "
                                     "Call this the moment you know which tool you need — the list "
@@ -12881,7 +12920,7 @@ def register_tool_params():
         "add_todo_project":       {"properties": {"name": {"type": "string"}}, "required": ["name"]},
         "delete_todo_project":    {"properties": {"name": {"type": "string"}}, "required": ["name"]},
         "list_cron":              {"properties": {}},
-        "add_cron":               {"properties": {"name": {"type": "string"}, "instruction": {"type": "string"}, "schedule_type": {"type": "string"}, "interval_minutes": {"type": "integer"}, "fixed_datetime": {"type": "string"}, "daily_times": {"type": "array", "items": {"type": "string"}}, "target": {"type": "string", "description": "local | child:<handle> | friend:<handle>. A LOCAL child (child_list) is written the same way and is the most reliable target there is: a remote peer only runs the job when it happens to be online, a local child always does."}, "context_current": {"type": "boolean", "description": "true = attach THE CONVERSATION YOU ARE IN RIGHT NOW. This is the normal case: the user says «set up a cron with this conversation and follow it up yourself» and means the one you are both in. You do not need its title — you do not have it. Pair it with context_live=true when they ask you to keep working on it."}, "context_session": {"type": "string", "description": "ANOTHER conversation, by title or uuid, when they mean a different one than this. Leave empty and use context_current for the current one. Title or uuid of a saved conversation this job CONTINUES: each run loads the whole chat, follows the instruction as its next turn and writes its findings back into it."}, "context_live": {"type": "boolean", "description": "Default true: the job CONTINUES the attached conversation — every run reads the whole chat (compacted when it outgrows the window, like a tab), works, and appends its findings to it, so reopening the tab shows the whole watch. false = remember only a frozen summary taken at attach time, for a job that must never touch the conversation."}, "model": {"type": "string", "description": "The job's own model: empty = the router decides per run, 'base' = the [API] model pinned, or a pool alias."}, "own_tab": {"type": "boolean", "description": "true = the job gets a tab of its own: each run is a turn there, the person can talk to it between runs, and it runs in parallel. For standing workers (watch my mail, follow a feed)."}}, "required": ["name", "instruction", "schedule_type"]},
+        "add_cron":               {"properties": {"name": {"type": "string"}, "instruction": {"type": "string"}, "schedule_type": {"type": "string", "enum": ["interval", "daily", "weekly", "fixed", "startup"]}, "interval_minutes": {"type": "integer"}, "fixed_datetime": {"type": "string"}, "daily_times": {"type": "array", "items": {"type": "string"}}, "weekdays": {"type": "array", "items": {"type": "integer"}, "description": "0 = Monday ... 6 = Sunday"}, "target": {"type": "string", "description": "local | child:<handle> | friend:<handle>. A LOCAL child (child_list) is written the same way and is the most reliable target there is: a remote peer only runs the job when it happens to be online, a local child always does."}, "context_current": {"type": "boolean", "description": "true = attach THE CONVERSATION YOU ARE IN RIGHT NOW. This is the normal case: the user says «set up a cron with this conversation and follow it up yourself» and means the one you are both in. You do not need its title — you do not have it. Pair it with context_live=true when they ask you to keep working on it."}, "context_session": {"type": "string", "description": "ANOTHER conversation, by title or uuid, when they mean a different one than this. Leave empty and use context_current for the current one. Title or uuid of a saved conversation this job CONTINUES: each run loads the whole chat, follows the instruction as its next turn and writes its findings back into it."}, "context_live": {"type": "boolean", "description": "Default true: the job CONTINUES the attached conversation — every run reads the whole chat (compacted when it outgrows the window, like a tab), works, and appends its findings to it, so reopening the tab shows the whole watch. false = remember only a frozen summary taken at attach time, for a job that must never touch the conversation."}, "model": {"type": "string", "description": "The job's own model: empty = the router decides per run, 'base' = the [API] model pinned, or a pool alias."}, "own_tab": {"type": "boolean", "description": "true = the job gets a tab of its own: each run is a turn there, the person can talk to it between runs, and it runs in parallel. For standing workers (watch my mail, follow a feed)."}}, "required": ["name", "instruction", "schedule_type"]},
         "load_tools":             {"properties": {"names": {"type": "array", "items": {"type": "string"}, "description": "Exact tool names from the catalogue."}}, "required": ["names"]},
         "pdf_info":               {"properties": {"source": {"type": "string", "description": "Path to the PDF."},
                                                   "password": {"type": "string", "description": "To open an encrypted source."},
@@ -20496,28 +20535,13 @@ class CronJobReq(BaseModel):
     enabled: Optional[bool] = None
 
 
-_CRON_TYPES = ("interval", "daily", "weekly", "fixed", "startup")
-
-
 @app.post("/cron/add")
 def cron_add(req: CronJobReq):
     if not (req.name or "").strip() or not (req.instruction or "").strip():
         return {"error": "a job needs a name and an instruction"}
-    if req.schedule_type not in _CRON_TYPES:
-        return {"error": f"schedule_type is one of {', '.join(_CRON_TYPES)}"}
-    if req.schedule_type == "interval" and not (req.interval_minutes or 0) > 0:
-        return {"error": "an interval job needs interval_minutes above 0"}
-    if req.schedule_type in ("daily", "weekly") and not req.daily_times:
-        return {"error": "a daily or weekly job needs daily_times (HH:MM)"}
-    if req.schedule_type == "weekly" and not req.weekdays:
-        return {"error": "a weekly job needs weekdays (0 = Monday)"}
-    if req.schedule_type == "fixed":
-        try:
-            at = datetime.strptime((req.fixed_datetime or "").strip(), "%Y-%m-%d %H:%M")
-        except ValueError:
-            return {"error": "fixed_datetime is YYYY-MM-DD HH:MM"}
-        if at <= datetime.now():
-            return {"error": f"{req.fixed_datetime} has already passed"}
+    wrong = _cron_when(req.model_dump())
+    if wrong:
+        return {"error": wrong}
     job = cron_mgr.add_job(req.name.strip(), req.instruction.strip(), req.schedule_type,
                            interval_minutes=req.interval_minutes or 0,
                            fixed_datetime=req.fixed_datetime or "",
@@ -20531,8 +20555,11 @@ def cron_add(req: CronJobReq):
 def cron_update(req: CronJobReq):
     fields = {k: v for k, v in req.model_dump().items()
               if k != "job_id" and v is not None}
-    if "schedule_type" in fields and fields["schedule_type"] not in _CRON_TYPES:
-        return {"error": f"schedule_type is one of {', '.join(_CRON_TYPES)}"}
+    if any(k in fields for k in _CRON_WHEN):
+        old = next((j for j in cron_mgr.get_jobs() if j["id"] == req.job_id), None) or {}
+        wrong = _cron_when({k: fields.get(k, old.get(k)) for k in _CRON_WHEN})
+        if wrong:
+            return {"error": wrong}
     job = cron_mgr.update_job(req.job_id, **fields)
     return {"ok": True, "job": _cron_view(job)} if job else {"error": f"no job {req.job_id}"}
 
