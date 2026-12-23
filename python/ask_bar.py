@@ -7,6 +7,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen, QRegion, QTextCursor
 from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextBrowser,
                              QVBoxLayout, QWidget)
 
+import every_desktop
 from hands_hud import _is_wayland
 from living import AMBER, BLUE, GREEN, RED, paint_eyes
 
@@ -53,7 +54,7 @@ class AskBar(QWidget):
                             | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
-        self.setWindowTitle("HOPLITA")
+        self.setWindowTitle(every_desktop.TITLE)
         self.setStyleSheet("QWidget { background:transparent; }")
         self.card = _Card(self)
         v = QVBoxLayout(self.card)
@@ -168,6 +169,7 @@ class AskBar(QWidget):
         self.card.update()
 
     def come(self, take_keys=True):
+        every_desktop.keep(self)
         if self._overlay:
             scr = QApplication.primaryScreen()
             if scr:
@@ -380,7 +382,8 @@ class Asker:
         self.running, self.when = False, time.time()
         ctx = self._ctx()
         text = ""
-        for m in (ctx.history[self.mark:] if ctx is not None else []):
+        since = self.mark if ctx is not None and self.mark < len(ctx.history) else 0
+        for m in (ctx.history[since:] if ctx is not None else []):
             if m.get("role") == "assistant" and isinstance(m.get("content"), str) and m["content"].strip():
                 text = m["content"].strip()
         b = self._bar()

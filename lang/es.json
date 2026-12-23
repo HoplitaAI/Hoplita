@@ -1543,6 +1543,7 @@
   "msg.compacted_internal": "un aviso interno al modelo",
   "msg.compacted_tool": "un resultado de tool",
   "msg.compacted_spec": "📌 Guardado en el spec del proyecto, de lo que habías dicho sobre cómo funciona ({n}):\n{lines}",
+  "msg.compact_stopped": "📦 Compactación parada. La conversación queda como estaba.",
   "msg.compacting": "📦 Compactando contexto (cerca del límite)…",
   "msg.config_reloaded": "✓ Config recargada en Qt (modelo: {model}, max_iter: {max_iter})",
   "msg.deleting": "🗑 Borrando…",

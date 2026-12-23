@@ -197,15 +197,17 @@ class Portal:
 
 
 KWIN_JS = """
-var want = %s, out = [];
+var want = %s, back = %s, out = [];
 var ws = workspace.windowList ? workspace.windowList() : workspace.clientList();
+if (back) for (var j = 0; workspace.desktops && j < workspace.desktops.length; j++)
+  if (String(workspace.desktops[j].id) === back) workspace.currentDesktop = workspace.desktops[j];
 for (var i = 0; i < ws.length; i++) {
   var w = ws[i];
   if (!w.normalWindow && !w.dialog) continue;
   var id = String(w.internalId);
   if (want && id === want) {
     if (w.minimized) w.minimized = false;
-    if (!w.onAllDesktops && w.desktops && w.desktops.length) workspace.currentDesktop = w.desktops[0];
+    if (!back && !w.onAllDesktops && w.desktops && w.desktops.length) workspace.currentDesktop = w.desktops[0];
     if (workspace.activeWindow !== undefined) workspace.activeWindow = w; else workspace.activeClient = w;
   }
   var g = w.frameGeometry, c = w.clientGeometry || g, d = [];
@@ -216,7 +218,8 @@ for (var i = 0; i < ws.length; i++) {
             order: w.stackingOrder,
             frame: [g.x, g.y, g.width, g.height], inside: [c.x, c.y, c.width, c.height]});
 }
-callDBus("%s", "/hands", "net.hoplita.Hands", "Windows", JSON.stringify({windows: out, screen: [workspace.virtualScreenGeometry.x, workspace.virtualScreenGeometry.y,
+callDBus("%s", "/hands", "net.hoplita.Hands", "Windows", JSON.stringify({windows: out,
+  desk: workspace.currentDesktop && workspace.currentDesktop.id ? String(workspace.currentDesktop.id) : "", screen: [workspace.virtualScreenGeometry.x, workspace.virtualScreenGeometry.y,
   workspace.virtualScreenGeometry.width, workspace.virtualScreenGeometry.height]}));
 """
 _XML = ("<node><interface name='net.hoplita.Hands'><method name='Windows'>"
@@ -237,10 +240,10 @@ class WindowManager:
         inv.return_value(None)
         self.ev.set()
 
-    def run(self, want=""):
+    def run(self, want="", back=""):
         self.ev.clear()
         with tempfile.NamedTemporaryFile("w", suffix=".js", prefix="hands-", delete=False) as f:
-            f.write(KWIN_JS % (json.dumps(want), self.bus.get_unique_name()))
+            f.write(KWIN_JS % (json.dumps(want), json.dumps(back), self.bus.get_unique_name()))
         name = f"hoplita-hands-{os.getpid()}-{time.time_ns()}"
 
         def K(path, iface, method, args=None):
@@ -291,7 +294,7 @@ def main():
             return wm[0].run()
         if op == "activate":
             wm[0] = wm[0] or WindowManager(p.bus)
-            return wm[0].run(q["id"])
+            return wm[0].run(q["id"], q.get("back", ""))
         if not p.session:
             raise RuntimeError("not started")
         if op == "frame":

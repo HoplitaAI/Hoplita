@@ -98,6 +98,14 @@ def panel_in_front(widget, take_keys=True):
         print(f"[MAC] the panel could not be made non-activating: {e}", file=sys.stderr)
 
 
+def on_every_space(widget):
+    import ctypes
+    _lib, send = _objc()
+    win = send(int(widget.winId()), "window")
+    if win:
+        send(win, "setCollectionBehavior:", 1 | (1 << 4) | (1 << 8), types=(ctypes.c_ulong,), gives=None)
+
+
 def has_keys(widget):
     try:
         import ctypes

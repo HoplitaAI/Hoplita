@@ -114,13 +114,15 @@ The model working on the user's own screen, whatever is on it. Three ways of see
 
 Every action answers with what is on the screen afterwards, once it stopped changing: only what changed, or the whole of it when it is another view. So one call acts and looks, and a task takes a third of the calls. `verified` says whether anything came of it (`null` when nothing could measure it). The same thing keeps the same id for the whole turn.
 
+The person is taken along to the desktop of the window being used, and the eyes and the bar are on every desktop, so Stop is always there. When the turn ends they are back where they were, with what they had in front, unless they asked to be left there (`stay`), went to another program meanwhile, or stopped it.
+
 One turn holds the hands per machine; a second is told who has them. The app's own windows are never listed, and the words of its control are not read. Every call is gated on where the turn's model runs (`[HANDS] remote_model`). The GUI retires to the tray on `hands_begin` and leaves the HUD: the hoplite's eyes, what is being done, and Stop.
 
 | Tool | Args | What it does |
 |---|---|---|
 | `hands_status` | — | What this machine offers: whether windows describe themselves, whether the screen can be captured and read, whether pointer and keyboard work, who holds the hands, and how to work with them. |
 | `hands_windows` | — | Every window, on any virtual desktop, minimized or not: application, title, desktop, and the tabs it has (a browser's pages). |
-| `hands_show` | `window` `tab?` | Brings a window to the front from wherever it is, and picks a tab of it by part of its name. |
+| `hands_show` | `window` `tab?` `stay?` | Brings a window to the front from wherever it is, and picks a tab of it by part of its name. |
 | `hands_tree` | `window` `query?` | What a window shows now. It does not need to be in front (one read off its picture is brought there). `query` narrows it. |
 | `hands_click` | `element?` `x?` `y?` `button?` `double?` `hold?` | Presses an element by its id, or a point read in the **last** image the model was shown: its scaling and cropping are undone. What cannot be pressed by its own action is pressed with the pointer. |
 | `hands_drag` | `element?` `x?` `y?` `to_element?` `to_x?` `to_y?` | Drags from one place to another: a slider, a card, a selection, a map. |

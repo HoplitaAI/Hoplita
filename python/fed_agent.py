@@ -149,7 +149,24 @@ def configure_turn_summariser(fn):
     _turn_summariser = fn
 
 
+PICTURE_TOKENS = 1500
+
+
+def _is_picture(part):
+    return isinstance(part, dict) and "image" in str(part.get("type", ""))
+
+
 def _msg_chars(msgs):
+    pics, bare = 0, []
+    for m in msgs:
+        c = m.get("content") if isinstance(m, dict) else None
+        n = sum(1 for p in c if _is_picture(p)) if isinstance(c, list) else 0
+        bare.append(dict(m, content=[p for p in c if not _is_picture(p)]) if n else m)
+        pics += n
+    return pics * PICTURE_TOKENS * 3 + _text_chars(bare)
+
+
+def _text_chars(msgs):
     try:
         return len(json.dumps(msgs, ensure_ascii=False))
     except Exception:

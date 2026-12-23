@@ -3748,6 +3748,9 @@ def _window_known(base_url, api_key, model, stated=False):
     return 0 if stated and hit[2] else hit[0]
 
 
+_PICTURE_CHARS = 1500 * 4
+
+
 def _estimate_prompt_tokens(messages, tools=None):
     chars = 0
     for m in (messages or []):
@@ -3758,6 +3761,8 @@ def _estimate_prompt_tokens(messages, tools=None):
             for p in c:
                 if isinstance(p, dict) and p.get("type") == "text":
                     chars += len(p.get("text", ""))
+                elif isinstance(p, dict) and "image" in str(p.get("type", "")):
+                    chars += _PICTURE_CHARS
         chars += 8
     if tools:
         try:
@@ -4238,7 +4243,8 @@ def init_managers(password):
                     f"title='{_tq}') reads it in order")
         fed_agent.configure_spill(_spill_tool_result)
         fed_agent.configure_turn_summariser(
-            lambda lines, prior: _summarise_lines(lines, prior)[0] or None)
+            lambda lines, prior: _summarise_lines(
+                lines, prior, getattr(getattr(_ORCH, "ctx", None), "endpoint", None))[0] or None)
         fed_tools.set_todo_getter(lambda: todo_mgr)
         fed_tools.set_sql_getter(_get_sql)
         fed_tools.set_reload_getter(reload_all_data)
@@ -13367,7 +13373,7 @@ def _hands_op_timeout():
         return 45
 
 
-def _run_hands_op(op, tool):
+def _run_hands_op(op, tool, cancel=None, limit=0):
     box = {}
     done = threading.Event()
 
@@ -13381,9 +13387,18 @@ def _run_hands_op(op, tool):
 
     th = threading.Thread(target=_work, name=f"hands-op-{tool}", daemon=True)
     th.start()
-    if not done.wait(_hands_op_timeout()):
+    limit = limit or _hands_op_timeout()
+    end = time.time() + limit
+    while not done.wait(0.1):
+        if callable(cancel) and cancel():
+            let_go = getattr(getattr(getattr(_HANDS, "_pixels", None), "h", None), "close", None)
+            if let_go is not None:
+                let_go()
+            raise InterruptedError("the turn was stopped")
+        if time.time() < end:
+            continue
         raise TimeoutError(
-            f"{tool} did not finish in {_hands_op_timeout()}s — the desktop's "
+            f"{tool} did not finish in {limit}s — the desktop's "
             "accessibility service is not answering (a window may be "
             "unresponsive). Try again, or name a specific window instead of "
             "scanning them all.")
@@ -13421,11 +13436,19 @@ def _hands_call(tool, fn, a):
         if tool == "hands_wheel":
             return _hands_wheel(H, session, ctx, turn_id, emit, a or {})
         session.aside = lambda x, y: emit({"event": "hands_aside", "at": [x, y]})
-        target = _hands_target(tool, a, session=session, elements=H.elements)
+        cancel = getattr(ctx, "cancel", None)
+        off = lambda: session.stopped or bool(callable(cancel) and cancel())
+        try:
+            target = _run_hands_op(lambda: _hands_target(tool, a, session=session, elements=H.elements),
+                                   tool, cancel=off, limit=5)
+        except TimeoutError:
+            target = ""
+        except InterruptedError as e:
+            return {"error": str(e)}
         emit({"event": "hands_doing", "tool": tool, "target": target})
         with session.act_lock:
             try:
-                res = _run_hands_op(lambda: fn(H, session, a or {}), tool)
+                res = _run_hands_op(lambda: fn(H, session, a or {}), tool, cancel=off)
             except KeyError as e:
                 res = {"error": str(e.args[0] if e.args else e)}
             except TimeoutError as e:
@@ -13454,8 +13477,16 @@ def _hands_turn_end(turn_id, emit):
     try:
         import hoplita_desktop as hd
         s = hd.release(turn_id)
+        if s is not None and _HANDS is not None and s.home is not None:
+            try:
+                _run_hands_op(lambda: _HANDS.go_home(s), "hands_show", limit=6)
+            except Exception as e:
+                print(f"[HANDS] the user was not taken back: {e}", file=sys.stderr)
         if s is not None and _HANDS is not None and hasattr(_HANDS._elements, "rest"):
-            _HANDS._elements.rest()
+            try:
+                _run_hands_op(_HANDS._elements.rest, "hands_status", limit=6)
+            except Exception as e:
+                print(f"[HANDS] the applications were not told: {e}", file=sys.stderr)
         if s is not None and s.announced:
             emit({"event": "hands_end", "turn_id": turn_id,
                   "actions": s.actions, "stopped": s.stopped})
@@ -13482,9 +13513,10 @@ def register_hands_tools():
        lambda H, s, a: H.status(), {})
     _t("hands_windows", "Every window open on this machine, on any virtual desktop, minimized or not: its application, title, desktop, and the tabs it has (a browser's pages). Start here to find what the user means: the page may be open already.",
        lambda H, s, a: H.windows(s), {})
-    _t("hands_show", "Brings a window to the front, from whatever desktop it is on, and picks a `tab` of it by (part of) its name. Answers with what it shows.",
-       lambda H, s, a: H.show(s, a["window"], a.get("tab", "")),
-       {"window": win, "tab": {"type": "string", "description": "Part of the tab's title."}}, ["window"])
+    _t("hands_show", "Brings a window to the front, from whatever desktop it is on, and picks a `tab` of it by (part of) its name. Answers with what it shows. The user is taken there with it, and back to where they were when you finish: `stay` when they asked to be left there.",
+       lambda H, s, a: H.show(s, a["window"], a.get("tab", ""), a.get("stay", False)),
+       {"window": win, "tab": {"type": "string", "description": "Part of the tab's title."},
+        "stay": {"type": "boolean", "description": "They asked to have it in front: do not take them back."}}, ["window"])
     _t("hands_tree", "What a window shows now, one line for each thing, the ones you can act on with an id. A window that does not describe itself (a game, a video, a remote screen) is read off its picture, each text with an id and its place. It does not need to be in front. `query` narrows to what contains it. An action already answers with this: do not ask again after one.",
        lambda H, s, a: H.tree(s, a["window"], a.get("query", "")),
        {"window": win, "query": {"type": "string", "description": "Only lines that contain this."}}, ["window"])
@@ -19524,6 +19556,7 @@ class MemoryCompactReq(BaseModel):
     endpoint: dict = {}
     conv: List[str] = []
     code_project: str = ""
+    turn_id: str = ""
 
 
 @app.get("/memory/proposals")
@@ -19987,6 +20020,25 @@ def _summarise_lines(lines, summary="", ep=None):
 
 @app.post("/memory/compact")
 def memory_compact(req: MemoryCompactReq):
+    tid = (req.turn_id or "").strip()
+    if not tid:
+        return _memory_compact(req)
+    stopped = threading.Event()
+    with _AGENT_TURNS_LOCK:
+        _AGENT_TURNS[tid] = stopped
+    try:
+        with hoplita_kill.enter(tid):
+            out = _memory_compact(req, stopped.is_set)
+    finally:
+        with _AGENT_TURNS_LOCK:
+            _AGENT_TURNS.pop(tid, None)
+        hoplita_kill.release(tid)
+    if stopped.is_set():
+        return {"compacted": False, "messages": req.messages or [], "why": "stopped", "stopped": True}
+    return out
+
+
+def _memory_compact(req, stopped=lambda: False):
     keep = max(1, req.keep_recent)
     hist = req.messages or []
     if len(hist) <= keep + 2:
@@ -20037,7 +20089,7 @@ def memory_compact(req: MemoryCompactReq):
         summary, _fail_why = _summarise_lines(_lines, summary, ep)
         if summary and _too_long(summary):
             summary, _fail_why = "", "the summary came out longer than what it replaces"
-    if not summary.strip():
+    if not summary.strip() or stopped():
         return {"compacted": False, "messages": hist,
                 "why": _fail_why or "summary failed"}
 

@@ -143,6 +143,9 @@ class Session:
         self.stopped = False
         self.consented = False
         self.announced = False
+        self.home = None
+        self.taken = None
+        self.stays = False
         self.elements = {}
         self.windows = {}
         self._seq = 0
@@ -2261,6 +2264,7 @@ class Hands:
             self._no_wm = True
             return []
         self.pixels.desk = a["screen"]
+        self._at = a.get("desk", "")
         return a["windows"]
 
     @staticmethod
@@ -2508,6 +2512,9 @@ class Hands:
 
     def front(self, session, wid):
         w = self._win(session, wid)
+        if session.home is None:
+            session.home = (getattr(self, "_at", ""), self._person_at(session.open))
+        session.taken = wid
         if w["wm"]:
             self.pixels.h.ask("activate", id=w["wm"])
         elif w["acc"] is None or not self.elements.front(w["acc"]):
@@ -2521,7 +2528,33 @@ class Hands:
             if on_top and on_top != w["pid"]:
                 raise RuntimeError("the system did not bring that window to the front: another one stays over it")
 
-    def show(self, session, window, tab=""):
+    @staticmethod
+    def _person_at(wins):
+        for w in wins.values():
+            if w["active"]:
+                return w["id"]
+        here = [w for w in wins.values() if w["wm"] and w["here"]]
+        return max(here, key=lambda w: w["order"])["id"] if here else ""
+
+    def go_home(self, session):
+        if session.home is None or session.stays or session.stopped:
+            return False
+        desk, wid = session.home
+        wins = self._refresh(session)
+        now = next((w for w in wins.values() if w["active"]), None)
+        there, home = wins.get(session.taken), wins.get(wid)
+        if now is not None and there is not None and now["pid"] != there["pid"]:
+            return False
+        if (now is not None and now["id"] == wid) or (home is None and not desk):
+            return False
+        if desk:
+            self.pixels.h.ask("activate", id=home["wm"] if home and not home["minimized"] else "", back=desk)
+        elif home["acc"] is None or not self.elements.front(home["acc"]):
+            return False
+        return True
+
+    def show(self, session, window, tab="", stay=False):
+        session.stays = session.stays or bool(stay)
         self._refresh(session)
         w = self._win(session, window)
         self.front(session, window)

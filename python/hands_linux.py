@@ -28,6 +28,7 @@ class Helper:
 
     def __init__(self):
         self.p = None
+        self.runs = 0
         self.lock = threading.Lock()
         self.why = self._missing()
 
@@ -58,6 +59,8 @@ class Helper:
     def ask(self, op, **k):
         if self.why:
             raise RuntimeError(self.why)
+        limit = 20 + float(k.get("wait") or 0) + float(k.get("hold") or 0) * max(1, int(k.get("times") or 1)) \
+            + float(k.get("n") or 0) * float(k.get("every") or 0) + len(k.get("text") or "") * 0.05
         with self.lock:
             if self.p is None or self.p.poll() is not None:
                 import hoplita_kill
@@ -68,21 +71,33 @@ class Helper:
                     self.p = subprocess.Popen([self._python(), os.path.join(HERE, "hands_portal.py")], env=env,
                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                               stderr=subprocess.DEVNULL, text=True)
-            self.p.stdin.write(json.dumps(dict(k, op=op)) + "\n")
-            self.p.stdin.flush()
-            line = self.p.stdout.readline()
-        if not line:
-            self.p = None
-            raise RuntimeError("the desktop helper stopped")
+                self.runs += 1
+            p = self.p
+            late = threading.Timer(limit, p.kill)
+            late.daemon = True
+            late.start()
+            try:
+                p.stdin.write(json.dumps(dict(k, op=op)) + "\n")
+                p.stdin.flush()
+                line = p.stdout.readline()
+            except (OSError, ValueError):
+                line = ""
+            finally:
+                late.cancel()
+            if not line:
+                p.kill()
+                if self.p is p:
+                    self.p = None
+                raise RuntimeError("the desktop helper stopped")
         a = json.loads(line)
         if not a.pop("ok"):
             raise RuntimeError(a["error"])
         return a
 
     def close(self):
-        if self.p is not None:
-            self.p.kill()
-            self.p = None
+        p, self.p = self.p, None
+        if p is not None:
+            p.kill()
 
 
 class Asking(RuntimeError):
@@ -98,8 +113,12 @@ class PortalPixels:
         self.h = helper
         self.shooter = shooter
         self.token = token or (lambda v=None: "")
-        self.ready = False
+        self._ready_in = 0
         self.origin, self.scale = (0, 0), 1.0
+
+    @property
+    def ready(self):
+        return bool(self._ready_in) and self.h.p is not None and self.h.runs == self._ready_in
 
     def can_input(self):
         return True
@@ -119,7 +138,7 @@ class PortalPixels:
                          "screen, in a dialog of its own; it asks only this once. Try again when they have answered.")
         if a["state"] != "ready":
             raise RuntimeError(a["why"] or "the desktop did not give access")
-        self.ready = True
+        self._ready_in = self.h.runs
         if a["token"]:
             self.token(a["token"])
 

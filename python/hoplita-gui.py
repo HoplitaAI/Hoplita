@@ -18193,7 +18193,12 @@ enabled = true
             self.thread_msg(t("msg.compacting"), "system", keep=True)
             _c = self._turn_ctx()
             _summary = self._compact_by_turn(hist, keep_recent)
-            payload = {"summary": _summary,
+            if self._stopped():
+                self.thread_msg(t("msg.compact_stopped"), "system", keep=True)
+                return
+            import uuid as _uuid_c
+            _c.turn_id = _c.stop_turn_id = _uuid_c.uuid4().hex[:12]
+            payload = {"summary": _summary, "turn_id": _c.stop_turn_id,
                        "code_project": getattr(_c, "code_project", "") or "",
                        "messages": [m for m in self._flatten_pictures(hist, every_list=True)
                                     if isinstance(m.get("content"), str)],
@@ -18209,6 +18214,9 @@ enabled = true
             r = requests.post(f"{self._tab_url()}/memory/compact", json=payload,
                               timeout=(10, None))
             data = r.json() if r.status_code == 200 else {}
+            if self._stopped() or data.get("stopped"):
+                self.thread_msg(t("msg.compact_stopped"), "system", keep=True)
+                return
             if not data.get("compacted"):
                 self.thread_msg(t("msg.compact_fail",
                                   why=data.get("why") or f"HTTP {r.status_code}"),
@@ -18259,6 +18267,7 @@ enabled = true
             self.thread_msg(t("msg.compact_fail", why=str(e)[:300]), "error", keep=True)
         finally:
             self._compacting = False
+            self._turn_ctx().turn_id = None
 
     def _turn_trace_note(self, failed=""):
         _c = self._turn_ctx()
@@ -18350,7 +18359,7 @@ enabled = true
             self._rescue_injected(tab_id)
             self._autosave_tab(tab_id)
             self._job_after_turn(tab_id)
-            if self.asker.owns(tab_id):
+            if self.asker.owns(tab_id) and not (getattr(ctx, "overflow_replayed", False) and ctx.msg_queue):
                 self.asker.ended()
             _last = next((r for r in reversed(list(self._tu_store().values()))
                           if r.get("tab") == tab_id), None) or {}
@@ -21852,6 +21861,9 @@ enabled = true
             finally:
                 if not getattr(_ctx, "overflow_replay", False):
                     _ctx.overflow_replayed = False
+                if getattr(_ctx, "compact_pending", False) and self._stopped():
+                    _ctx.compact_pending = _ctx.overflow_replay = False
+                    self.signals.queue_changed.emit(getattr(self._tls, "tab_id", "") or "")
                 if getattr(_ctx, "compact_pending", False):
                     _ctx.compact_pending = False
                     _ctx.compacting = True

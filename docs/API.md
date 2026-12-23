@@ -459,7 +459,7 @@ stores them. Chunked at ~6000 chars on message boundaries, each chunk told what
 the previous ones already found.
 
 ## `POST /memory/compact`
-`{messages, keep_recent, summary, endpoint, conv}` → `{compacted, messages, replaced,
+`{messages, keep_recent, summary, endpoint, conv, turn_id}` → `{compacted, messages, replaced,
 summarised_total, since, tokens_before, tokens_after, recent_tokens,
 recent_heaviest, why}`. Replaces the old part of a conversation with a
 summary; the originals stay where they were, as rows of the conversation log.
@@ -468,7 +468,9 @@ carried into each next slice, so a heavy head (tool results included) is
 covered whole — nothing of it sits behind a fixed cut. `summary` is a summary
 the face already has (the reply of a `compact: true` turn); without it the MCP
 writes one. `conv` lists every id the conversation answers to, so what the
-compaction archives belongs to that conversation and goes with it. Call this BETWEEN turns only, never while a loop is reading the
+compaction archives belongs to that conversation and goes with it. With a
+`turn_id`, `POST /agent/stop` with that id kills it: the history comes back
+untouched, with `stopped: true`. Call this BETWEEN turns only, never while a loop is reading the
 history: the GUI decides on the turn's first token report and compacts when the
 turn has ended, with that tab's input blocked and its queue held (a `/compact`
 typed during a turn waits in the tab's queue).

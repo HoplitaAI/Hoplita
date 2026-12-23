@@ -4,6 +4,7 @@ from PyQt6.QtWidgets import QWidget, QMenu, QApplication
 import math
 import time
 
+import every_desktop
 from living import paint_eyes, AMBER, BLUE, GREEN, RED
 
 _DRAG_THRESHOLD_PX = 6
@@ -45,6 +46,7 @@ class HoplitaHud(QWidget):
                             | Qt.WindowType.WindowStaysOnTopHint
                             | Qt.WindowType.Tool
                             | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setWindowTitle(every_desktop.TITLE)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
@@ -163,6 +165,7 @@ class HoplitaHud(QWidget):
             self.placed.emit(now)
 
     def show_in_corner(self):
+        every_desktop.keep(self)
         self._free, self._corner, self._last_rect = False, self._corners()[0], None
         if self._overlay:
             scr = QApplication.primaryScreen()
