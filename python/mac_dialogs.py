@@ -55,3 +55,44 @@ def activate_app():
         send(app, objc.sel_registerName(b"activateIgnoringOtherApps:"), True)
     except Exception as e:
         print(f"[MAC] could not become the active app: {e}", file=sys.stderr)
+
+
+def _objc():
+    import ctypes
+    import ctypes.util
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+    ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+    objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+
+    def send(to, name, *args, types=(), gives=ctypes.c_void_p):
+        fn = ctypes.CFUNCTYPE(gives, ctypes.c_void_p, ctypes.c_void_p, *types)(("objc_msgSend", objc))
+        return fn(to, objc.sel_registerName(name.encode()), *args)
+    return objc, send
+
+
+def front_app():
+    try:
+        import ctypes
+        objc, send = _objc()
+        app = send(send(objc.objc_getClass(b"NSWorkspace"), "sharedWorkspace"), "frontmostApplication")
+        name = send(app, "localizedName") if app else None
+        text = send(name, "UTF8String", gives=ctypes.c_char_p) if name else None
+        return (text or b"").decode("utf-8", "replace")
+    except Exception as e:
+        print(f"[MAC] the program in front: {e}", file=sys.stderr)
+        return ""
+
+
+def panel_in_front(widget, take_keys=True):
+    try:
+        import ctypes
+        _lib, send = _objc()
+        win = send(int(widget.winId()), "window")
+        mask = send(win, "styleMask", gives=ctypes.c_ulong)
+        send(win, "setStyleMask:", mask | (1 << 7), types=(ctypes.c_ulong,), gives=None)
+        send(win, "orderFrontRegardless", gives=None)
+        if take_keys:
+            send(win, "makeFirstResponder:", int(widget.winId()), types=(ctypes.c_void_p,), gives=ctypes.c_bool)
+            send(win, "makeKeyWindow", gives=None)
+    except Exception as e:
+        print(f"[MAC] the panel could not be made non-activating: {e}", file=sys.stderr)

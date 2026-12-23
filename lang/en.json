@@ -3749,5 +3749,21 @@
   "inject.not_run": "Not run: the user has something to say and it could not wait. Call it again only if it is still needed.",
   "queue.read_now": "⚡ Read it now (Ctrl+Enter)",
   "queue.reading_now": "⚡ What it was doing is cut so it reads you now. The turn goes on with everything it had.",
-  "queue.now_stopped": "⚡ This turn cannot be told anything while it runs: it stops, and your message goes next."
+  "queue.now_stopped": "⚡ This turn cannot be told anything while it runs: it stops, and your message goes next.",
+  "tray.ask": "Ask about what is in front",
+  "ask.line": "Ask about what you have in front",
+  "ask.more": "Ask something else",
+  "ask.about": "You are in {what}",
+  "ask.about_front": "It can look at what is on your screen",
+  "ask.thinking": "Thinking",
+  "ask.open": "Open in HOPLITA",
+  "ask.stop": "Stop",
+  "ask.esc": "Esc closes this",
+  "ask.consent": "To answer, {model} needs to see your screen. It runs at {host}, outside your network.",
+  "ask.waits": "It needs a decision of yours, in its tab.",
+  "ask.no_answer": "It ended without an answer. Its tab says why.",
+  "cfg.h.APP.ask_key": "The key that opens HOPLITA's line over any program, to ask about what you have in front: ctrl, alt, shift or cmd, and a letter, a digit, space or F1 to F12, joined with +. Empty or off: no key. It works on macOS as it is; on Linux and Windows make a shortcut of your desktop that runs hoplita_launch.py --ask.",
+  "cfg.n.APP.ask_key": "Key to ask from any program",
+  "cfg.d.APP.ask_key": "Opens a line over whatever you are doing. For example ctrl+alt+h.",
+  "ask.key": "{press} to type here"
 }

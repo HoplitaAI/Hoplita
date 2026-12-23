@@ -59,6 +59,7 @@ def mcp_args(url):
 
 
 def main():
+    asked = [a for a in sys.argv[1:] if a == "--ask"]
     url = mcp_url()
     if not mcp_answers(url):
         os.environ.setdefault("HOPLITA_GUI_PROMPT", "1")
@@ -71,10 +72,10 @@ def main():
         import runpy
         os.chdir(HERE)
         gui = os.path.join(HERE, "hoplita-gui.py")
-        sys.argv[:] = [gui]
+        sys.argv[:] = [gui, *asked]
         runpy.run_path(gui, run_name="__main__")
         return
-    _spawn("hoplita-gui.py")
+    _spawn("hoplita-gui.py", *asked)
 
 
 if __name__ == "__main__":

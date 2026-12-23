@@ -4104,6 +4104,8 @@ class ChatAssistantWindow(QMainWindow):
         self._apply_dark_theme()
         self._open_width()
         self._setup_tray()
+        from ask_bar import Asker
+        self.asker = Asker(self, t)
         import kit
         kit.watch_app(self)
         self._setup_shortcuts()
@@ -5104,6 +5106,7 @@ class ChatAssistantWindow(QMainWindow):
     _hands_tab = None
     _hands_turn_id = ""
     _hands_hid_window = False
+    _hands_over = False
     _hands_deferred_alerts = []
 
     def _hands_hud(self):
@@ -5121,14 +5124,21 @@ class ChatAssistantWindow(QMainWindow):
 
     def _on_hands_event(self, tab, ev):
         et = ev.get("event")
+        mine = self.asker.owns(tab)
         if et == "hands_consent":
-            self._hands_consent(tab, ev)
+            if mine:
+                self.asker.consent(ev)
+            else:
+                self._hands_consent(tab, ev)
             return
         if et == "hands_begin":
             self._hands_tab = tab
             self._hands_turn_id = ev.get("turn_id", "") or ""
             self._hands_deferred_alerts = []
             self._hands_stopping = ""
+            self._hands_over = mine
+            if mine:
+                self.asker.fold()
             self._hands_hid_window = self.isVisible()
             if self._hands_hid_window:
                 self.hide()
@@ -5151,6 +5161,8 @@ class ChatAssistantWindow(QMainWindow):
                 hud.give_wheel(ev.get("why", ""))
                 _play_alert_sound_global()
             elif et == "hands_doing":
+                if mine:
+                    self.asker.fold()
                 hud.set_action(t("hands.do_" + str(ev.get("tool", "")).replace("hands_", ""),
                                  target=ev.get("target") or ""), acting=True)
             elif hud.state == "wheel" or not hud.paused:
@@ -5162,7 +5174,12 @@ class ChatAssistantWindow(QMainWindow):
         hud = getattr(self, "_hud", None)
         if hud is not None:
             hud.hide()
-        if self._hands_hid_window:
+        if self._hands_hid_window and self._hands_over:
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            self.show()
+            self.lower()
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+        elif self._hands_hid_window:
             self.show()
             self.raise_()
             self.activateWindow()
@@ -5428,6 +5445,9 @@ enabled = true
         show_action = QAction(t("tray.show_hide"), self)
         show_action.triggered.connect(self._toggle_visibility)
         tray_menu.addAction(show_action)
+        ask_action = QAction(t("tray.ask"), self)
+        ask_action.triggered.connect(lambda: self.asker.call())
+        tray_menu.addAction(ask_action)
         tray_menu.addSeparator()
 
         tray_menu.addSeparator()
@@ -18323,6 +18343,8 @@ enabled = true
             self._rescue_injected(tab_id)
             self._autosave_tab(tab_id)
             self._job_after_turn(tab_id)
+            if self.asker.owns(tab_id):
+                self.asker.ended()
             import conv_share as _cs
             _cs.after_turn(self, tab_id)
             self._drain_tab_queue(tab_id)
@@ -18385,7 +18407,7 @@ enabled = true
         else:
             self._run_queued_in_tab(tab_id, item)
 
-    def _run_queued_in_tab(self, tab_id, item):
+    def _run_queued_in_tab(self, tab_id, item, shown=""):
         msg, _pending = item
         ctx = self._chat_ctxs.get(tab_id)
         if ctx is None or not msg:
@@ -18400,7 +18422,7 @@ enabled = true
             self._append_html_to_tab(tab_id, self._background_event_line(msg))
         else:
             self._append_html_to_tab(tab_id, self._chat_frag(
-                msg, "#0ea5e9", "👤 " + t("label.user")))
+                shown or msg, "#0ea5e9", "👤 " + t("label.user")))
         ctx.history.append({"role": "user", "content": msg})
         if not self._spawn_turn(tab_id, self.call_normal_ai, msg):
             if msg.startswith(BG_EVENT_PREFIX):
@@ -19814,6 +19836,7 @@ enabled = true
             self.add_message(t("msg.mcp_url_changed", old=old_mcp_url, new=new_mcp_url), "system")
 
         self._apply_effects()
+        self.asker.listen()
         self.browser_headless = self.config.getboolean("BROWSER", "headless", fallback=False)
         self._update_headless_button()
         model = self._base_model_name()
@@ -20517,6 +20540,8 @@ enabled = true
             self._show_ack_in_panel(tab)
         else:
             self.signals.message_tab.emit(t("plan.ack_waiting_tab"), "system", tab)
+            if self.asker.owns(tab):
+                self.asker.waits()
             self._render_chat_tabs()
 
     def _agents_labels(self):
@@ -23300,6 +23325,7 @@ def _app_palette(app):
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="HOPLITA Harness, the window")
+    parser.add_argument("--ask", action="store_true", help="The bar to ask from any program (a running HOPLITA answers)")
     parser.add_argument("-s", "--solo", action="store_true", help="No system tray")
     args = parser.parse_args()
     from hoplita_paths import keep_running_on_errors, take_the_shells_path
@@ -23367,7 +23393,7 @@ def main():
         _probe = QLocalSocket()
         _probe.connectToServer(_key)
         if _probe.waitForConnected(400):
-            _probe.write(b"raise")
+            _probe.write(b"ask" if args.ask else b"raise")
             _probe.flush()
             _probe.waitForBytesWritten(400)
             _probe.disconnectFromServer()
@@ -23392,14 +23418,22 @@ def main():
 
     def _raise_existing():
         _c = _single.nextPendingConnection()
+        said = b""
         if _c is not None:
+            if _c.bytesAvailable() or _c.waitForReadyRead(400):
+                said = bytes(_c.readAll())
             _c.disconnectFromServer()
+        if said == b"ask":
+            window.asker.call()
+            return
         window.showNormal()
         window.raise_()
         window.activateWindow()
 
     if _single is not None:
         _single.newConnection.connect(_raise_existing)
+    if args.ask:
+        QTimer.singleShot(0, window.asker.call)
     if args.solo:
         app.setQuitOnLastWindowClosed(True)
     sys.exit(app.exec())

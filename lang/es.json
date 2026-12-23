@@ -3749,5 +3749,21 @@
   "queue.reading_now": "⚡ Corto lo que estaba haciendo para que te lea ya. El turno sigue con todo lo que llevaba.",
   "queue.now_stopped": "⚡ A este turno no se le puede decir nada mientras corre: se para, y tu mensaje va el siguiente.",
   "inject.interrupted": "Interrumpida: el usuario tiene algo que decir y no podía esperar. Esta llamada no terminó; lo que estaba cambiando puede haber quedado a medias: compruébalo antes de contar con ello, y repítela solo si sigue haciendo falta.",
-  "inject.not_run": "No ejecutada: el usuario tiene algo que decir y no podía esperar. Repítela solo si sigue haciendo falta."
+  "inject.not_run": "No ejecutada: el usuario tiene algo que decir y no podía esperar. Repítela solo si sigue haciendo falta.",
+  "tray.ask": "Preguntar por lo que tengo delante",
+  "ask.line": "Pregunta por lo que tienes delante",
+  "ask.more": "Pregunta otra cosa",
+  "ask.about": "Estás en {what}",
+  "ask.about_front": "Puede mirar lo que hay en tu pantalla",
+  "ask.thinking": "Pensando",
+  "ask.open": "Abrir en HOPLITA",
+  "ask.stop": "Parar",
+  "ask.esc": "Esc la cierra",
+  "ask.consent": "Para contestar, {model} necesita ver tu pantalla. Funciona en {host}, fuera de tu red.",
+  "ask.waits": "Necesita que decidas algo, en su pestaña.",
+  "ask.no_answer": "Terminó sin respuesta. En su pestaña pone por qué.",
+  "cfg.h.APP.ask_key": "La tecla que abre la línea de HOPLITA encima de cualquier programa, para preguntar por lo que tienes delante: ctrl, alt, shift o cmd, y una letra, un número, space o F1 a F12, unidos con +. Vacío u off: sin tecla. En macOS funciona tal cual; en Linux y Windows crea un atajo de tu escritorio que ejecute hoplita_launch.py --ask.",
+  "cfg.n.APP.ask_key": "Tecla para preguntar desde cualquier programa",
+  "cfg.d.APP.ask_key": "Abre una línea encima de lo que estés haciendo. Por ejemplo ctrl+alt+h.",
+  "ask.key": "{press} para escribir aquí"
 }

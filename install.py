@@ -128,7 +128,11 @@ def _make_linux_desktop(desk, prefix, py, pyw, mcp, gui, icon):
         f'Exec="{py}" "{launcher}"\n'
         f"Icon={icon if os.path.exists(icon) else 'applications-chat'}\n"
         f"Path={prefix}\n"
-        "Terminal=false\nCategories=Utility;\n")
+        "Terminal=false\nCategories=Utility;\n"
+        "Actions=ask;\n\n"
+        "[Desktop Action ask]\nName=Ask about what is in front\n"
+        "Name[es]=Preguntar por lo que tengo delante\n"
+        f'Exec="{py}" "{launcher}" --ask\n')
     for d in (desk, _linux_apps_dir()):
         path = os.path.join(d, _LINUX_DESKTOP)
         try:

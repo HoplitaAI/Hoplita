@@ -47,6 +47,7 @@ The source tree. `install.py` copies the contents of `python/` flat into the ins
 | `python/hoplita_llmcfg.py` | The one rule for which model runs what (base, roles, vision, `extra_body`) and the INI reader/writer |
 | `python/hoplita_prompts.py` | Every text the program sends to a model, in one file |
 | `python/hoplita_desktop.py`, `python/hands_hud.py` | Desktop hands and their on-screen HUD |
+| `python/ask_bar.py`, `python/global_key.py` | The bar to ask from any program, and the key that opens it |
 | `python/wb_*.py`, `python/wb_canvas/`, `python/wb_instructions/` | The whiteboard: store, tools, background drawing, sync and its web page |
 | `python/hoplita_federation.py`, `python/fed_*.py`, `python/hoplita_crypto.py` | Federation: identity, end-to-end encryption, sync, shared sessions |
 | `python/hoplita_storage.py` | The single SQLCipher database |
