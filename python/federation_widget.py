@@ -628,6 +628,9 @@ class _BoxChildDialog(QDialog):
 
         self.search = QCheckBox(t("child.box_search"))
         lay.addWidget(self.search)
+        self.hands = QCheckBox(t("child.box_hands"))
+        self.hands.setToolTip(t("child.box_hands_tip"))
+        lay.addWidget(self.hands)
 
         gpu = gpu or {}
         self.gpu = QCheckBox(t("child.box_gpu", gpu=", ".join(
@@ -653,6 +656,7 @@ class _BoxChildDialog(QDialog):
                                       QDialogButtonBox.ButtonRole.AcceptRole)
         bb.addButton(QDialogButtonBox.StandardButton.Cancel)
         self.launch = True
+        self.hands.toggled.connect(lambda on: self.btn_launch.setEnabled(not on))
         self.btn_launch.clicked.connect(lambda: self._done(True))
         self.btn_token.clicked.connect(lambda: self._done(False))
         bb.rejected.connect(self.reject)
@@ -667,7 +671,7 @@ class _BoxChildDialog(QDialog):
 
     def values(self):
         v = {"label": self.name.text().strip(), "search": self.search.isChecked(),
-             "launch": self.launch,
+             "launch": self.launch, "hands": self.hands.isChecked(),
              "gpu": self.gpu.isEnabled() and self.gpu.isChecked()}
         if self.model.currentData() == "__own__":
             v.update(base_url=self.url.text().strip(),

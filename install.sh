@@ -26,12 +26,14 @@ main() {
     prefix=""
     uninstall=0
     child=0
+    desktop=0
     prev=""
     for a in "$@"; do
         case "$a" in
             --prefix=*) prefix="${a#--prefix=}" ;;
             --uninstall) uninstall=1 ;;
             --child) child=1 ;;
+            --desktop) desktop=1 ;;
         esac
         [ "$prev" = "--prefix" ] && prefix="$a"
         prev="$a"
@@ -72,7 +74,9 @@ main() {
             >/dev/null 2>&1
     }
     py=""
-    for c in "$prefix/venv/bin/python" python3.14 python3.13 python3.12 python3.11 python3; do
+    own=""
+    [ "$desktop" = 1 ] && [ "$(uname -s)" = Linux ] && own="/usr/bin/python3"
+    for c in "$prefix/venv/bin/python" $own python3.14 python3.13 python3.12 python3.11 python3; do
         if have "$c" || [ -x "$c" ]; then
             if [ "$c" = "$prefix/venv/bin/python" ]; then
                 if [ "$(uname -s)" = Darwin ] && ! standalone "$c"; then

@@ -992,6 +992,37 @@ it → **🗑 Revoke child**. Or from the chat: «revoke my child alice-server-1
 - What it already received stays on that machine.
 - Revoking is irreversible. To bring it back, enroll it again with a new token.
 
+#### A child with hands
+
+A child can see and use the screen of the machine it lives on, as your own
+HOPLITA does with yours: tick **Let it see and use that machine's screen** when
+you create it, and run its line on that machine **as the person whose desktop it
+is**, not as root.
+
+- On Linux the line adds the libraries and asks `sudo` for the distribution's
+  packages; if nobody can type the password it prints the command. On Windows
+  it adds the libraries. A Mac has them already and asks for its two
+  permissions (see [INSTALL.md](INSTALL.md)).
+- It reaches the desktop while that person is logged in, also when they log in
+  after the child started. With nobody logged in, it says so.
+- On Wayland, the pointer, the keyboard and the pictures of the screen need the
+  desktop's own permission, given once at that screen. Reading windows and
+  pressing their buttons do not.
+- The box allows sending that screen to the child's model, wherever it runs,
+  unless your own `[HANDS] remote_model` is `deny`.
+- There is no window on the child: nobody at that screen sees the eyes or their
+  Stop. Yours is in the session's tab.
+
+For a child you already have, on its machine, as its user (on Windows, the same
+two flags on its own line):
+
+```
+curl -fsSL https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.sh | sh -s -- --child --prefix ~/hoplita-<its handle> --desktop
+```
+
+Then, from yours, **Change its model…** sends it your rule for the screen. Ask it
+to call `hands_status`: it says what it can reach and what is missing.
+
 ### 7c. A child in a container (docker or podman, Linux)
 
 A federated child (7b) that lives in a container on **this** machine. Use it for
@@ -1018,6 +1049,9 @@ except what you send it.
    `nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`), docker through the
    NVIDIA Container Toolkit; until then the box cannot be ticked and the screen
    says what is missing.
+   **Let it see and use that machine's screen**: for a child on another machine
+   with a desktop, Linux, Windows or macOS, not for a container. See
+   [its hands](#a-child-with-hands).
 4. Pick one:
    - **Start here, in a container** builds the `hoplita-child`
      image if this machine lacks it, then starts the container. The first

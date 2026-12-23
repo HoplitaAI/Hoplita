@@ -15,7 +15,7 @@ except Exception:
 _SYSTEM = {"run_command", "exec_command", "terminal_open", "terminal_type",
            "edit_file", "code_write_file", "code_apply_patch",
            "call_api", "screenshot_web", "browse_web",
-           "hands_click", "hands_type", "hands_key", "edit_my_config",
+           "hands_click", "hands_type", "hands_key", "hands_steps", "edit_my_config",
            "mail_send"}
 
 import kit

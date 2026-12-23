@@ -1173,6 +1173,13 @@ def install_diffr(prefix):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _desktop_system_in():
+    probe = ("import pyatspi, gi; gi.require_version('Gst', '1.0'); from gi.repository import Gst; "
+             "Gst.init(None); assert Gst.ElementFactory.find('pipewiresrc')")
+    return os.path.exists("/usr/bin/python3") and run(["/usr/bin/python3", "-c", probe],
+                                                      capture_output=True).returncode == 0
+
+
 def install_desktop(prefix, system_libs=False):
     step("Desktop hands (hands_*)")
     py = venv_python(os.path.join(prefix, "venv"))
@@ -1187,7 +1194,9 @@ def install_desktop(prefix, system_libs=False):
             ok("The hands' libraries installed in the venv")
         else:
             warn("The hands' libraries were not installed: what does not describe itself cannot be read.")
-    if IS_LINUX and not system_libs:
+    if IS_LINUX and _desktop_system_in():
+        ok("The hands' system packages are already in place")
+    elif IS_LINUX and not system_libs:
         cmd = _desktop_system_cmd()
         print("   · System packages NOT touched (add --system-libs to let the installer "
               "do it; that asks for sudo). By hand:")
@@ -1550,7 +1559,8 @@ def main():
                 "not --update.")
             sys.exit(2)
         args.no_shortcuts = True
-        args.system_libs = args.desktop = False
+        args.desktop = args.desktop and not (args.all or args.full)
+        args.system_libs = False
     if os.path.exists(prefix) and os.path.samefile(prefix, SRC_DIR):
         err(f"The install folder {prefix} is this source folder "
             f"({SRC_DIR}) — on macOS, folder names ignore letter case.")
@@ -1697,7 +1707,10 @@ def main():
         compile_cli(prefix)
 
     if args.desktop:
-        install_desktop(prefix, system_libs=args.system_libs)
+        install_desktop(prefix, system_libs=args.system_libs or args.child)
+        if args.child and IS_LINUX and os.geteuid() == 0:
+            warn("Installed by root, this child runs as root and never reaches a person's screen. "
+                 "For the hands, run the line as the user whose desktop it is.")
 
     if args.diffr:
         install_diffr(prefix)

@@ -8,6 +8,7 @@ import os
 import re
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,40 @@ _MODIFIERS = ("ctrl", "control", "shift", "alt", "super", "meta", "win", "cmd")
 
 
 
+_FOUND = {}
+
+
+def _answers(sock):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1)
+            s.connect(sock)
+        return True
+    except OSError:
+        return False
+
+
+def _screen_socket(name, value, rt):
+    if name == "WAYLAND_DISPLAY":
+        return os.path.join(rt, value)
+    m = re.match(r":(\d+)", value)
+    return f"/tmp/.X11-unix/X{m.group(1)}" if m else ""
+
+
+_SAID = {"at": 0.0, "env": {}}
+
+
+def _session_says():
+    if time.time() - _SAID["at"] > 2:
+        try:
+            out = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True,
+                                 timeout=5).stdout
+        except Exception:
+            out = ""
+        _SAID.update(at=time.time(), env=dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln))
+    return _SAID["env"]
+
+
 def discover_session():
     if not IS_LINUX:
         return
@@ -47,24 +82,44 @@ def discover_session():
     except Exception:
         return
     rt = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{uid}"
+    for k in ("WAYLAND_DISPLAY", "DISPLAY"):
+        if k in _FOUND and os.environ.get(k) == _FOUND[k] and not _answers(_screen_socket(k, _FOUND[k], rt)):
+            for gone in [k] + (["XAUTHORITY"] if "XAUTHORITY" in _FOUND else []):
+                os.environ.pop(gone, None)
+                _FOUND.pop(gone, None)
+    was = {k: os.environ.get(k) for k in ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY")}
+    try:
+        _discover(rt)
+    finally:
+        _FOUND.update({k: os.environ[k] for k, v in was.items() if not v and os.environ.get(k)})
+
+
+def _discover(rt):
     if os.path.isdir(rt):
         os.environ.setdefault("XDG_RUNTIME_DIR", rt)
-        if not os.environ.get("WAYLAND_DISPLAY"):
-            for cand in sorted(os.listdir(rt)):
-                if cand.startswith("wayland-") and not cand.endswith(".lock"):
-                    os.environ["WAYLAND_DISPLAY"] = cand
-                    break
         if not os.environ.get("DBUS_SESSION_BUS_ADDRESS") \
                 and os.path.exists(os.path.join(rt, "bus")):
             os.environ["DBUS_SESSION_BUS_ADDRESS"] = \
                 "unix:path=" + os.path.join(rt, "bus")
+        if not os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
+            says = _session_says()
+            for k in ("WAYLAND_DISPLAY", "DISPLAY"):
+                if says.get(k) and _answers(_screen_socket(k, says[k], rt)):
+                    os.environ[k] = says[k]
+                    if says.get("XAUTHORITY") and not os.environ.get("XAUTHORITY"):
+                        os.environ["XAUTHORITY"] = says["XAUTHORITY"]
+        if not os.environ.get("WAYLAND_DISPLAY"):
+            for cand in sorted(os.listdir(rt)):
+                if cand.startswith("wayland-") and not cand.endswith(".lock") and _answers(os.path.join(rt, cand)):
+                    os.environ["WAYLAND_DISPLAY"] = cand
+                    break
         if not os.environ.get("XAUTHORITY"):
             xa = sorted(glob.glob(os.path.join(rt, "xauth_*")))
             if xa:
                 os.environ["XAUTHORITY"] = xa[0]
     if not os.environ.get("DISPLAY"):
         for sock in sorted(glob.glob("/tmp/.X11-unix/X*")):
-            if _owned_by_me(sock):
+            if _owned_by_me(sock) and _answers(sock):
                 os.environ["DISPLAY"] = ":" + sock.rsplit("X", 1)[1]
                 break
 
@@ -167,6 +222,10 @@ class Session:
         self.aside = None
         self.sees = True
         self.act_lock = threading.Lock()
+        self.brisk = False
+        self.read_at = 0
+        self.go_on = None
+        self.tell = None
 
     def id_of(self, prefix, key, obj=None):
         k = (prefix, key)
@@ -1358,9 +1417,17 @@ class MacAxBackend:
         return True
 
 
+def _nobody_there():
+    import getpass
+    return (f"nobody is logged in to this machine's screen as {getpass.getuser()}, the user this HOPLITA runs as: "
+            "there is no desktop to use until they are")
+
+
 def _element_backend():
     mac_ask_permissions()
     if IS_LINUX:
+        if session_type() == "none":
+            return MissingElementBackend("at-spi", _nobody_there())
         return AtspiBackend()
     if IS_WINDOWS:
         return UiaBackend()
@@ -2145,6 +2212,7 @@ class Hands:
         self._elements = None
         self._pixels = None
         self._no_wm = self._told = False
+        self._session = None
 
     def _get(self, key, default):
         try:
@@ -2170,14 +2238,25 @@ class Hands:
         except Exception:
             return int(default)
 
+    def _same_session(self):
+        if not IS_LINUX:
+            return
+        kind = session_type()
+        now = (kind, os.environ.get({"wayland": "WAYLAND_DISPLAY", "x11": "DISPLAY"}.get(kind, "")))
+        was, self._session = self._session, now
+        if was is not None and now != was:
+            self.reset_backends()
+
     @property
     def elements(self):
+        self._same_session()
         if self._elements is None:
             self._elements = _element_backend()
         return self._elements
 
     @property
     def pixels(self):
+        self._same_session()
         if self._pixels is None:
             self._pixels = _pixel_backend(str(self._get("pixel_backend", "auto")).strip().lower()
                                           .replace("auto", ""))
@@ -2191,6 +2270,7 @@ class Hands:
         return self._pixels
 
     def reset_backends(self):
+        self._no_wm = False
         self._elements = None
         self._pixels = None
 
@@ -2220,6 +2300,7 @@ class Hands:
             "hands_windows finds the window (and its tabs) on any desktop; hands_show brings it to the front; "
             "hands_tree reads it. Every action answers with what is on the screen afterwards: go on from there, do "
             "not ask again. A window that does not describe itself (a game, a video) is read off its picture. "
+            "Steps whose outcome you can foresee (a form, a run of shortcuts) go together in hands_steps, far faster. "
             "hands_watch looks at something that moves. A password, a code sent to the person or a captcha is "
             "theirs: hands_wheel. The two eyes in a corner of the screen are the user's control: never click them.")
         return out
@@ -2476,6 +2557,7 @@ class Hands:
                 clean = self._without_pill(session, im, ox, oy)
                 spots = hands_view.read_picture(clean, ox, oy, session.read_last)
                 session.read_last = (clean, spots, (ox, oy))
+                session.read_at = session.actions
             except Exception as e:
                 if not session.sees:
                     out["no_text"] = str(e)
@@ -2710,7 +2792,7 @@ class Hands:
                 time.sleep(0.25)
                 return
             moved = before is None or now != before
-            if now == last and (moved or time.time() - t0 > 1.8):
+            if now == last and (moved or time.time() - t0 > (0.4 if session.brisk else 1.8)):
                 return
             if time.time() - t0 > limit:
                 return
@@ -2739,7 +2821,15 @@ class Hands:
         if not self._bool("verify", "true"):
             return dict({"ok": True, "verified": None, "evidence": facts}, **self.look(session, wid, whole=False))
         old = session.shown.get(wid) if before is not None else None
-        out = self.look(session, wid, whole=False)
+        if session.brisk and wid:
+            lines, bare = self._element_lines(session, wins[wid]) if wid in wins else ([], True)
+            if not bare:
+                session.shown[wid] = lines
+            elif before is not None:
+                old = None
+            out = {}
+        else:
+            out = self.look(session, wid, whole=False)
         after = session.last_capture if out.get("read_by") == "picture" else self._cheap_snap()
         if snap is not None and after is not None:
             r = wins[wid]["rect"] if wid in wins and before is not None else None
@@ -2984,6 +3074,129 @@ class Hands:
         start = self._begin(session, pointer=True)
         bad = self._send_key(session, keys, facts, times, hold)
         return bad or self._acted(session, start[0], facts, *start[1:])
+
+    def _named(self, session, name, wait=0):
+        name = str(name or "").strip()
+        if name in session.elements:
+            wid = self._front(session.open)
+            if isinstance(session.elements[name], hands_view.Spot) and wid and session.actions > session.read_at:
+                self.look(session, wid)
+            return name
+        want, end = " ".join(name.lower().split()), time.time() + wait
+        while True:
+            wid = self._front(self._refresh(session))
+            lines = []
+            if wid:
+                lines, bare = self._element_lines(session, session.open[wid])
+                if bare:
+                    self.look(session, wid)
+                lines = session.shown[wid] if bare else lines
+                session.shown.setdefault(wid, lines)
+            hits = []
+            for ln in lines:
+                m = re.match(r'([et]\d+) [^"]*"(.*?)"(?: = .*)?(?: \[([^\]]*)\])?(?: \(\d+, ?\d+\))?$', ln)
+                if m and "disabled" not in (m.group(3) or ""):
+                    hits.append((m.group(1), " ".join(m.group(2).lower().split()), ln))
+            same = [h for h in hits if h[1] == want] or [h for h in hits if want in h[1]]
+            if len(same) == 1:
+                return same[0][0]
+            if same:
+                raise KeyError(f"{len(same)} things here are called '{name}': say which by its id — "
+                               + "; ".join(h[2][:80] for h in same[:6]))
+            if time.time() >= end or (session.go_on and session.go_on()):
+                raise KeyError(f"nothing called '{name}' in the window in front")
+            time.sleep(0.3)
+
+    def _one_step(self, session, st):
+        keys = [k for k in ("click", "type", "key", "drag", "wait_for") if st.get(k) not in (None, "")]
+        if len(keys) != 1:
+            raise KeyError("each step is ONE of click, type, key, drag, wait_for")
+        what, v = keys[0], st[keys[0]]
+        name = str(st.get("into") or "") if what == "type" else str(v)
+        say = f"{len(str(v))} chars" if what == "type" and not name else name[:60]
+        tool = "hands_verify" if what == "wait_for" else "hands_" + what
+        if session.tell:
+            session.tell(tool, say, None)
+        if what == "wait_for":
+            want, end = " ".join(str(v).lower().split()), time.time() + 10
+            while True:
+                wid = self._front(self._refresh(session))
+                self._settle(session, wid)
+                seen = self.look(session, wid).get("shows", "") if wid else ""
+                if want in " ".join(seen.lower().split()):
+                    return tool, say, {"ok": True, "verified": True}
+                if time.time() >= end or (session.go_on and session.go_on()):
+                    return tool, say, {"error": f"'{v}' did not appear"}
+                time.sleep(0.3)
+        if what == "key":
+            return tool, say, self.key(session, str(v), st.get("times", 1))
+        if what == "type":
+            return tool, say, self.type_text(session, str(v), element=self._named(session, name, 5) if name else None,
+                                             enter=bool(st.get("enter")))
+        if what == "drag":
+            return tool, say, self.drag(session, x=v[0], y=v[1], to_x=v[2], to_y=v[3])
+        kw = {"button": st.get("button") or "left", "double": bool(st.get("double"))}
+        if isinstance(v, (list, tuple)):
+            return tool, say, self.click(session, x=v[0], y=v[1], **kw)
+        return tool, say, self.click(session, element=self._named(session, v, 5), **kw)
+
+    def steps(self, session, steps, limit=16):
+        if not isinstance(steps, list) or not steps or not all(isinstance(s, dict) for s in steps):
+            return {"error": "steps is a list of objects, each ONE of click, type, key, drag, wait_for"}
+        if len(steps) > limit:
+            return {"error": f"at most {limit} steps at a time: {len(steps)} were given"}
+        first = self._front(self._refresh(session))
+        began = session.shown.get(first)
+        view, tile = session.view, session.tile
+        did, why, moved, n = [], "", False, 0
+        try:
+            for n, st in enumerate(steps, 1):
+                stop = session.go_on() if session.go_on else None
+                if stop:
+                    why = stop.get("error", "stopped")
+                    break
+                if moved and not (st.get("wait_for") or isinstance(st.get("click"), str) or st.get("into")):
+                    why = f"another window came up in front, and step {n} does not name what it is for"
+                    break
+                session.brisk = n < len(steps)
+                session.view, session.tile = view, tile
+                tool = say = ""
+                try:
+                    tool, say, r = self._one_step(session, st)
+                except KeyError as e:
+                    r = {"error": str(e.args[0] if e.args else e)}
+                except Exception as e:
+                    r = {"error": str(e)}
+                ev = r.get("evidence") or {}
+                ok = not r.get("error")
+                if session.tell:
+                    session.tell(tool, say, dict(r, ok=ok))
+                line = {"step": n, "ok": ok, "verified": r.get("verified")}
+                if ev.get("text_readback_matches") is False:
+                    line["field_has"] = ev.get("text_readback", "")
+                did.append(line)
+                if not ok:
+                    why = r["error"]
+                elif "field_has" in line:
+                    why = "the field does not hold what was written"
+                elif r.get("verified") is False and tool in ("hands_click", "hands_drag"):
+                    why = "nothing came of it"
+                if why:
+                    break
+                moved = bool(ev.get("another_window"))
+        finally:
+            session.brisk = False
+        now = self._front(self._refresh(session))
+        if now == first and began is not None:
+            session.shown[now] = began
+        elif now != first:
+            session.shown.pop(now, None)
+        out = {"ok": not why, "steps_done": n - 1 if why else n, "steps_asked": len(steps)}
+        if why:
+            out.update(stopped_at=n, why=why)
+        out["verified"] = None if why else all(d["verified"] is not False for d in did)
+        out["each"] = did
+        return dict(out, **self.look(session, now, whole=False)) if now else out
 
     def screenshot(self, session, window=None, region=None, max_width=None, shot=None):
         px = self.pixels

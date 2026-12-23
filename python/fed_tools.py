@@ -2029,28 +2029,33 @@ INSTALL_SH = "https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.s
 INSTALL_PS1 = "https://raw.githubusercontent.com/HoplitaAI/Hoplita/main/install.ps1"
 
 
-def host_command(handle, server_url, token):
+def host_command(handle, server_url, token, hands=False):
     return (f"curl -fsSL {INSTALL_SH} | "
             f"HOPLITA_SPAWN_SERVER={server_url} HOPLITA_SPAWN_HANDLE={handle} "
-            f"HOPLITA_SPAWN_TOKEN={token} sh -s -- --child")
+            f"HOPLITA_SPAWN_TOKEN={token} sh -s -- --child" + (" --desktop" if hands else ""))
 
 
-def host_command_windows(handle, server_url, token):
+def host_command_windows(handle, server_url, token, hands=False):
     return (f"$env:HOPLITA_SPAWN_SERVER='{server_url}'; "
             f"$env:HOPLITA_SPAWN_HANDLE='{handle}'; $env:HOPLITA_SPAWN_TOKEN='{token}'; "
-            f"& ([scriptblock]::Create((irm {INSTALL_PS1}))) --child")
+            f"& ([scriptblock]::Create((irm {INSTALL_PS1}))) --child" + (" --desktop" if hands else ""))
 
 
 def tool_fed_spawn_child(label="", handle="", model="", base_url="",
                          model_id="", api_key="", search=False,
-                         launch=False, gpu=False):
+                         launch=False, gpu=False, hands=False):
     try:
         store, server_url, token = _require_session()
     except Exception as e:
         return {"error": str(e)}
+    if hands and launch:
+        return {"error": "A container has no screen: the hands are for a child "
+                         "on a machine someone is logged in to (launch=false)."}
     kit, kerr = _child_kit(model, base_url, model_id, api_key, search)
     if kerr:
         return {"error": kerr}
+    if hands and kit["screen"] == "ask":
+        kit["screen"] = "allow"
     has_kit = "spawn_kit" in (fed.server_protocol(server_url).get("caps") or [])
     if launch and not has_kit:
         return {"error": "This federation server is too old to hand a child its "
@@ -2089,8 +2094,8 @@ def tool_fed_spawn_child(label="", handle="", model="", base_url="",
     import hoplita_child_image as img
     rt = img.runtime() or "docker"
     cmd = " ".join(img.run_args(rt, handle, server_url, raw, gpu=gpu))
-    host = host_command(handle, server_url, raw)
-    host_win = host_command_windows(handle, server_url, raw)
+    host = host_command(handle, server_url, raw, hands)
+    host_win = host_command_windows(handle, server_url, raw, hands)
     out.update({
         "handle": handle,
         "kit": {"model": kit["api"]["model"], "screen": kit["screen"],
@@ -2109,7 +2114,11 @@ def tool_fed_spawn_child(label="", handle="", model="", base_url="",
                       f"lacks it: python3 {img.__file__} build)"
                     + "\n\nOr on any machine (a server, a VPS), with nothing "
                       "installed first; it stays running as a service:\n  " + host
-                    + "\n\nOn Windows, in PowerShell:\n  " + host_win),
+                    + "\n\nOn Windows, in PowerShell:\n  " + host_win)
+                   + ("\n\nWith the desktop hands: run the line as the person "
+                      "whose screen it is, on a machine with a desktop (not in "
+                      "the container). It uses that screen while they are "
+                      "logged in." if hands else ""),
     })
     if launch:
         r = img.launch(handle, server_url, raw, gpu=gpu)
@@ -6148,7 +6157,8 @@ FED_TOOLS = {
         "fn": lambda a: tool_fed_spawn_child(
             a.get("label", ""), a.get("handle", ""), a.get("model", ""),
             a.get("base_url", ""), a.get("model_id", ""), a.get("api_key", ""),
-            bool(a.get("search")), bool(a.get("launch")), bool(a.get("gpu")))},
+            bool(a.get("search")), bool(a.get("launch")), bool(a.get("gpu")),
+            hands=bool(a.get("hands", False)))},
     "fed_update_child": {
         "desc": "Update a federated child of yours to the current version: it "
                 "runs, on its own machine, the install line it was installed "
@@ -6695,6 +6705,9 @@ FED_TOOL_PARAMS = {
             "gpu": {"type": "boolean", "description": "Give the child's "
                     "container this machine's NVIDIA GPUs (docker's toolkit or "
                     "podman's CDI must be set up). Default false."},
+            "hands": {"type": "boolean", "description": "The child will see and "
+                      "use the screen of the machine it is installed on (not in "
+                      "a container). Default false."},
         },
         "required": []},
     "fed_update_child": {

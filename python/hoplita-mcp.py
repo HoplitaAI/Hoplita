@@ -13484,10 +13484,21 @@ def _hands_call(tool, fn, a):
             target = ""
         except InterruptedError as e:
             return {"error": str(e)}
-        emit({"event": "hands_doing", "tool": tool, "target": target})
+        limit = 0
+        if tool == "hands_steps":
+            limit = max(120, 3 * _hands_op_timeout())
+            until = time.time() + limit - 25
+            session.go_on = lambda: ({"error": "the turn was stopped"} if off() else
+                                     hd.wait_if_paused(session, cancel=cancel) or
+                                     ({"error": "out of time"} if time.time() > until else None))
+            session.tell = lambda what, to, r: emit(
+                {"event": "hands_doing", "tool": what, "target": to} if r is None else
+                {"event": "hands_action", "tool": what, "target": to, "ok": r["ok"], "verified": r.get("verified")})
+        else:
+            emit({"event": "hands_doing", "tool": tool, "target": target})
         with session.act_lock:
             try:
-                res = _run_hands_op(lambda: fn(H, session, a or {}), tool, cancel=off)
+                res = _run_hands_op(lambda: fn(H, session, a or {}), tool, cancel=off, limit=limit)
             except KeyError as e:
                 res = {"error": str(e.args[0] if e.args else e)}
             except TimeoutError as e:
@@ -13502,7 +13513,7 @@ def _hands_call(tool, fn, a):
                            + (": " + res.pop("no_text") if res.get("no_text") else ""))
         ok = not (isinstance(res, dict) and res.get("error"))
         verified = res.get("verified") if isinstance(res, dict) else None
-        if tool not in ("hands_windows", "hands_tree"):
+        if tool not in ("hands_windows", "hands_tree", "hands_steps"):
             emit({"event": "hands_action", "tool": tool, "target": target,
                   "ok": ok, "verified": verified})
         print(f"[HANDS] {tool} {target} ok={ok} verified={verified}")
@@ -13581,6 +13592,18 @@ def register_hands_tools():
     _t("hands_key", "Sends a key or a combination ('ctrl+s', 'Return', 'F5', 'space') to the window in front, `times` over, or kept down for `hold` seconds.",
        lambda H, s, a: H.key(s, a["keys"], a.get("times", 1), a.get("hold", 0)),
        {"keys": {"type": "string", "description": "Keys joined with '+', e.g. ctrl+s, alt+F4, Return."}, "times": I, "hold": N}, ["keys"])
+    _t("hands_steps", "Several actions in a row in one call, up to 16, for what you can foresee: a form, a menu and its option, a run of shortcuts, a drawing. Each is checked before the next, and it stops where something fails or another window comes up that the next step does not name. Answers with how far it got and what is on the screen then.",
+       lambda H, s, a: H.steps(s, a["steps"]),
+       {"steps": {"type": "array", "items": {"type": "object", "properties": {
+           "click": {"description": "What to press: an id (e12, t5), the name written on it, also one that will only be there after an earlier step ('Save as'), or a point [x, y] of the last image."},
+           "double": B, "button": {"type": "string", "enum": ["left", "right", "middle"]},
+           "type": {"type": "string", "description": "Text to write."},
+           "into": {"type": "string", "description": "With type: the field, by id or name. Without it, where the focus is."},
+           "enter": {"type": "boolean", "description": "With type: Return after it."},
+           "key": {"type": "string", "description": "ctrl+s, Tab, Return."}, "times": I,
+           "drag": {"type": "array", "items": N, "description": "[x, y, to_x, to_y] in the last image."},
+           "wait_for": {"type": "string", "description": "Text that has to be there before going on."}}},
+           "description": "Each ONE of click, type, key, drag, wait_for."}}, ["steps"])
     _t("hands_screenshot", "Looks: the whole screen, a window, or a region of the last image enlarged (small print, an icon, a detail). The text found in it comes along with ids to press. `shot` opens one capture of the last hands_watch whole, and with region a part of it.",
        lambda H, s, a: H.screenshot(s, window=a.get("window"), region=a.get("region"), max_width=a.get("max_width"), shot=a.get("shot")),
        {"window": win, "region": region, "max_width": I, "shot": {"type": "integer", "description": "Number of a capture of the last hands_watch."}})
@@ -15252,6 +15275,7 @@ def _unavailable_tools():
 
 _SAME_DOOR = {"exec_command": "run_command", "code_worktree": "git_branch",
               "terminal_open": "terminal_type"}
+_DOORS = {"hands_steps": ("hands_click", "hands_type", "hands_key", "hands_drag")}
 
 
 def _door_of(name):
@@ -15259,9 +15283,8 @@ def _door_of(name):
 
 
 def _is_off(name, extra=()):
-    door = _door_of(name)
-    return (name in _blocked_tools or name in extra
-            or door in _blocked_tools or door in extra)
+    return any(n in _blocked_tools or n in extra
+               for n in (name, _door_of(name), *_DOORS.get(name, ())))
 
 
 def _allowed_tools():
