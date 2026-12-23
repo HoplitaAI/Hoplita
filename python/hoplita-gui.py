@@ -3,6 +3,8 @@
 import os
 import platform
 import sys
+import time
+_BOOT = {"start": time.time()}
 
 for _stream in (sys.stdout, sys.stderr):
     if _stream is not None and hasattr(_stream, "reconfigure"):
@@ -2373,7 +2375,9 @@ class ChatAssistantWindow(QMainWindow):
 
         self._mcp_url = self.config.get("MCP", "url", fallback="http://127.0.0.1:9077")
         self._mcp_available = False
+        _BOOT["loaded"] = time.time()
         self._wait_for_mcp(timeout_s=90)
+        _BOOT["server"] = time.time()
         if not self._mcp_available:
             QMessageBox.critical(None, t("app.mcp_unavailable_title"),
                 f"MCP server not responding at {self._mcp_url}\n\n"
@@ -2564,6 +2568,9 @@ class ChatAssistantWindow(QMainWindow):
                            if isinstance(v, dict) and v.get("state") == "sign_in")
             if names:
                 self.add_message(t("mcp.sign_in_waiting", names=", ".join(names)), "system")
+            elif any(isinstance(v, dict) and v.get("state") == "connecting"
+                     for v in (st or {}).values()):
+                QTimer.singleShot(5000, self._warn_mcp_sign_in)
         self._bg(work, done)
 
     def _fmt_sync_error(self, res):
@@ -7418,7 +7425,6 @@ enabled = true
         self._all_tools = {}
 
         from PyQt6.QtCore import QTimer
-        QTimer.singleShot(2000, self._refresh_tools_list)
         self._approval_timer = QTimer(self)
         self._approval_timer.timeout.connect(self._poll_pending_approvals)
         self._approval_timer.start(3000)
@@ -7451,7 +7457,8 @@ enabled = true
         self._bg(work, done)
 
     def _on_firewall_changed(self, enabled):
-        self.blocked_tools = set(self._all_tools) - set(enabled)
+        self.blocked_tools = (set(self._all_tools) - set(enabled)) | (
+            set(self.blocked_tools) - set(self._all_tools))
         _blocked = sorted(self.blocked_tools)
 
         def work():
@@ -23356,6 +23363,22 @@ def _app_palette(app):
     app.setPalette(pal)
 
 
+def _say_boot():
+    b, now = _BOOT, time.time()
+    line = (f"[BOOT] window: loading {b['loaded'] - b['start']:.1f}s · "
+            f"waiting for the server {b['server'] - b['loaded']:.1f}s · "
+            f"building {b['shown'] - b['server']:.1f}s · "
+            f"first paint {now - b['shown']:.1f}s · open after {now - b['start']:.1f}s")
+    print(line)
+    log = os.environ.get("HOPLITA_LOGFILE")
+    if log:
+        try:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="HOPLITA Harness, the window")
@@ -23468,6 +23491,8 @@ def main():
         window.raise_()
         window.activateWindow()
 
+    _BOOT["shown"] = time.time()
+    QTimer.singleShot(0, _say_boot)
     if _single is not None:
         _single.newConnection.connect(_raise_existing)
     if args.ask:

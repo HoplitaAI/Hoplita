@@ -13599,13 +13599,68 @@ def register_hands_tools():
 
 
 
+_REGISTRY_LOCK = threading.RLock()
+
+_EXT_SETTLED = threading.Event()
+_EXT_SETTLED.set()
+_EXT_TURN_WAIT_S = 10
+_EXT_JOBS_WAIT_S = 60
+_EXT_START = {"t": 0.0}
+
+
+def _swap_in_external_tools(name, tools):
+    global TOOLS, TOOL_PARAMS
+    with _REGISTRY_LOCK:
+        new_t, new_p = dict(TOOLS), dict(TOOL_PARAMS)
+        _register_external_tools(name, tools, into=new_t, params_into=new_p)
+        TOOL_PARAMS = new_p
+        TOOLS = new_t
+
+
 def _load_external_mcps():
     if not CONFIG.has_section("MCP_SERVERS"):
         return
-    for key in CONFIG.options("MCP_SERVERS"):
-        tools = _connect_external_mcp(key)
-        if tools:
-            _register_external_tools(key, tools)
+
+    def _one(key):
+        try:
+            tools = _connect_external_mcp(key)
+            if tools:
+                _swap_in_external_tools(key, tools)
+        except Exception as e:
+            print(f"[MCP-EXT] '{key}': {e}", file=sys.stderr)
+    ths = [threading.Thread(target=_one, args=(k,), daemon=True, name=f"mcp-ext-{k}")
+           for k in CONFIG.options("MCP_SERVERS")]
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join()
+
+
+def _start_external():
+    _EXT_SETTLED.clear()
+    _EXT_START["t"] = time.time()
+
+    def _go():
+        def _part(label, fn):
+            try:
+                fn()
+            except Exception as e:
+                print(f"[MCP-EXT] {label}: {e}", file=sys.stderr)
+        ths = [threading.Thread(target=_part, args=a, daemon=True)
+               for a in (("external MCPs", _load_external_mcps), ("Google", _google_load))]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join()
+        _EXT_SETTLED.set()
+        print(f"[BOOT] external MCPs and Google settled {time.time() - _EXT_START['t']:.1f}s "
+              f"after the start asked for them")
+    threading.Thread(target=_go, daemon=True, name="mcp-ext-start").start()
+
+
+def _await_external():
+    if not _EXT_SETTLED.is_set():
+        _EXT_SETTLED.wait(max(0.0, _EXT_START["t"] + _EXT_TURN_WAIT_S - time.time()))
 
 
 def _connect_external_mcp(key):
@@ -13710,13 +13765,10 @@ def _remote_auth_save(name, value):
 
 
 def _remote_ready_late(name, tools):
-    global TOOLS, TOOL_PARAMS
-    if any(k.startswith(name + ".") for k in TOOLS):
-        return
-    new_t, new_p = dict(TOOLS), dict(TOOL_PARAMS)
-    _register_external_tools(name, tools, into=new_t, params_into=new_p)
-    TOOL_PARAMS = new_p
-    TOOLS = new_t
+    with _REGISTRY_LOCK:
+        if any(k.startswith(name + ".") for k in TOOLS):
+            return
+        _swap_in_external_tools(name, tools)
     print(f"[MCP-EXT] ✅ '{name}': signed in, {len(tools)} tools")
 
 
@@ -13767,7 +13819,6 @@ def _google_taken(product):
 
 
 def _google_load():
-    global TOOLS, TOOL_PARAMS
     import hoplita_google
     g = _google()
     for p in hoplita_google.PRODUCTS:
@@ -13788,16 +13839,13 @@ def _google_load():
         th.start()
     for th in ths:
         th.join(60)
-    new_t, new_p = dict(TOOLS), dict(TOOL_PARAMS)
     for p, prod, tools in made:
         _ext_remote[p] = prod
         if tools:
-            _register_external_tools(p, tools, into=new_t, params_into=new_p)
+            _swap_in_external_tools(p, tools)
             print(f"[GOOGLE] ✅ {p}: {len(tools)} tools, {len(prod.accounts)} account(s)")
         else:
             print(f"[GOOGLE] ❌ {p}: {prod.error[:200]}")
-    TOOL_PARAMS = new_p
-    TOOLS = new_t
 
 
 def _google_status():
@@ -14218,15 +14266,15 @@ def _detach_external_mcp(name):
     if rem is not None:
         rem.close()
     pre = name + "."
-    gone = [k for k in TOOLS if k.startswith(pre)]
-    if gone:
-        TOOLS = {k: v for k, v in TOOLS.items() if not k.startswith(pre)}
-        TOOL_PARAMS = {k: v for k, v in TOOL_PARAMS.items() if not k.startswith(pre)}
+    with _REGISTRY_LOCK:
+        gone = [k for k in TOOLS if k.startswith(pre)]
+        if gone:
+            TOOLS = {k: v for k, v in TOOLS.items() if not k.startswith(pre)}
+            TOOL_PARAMS = {k: v for k, v in TOOL_PARAMS.items() if not k.startswith(pre)}
     return gone
 
 
 def _reattach_external_mcp(name):
-    global TOOLS, TOOL_PARAMS
     gone = _detach_external_mcp(name)
     line = (CONFIG.get("MCP_SERVERS", name, fallback="")
             if CONFIG and CONFIG.has_section("MCP_SERVERS") else "") or ""
@@ -14243,13 +14291,10 @@ def _reattach_external_mcp(name):
                 "error": "the server did not answer with its tools — the "
                          "line is saved; check the command or URL (the MCP "
                          "log says why)"}
-    new_t, new_p = dict(TOOLS), dict(TOOL_PARAMS)
-    _register_external_tools(name, tools, into=new_t, params_into=new_p)
-    TOOL_PARAMS = new_p
-    TOOLS = new_t
+    _swap_in_external_tools(name, tools)
     names = [f"{name}.{t_['name']}" for t_ in tools]
     return {"server": name, "connected": True,
-            "tools": [{"name": n, "description": (new_t[n]["desc"] or "")[:160]}
+            "tools": [{"name": n, "description": ((TOOLS.get(n) or {}).get("desc") or "")[:160]}
                       for n in names],
             "how": "they are in the catalogue NOW, in this same turn: "
                    "load_tools(names=[...]) for their parameters, then "
@@ -15225,6 +15270,7 @@ def _allowed_tools():
 
 
 def _turn_tool_policy(tab_blocked=(), local_only=False):
+    _await_external()
     tab = frozenset(str(n) for n in (tab_blocked or ()) if n)
 
     def is_blocked(name):
@@ -20484,6 +20530,7 @@ def _cron_run_here(job):
 
 def _cron_clock():
     armed = False
+    _EXT_SETTLED.wait(_EXT_JOBS_WAIT_S)
     while True:
         try:
             if not armed:
@@ -22578,10 +22625,7 @@ if __name__ == "__main__":
         _load_firewall()
         _ensure_venv_in_path()
         _boot_mark("tools")
-        _load_external_mcps()
-        _boot_mark("external MCPs")
-        _google_load()
-        _boot_mark("Google")
+        _start_external()
         _review_start()
         register_manager_map()
         import fed_agent as _fa_bg
@@ -22652,7 +22696,7 @@ if __name__ == "__main__":
                 "AGENTIC", "tool_result_max_chars", fallback=8000))
             fed_agent.configure(
                 llm_chat=_llm_chat_with_tools,
-                get_tools=_allowed_tools,
+                get_tools=lambda: (_await_external(), _allowed_tools())[1],
                 get_tool_params=lambda: TOOL_PARAMS,
                 max_iter=CONFIG.getint("CHAT", "agentic_max_iterations", fallback=8),
                 translate=_t,

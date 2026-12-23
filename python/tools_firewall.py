@@ -128,8 +128,10 @@ class ToolPicker(QWidget):
             sc.setMinimumHeight(240)
 
     def set_tools(self, tools, enabled):
-        self._tools = dict(tools or {})
-        self._on = set(enabled or ())
+        tools, on = dict(tools or {}), set(enabled or ())
+        if self._rows and tools == self._tools and on == self._on:
+            return
+        self._tools, self._on = tools, on
         self._rebuild()
 
     def enabled(self):
