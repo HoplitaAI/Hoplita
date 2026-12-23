@@ -3777,5 +3777,21 @@
   "board.title": "Whiteboard · {project}",
   "cfg.h.APP.board_key": "The key that opens the project's whiteboard in a window of its own over any program, and closes it. Written like the key to ask. Empty or off: no key. It works on macOS as it is; on Linux and Windows make a shortcut of your desktop that runs hoplita_launch.py --board.",
   "cfg.n.APP.board_key": "Key to see the whiteboard",
-  "cfg.d.APP.board_key": "Opens it in its own window, and closes it. For example ctrl+alt+b."
+  "cfg.d.APP.board_key": "Opens it in its own window, and closes it. For example ctrl+alt+b.",
+  "away.title": "While you were away",
+  "away.see": "See it",
+  "away.close": "Close",
+  "away.back": "Back to the chat",
+  "away.span": "From {a} to {b}",
+  "away.n_waits": "{n} wait for you",
+  "away.n_waits_one": "1 waits for you",
+  "away.n_failed": "{n} failed",
+  "away.n_failed_one": "1 failed",
+  "away.n_done": "{n} done",
+  "away.n_done_one": "1 done",
+  "away.g_waits": "Waiting for you",
+  "away.g_failed": "Failed",
+  "away.g_done": "Done",
+  "away.times": "{n} times, last {at}",
+  "away.asks": "It asked something and waits for your answer"
 }

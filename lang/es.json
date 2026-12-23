@@ -3777,5 +3777,21 @@
   "board.title": "Pizarra · {project}",
   "cfg.h.APP.board_key": "La tecla que abre la pizarra del proyecto en una ventana propia encima de cualquier programa, y la cierra. Se escribe como la tecla de preguntar. Vacío u off: sin tecla. En macOS funciona tal cual; en Linux y Windows crea un atajo de tu escritorio que ejecute hoplita_launch.py --board.",
   "cfg.n.APP.board_key": "Tecla para ver la pizarra",
-  "cfg.d.APP.board_key": "La abre en su propia ventana, y la cierra. Por ejemplo ctrl+alt+b."
+  "cfg.d.APP.board_key": "La abre en su propia ventana, y la cierra. Por ejemplo ctrl+alt+b.",
+  "away.title": "Mientras no estabas",
+  "away.see": "Verlo",
+  "away.close": "Cerrar",
+  "away.back": "Volver al chat",
+  "away.span": "De {a} a {b}",
+  "away.n_waits": "{n} te esperan",
+  "away.n_waits_one": "1 te espera",
+  "away.n_failed": "{n} fallaron",
+  "away.n_failed_one": "1 falló",
+  "away.n_done": "{n} hechas",
+  "away.n_done_one": "1 hecha",
+  "away.g_waits": "Te esperan",
+  "away.g_failed": "Fallaron",
+  "away.g_done": "Hechas",
+  "away.times": "{n} veces, la última {at}",
+  "away.asks": "Ha preguntado algo y espera tu respuesta"
 }

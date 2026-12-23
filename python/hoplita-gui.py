@@ -4108,6 +4108,9 @@ class ChatAssistantWindow(QMainWindow):
         self.asker = Asker(self, t)
         from board_window import Boards
         self.boards = Boards(self, t)
+        from away import Away
+        self.away = Away(self)
+        self._away_place.addWidget(self.away.line)
         import kit
         kit.watch_app(self)
         self._setup_shortcuts()
@@ -5733,6 +5736,7 @@ enabled = true
         cron_layout = QVBoxLayout(cron_widget)
         cron_layout.setContentsMargins(0, 0, 0, 0)
         self._setup_cron_page(cron_layout)
+        self._cron_page = cron_widget
         _i = self.tabs.addTab(cron_widget, t("tabs.cron")); self.tabs.setTabIcon(_i, self._svg_icon("tab_cron", UI["ink2"], 16))
 
         tools_widget = QWidget()
@@ -7645,6 +7649,8 @@ enabled = true
         _mb.addWidget(self._motd_close)
         self.motd_banner.setVisible(False)
         parent_layout.addWidget(self.motd_banner)
+        self._away_place = QVBoxLayout()
+        parent_layout.addLayout(self._away_place)
 
 
         from PyQt6.QtWidgets import QStackedWidget
@@ -18350,6 +18356,9 @@ enabled = true
             self._job_after_turn(tab_id)
             if self.asker.owns(tab_id):
                 self.asker.ended()
+            _last = next((r for r in reversed(list(self._tu_store().values()))
+                          if r.get("tab") == tab_id), None) or {}
+            self.away.turn_ended(self._tab_by_id(tab_id), ctx, _last.get("lines"))
             import conv_share as _cs
             _cs.after_turn(self, tab_id)
             self._drain_tab_queue(tab_id)
@@ -22769,6 +22778,17 @@ enabled = true
         try: self.cron_jobs_list.customContextMenuRequested.disconnect()
         except: pass
         self.cron_jobs_list.customContextMenuRequested.connect(self._cron_context_menu)
+
+    def show_cron_job(self, job_id):
+        self.tabs.setCurrentWidget(self._cron_page)
+        self.refresh_cron_list()
+        for i in range(self.cron_jobs_list.count()):
+            if (self.cron_jobs_list.item(i).data(Qt.ItemDataRole.UserRole) or {}).get("id") == job_id:
+                self.cron_jobs_list.setCurrentRow(i)
+
+    def show_appointments(self):
+        self.tabs.setCurrentWidget(self._todo_widget_ref)
+        self._todo_show_calendar()
 
     def _on_cron_job_selected(self, row):
         if row < 0: self.cron_log_display.clear(); return
