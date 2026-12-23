@@ -12,7 +12,7 @@ from side_nav import line_icon
 LAYOUT = {
     "chat": [
         ("answers", ["CHAT.agentic_max_iterations", "CHAT.timeout", "CHAT.max_tokens"], []),
-        ("long", ["CHAT.context_length", "CHAT.compact_threshold", "CHAT.compact_keep_recent"],
+        ("long", ["CHAT.context_length", "CHAT.compact_threshold", "CHAT.compact_ahead", "CHAT.compact_keep_recent"],
          ["CHAT.compact_timeout"]),
         ("keeps", ["CHAT.history_transcript", "CHAT.session_inject_context"], []),
         ("review", ["CHAT.qa_review", "CHAT.qa_max_rounds", "CHAT.qa_budget_chars"], []),

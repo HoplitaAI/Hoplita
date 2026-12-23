@@ -40,6 +40,7 @@ from typing import Dict, List, Set
 
 from hoplita_search import find_passages
 import requests
+import compact_ahead
 
 try:
     import markdown as _markdown_lib
@@ -2035,6 +2036,7 @@ class ChatCtx:
         self.stop_requested = __import__("threading").Event()
         self.compacting = False
         self.compact_pending = False
+        self.ahead, self.ahead_tries, self.ahead_due = None, 0, False
         self.ctx_measured = False
         self.pending_ack = None
         self.draft = ""
@@ -2312,6 +2314,7 @@ class ChatAssistantWindow(QMainWindow):
         load_language(self.config.get("APP", "language", fallback="en"))
         self._watch_config()
         self._chat_ctxs = {"local": ChatCtx("local", t("chat.tab_local"))}
+        self._ahead = compact_ahead.Ahead()
         self._active_tab_id = "local"
         self._local_tab_seq = 0
         self._tls = threading.local()
@@ -10769,7 +10772,9 @@ enabled = true
         self._session_queue.pop(tab_id, None)
         self._enchant_t0.pop(tab_id, None)
         self._chat_tabs = [x for x in self._chat_tabs if x["id"] != tab_id]
-        self._chat_ctxs.pop(tab_id, None)
+        _gone = self._chat_ctxs.pop(tab_id, None)
+        if _gone is not None:
+            threading.Thread(target=self._ahead.stop, args=(_gone,), daemon=True).start()
         getattr(self, "_machines", {}).pop(tab_id, None)
         getattr(self, "_mp_states", {}).pop(tab_id, None)
         if getattr(self, "terminal", None) is not None:
@@ -18119,6 +18124,7 @@ enabled = true
         if _sc is not None:
             _sc.bg_pending = []
         self._stop_requested.set()
+        threading.Thread(target=self._ahead.stop, daemon=True).start()
         _sc = self._chat_ctxs.get(self._active_tab_id)
         _tid = (getattr(_sc, "turn_id", None)
                 or getattr(_sc, "stop_turn_id", None))
@@ -18215,11 +18221,20 @@ enabled = true
         finally:
             _c.turn_last_user = None
             _c.turn_transcript = []
-        reply = (reply or "").strip()
-        import fed_agent as _fa_cmp
-        if len(reply) < 40 or any(s_ in reply for s_ in _fa_cmp.RECORD_SENTINELS):
-            return ""
-        return reply
+        return compact_ahead.usable(reply)
+
+    def _write_ahead(self, ctx):
+        if not self.config.getboolean("CHAT", "compact_ahead", fallback=True) \
+                or getattr(self._tls, "unattended", False) or self._tab_runs_remotely(ctx)[1]:
+            return
+        try:
+            hist = list(self.conversation_history)
+            keep = self.config.getint("CHAT", "compact_keep_recent", fallback=6)
+            instr = {"role": "user", "content": t("prompts.compact_turn", k=keep)}
+            payload = self.call_chat_with_tools(hist + [instr], max_iterations=1, compact=True, only_payload=True)
+            self._ahead.write(ctx, hist, keep, payload, self._tab_url(ctx), self._tab_headers(ctx))
+        except Exception as e:
+            print(f"[COMPACT] the summary ahead could not start: {e}", file=sys.stderr)
 
     def _auto_compact(self):
         try:
@@ -18233,7 +18248,12 @@ enabled = true
                 return
             self.thread_msg(t("msg.compacting"), "system", keep=True)
             _c = self._turn_ctx()
-            _summary = self._compact_by_turn(hist, keep_recent)
+            _ready = self._ahead.ready(_c, hist)
+            if _ready:
+                _summary, keep_recent = _ready
+            else:
+                self._ahead.stop(_c)
+                _summary = self._compact_by_turn(hist, keep_recent)
             if self._stopped():
                 self.thread_msg(t("msg.compact_stopped"), "system", keep=True)
                 return
@@ -18264,6 +18284,7 @@ enabled = true
                                 "system", keep=True)
                 return
             self.conversation_history = data["messages"]
+            self._ahead.used(_c)
             self._turn_ctx().compacted_ok = True
             if data.get("tokens_after"):
                 _cc = self._turn_ctx()
@@ -19036,7 +19057,9 @@ enabled = true
             self._context_limit(measured_only=True)
             if (tab_id or self._active_tab_id) == self._active_tab_id else 0)
         _reserve = min(self._max_tokens(), lim // 4) if lim else 0
-        if lim and ((prompt_tokens + _reserve) / lim) >= threshold:
+        ratio = (prompt_tokens + _reserve) / lim if lim else 0
+        ctx.ahead_due = compact_ahead.due(ratio, threshold)
+        if lim and ratio >= threshold:
             ctx.compact_pending = True
             self.signals.queue_changed.emit(tab_id or self._active_tab_id)
         elif not lim:
@@ -21174,7 +21197,7 @@ enabled = true
             self._task_end()
 
     def call_chat_with_tools(self, messages, max_iterations=None,
-                             model_name=None, compact=False):
+                             model_name=None, compact=False, only_payload=False):
         if max_iterations is None:
             max_iterations = self.config.getint("CHAT", "agentic_max_iterations", fallback=5)
         endpoint = {}
@@ -21185,7 +21208,7 @@ enabled = true
         elif _pin == "base":
             endpoint = dict(zip(("base_url", "api_key", "model"), self._resolve_endpoint("API")))
         model = endpoint.get("model") or self._base_model_name()
-        if self._has_inline_image(messages) and not self._chat_can_see_images():
+        if not only_payload and self._has_inline_image(messages) and not self._chat_can_see_images():
             self.thread_msg(t("dlg.images_pasted_warn"), "system")
 
         return self._stream_turn({
@@ -21205,7 +21228,7 @@ enabled = true
             "job_id": getattr(self._turn_ctx(), "job_id", "") or "",
             "rag_docs": self._rag_docs_count(),
             "endpoint": endpoint,
-        }, max_iterations=max_iterations, model=model)
+        }, max_iterations=max_iterations, model=model, only_payload=only_payload)
 
     def _rag_docs_count(self):
         try:
@@ -21215,7 +21238,7 @@ enabled = true
         except Exception:
             return 0
 
-    def _stream_turn(self, payload, max_iterations=None, model=""):
+    def _stream_turn(self, payload, max_iterations=None, model="", only_payload=False):
         timeout = self.config.getint("CHAT", "timeout", fallback=120)
         max_iterations = max_iterations or 1
         payload = dict(payload)
@@ -21255,6 +21278,8 @@ enabled = true
                            or getattr(_c, "tab_id", "") or "")
         payload.setdefault("session_uuid", getattr(_c, "session_uuid", "") or "")
         payload.setdefault("log", not getattr(_c, "no_log", False))
+        if only_payload:
+            return payload
         import uuid as _uuid_t
         turn_id = payload.setdefault("turn_id", _uuid_t.uuid4().hex[:12])
         if _c is not None:
@@ -21366,6 +21391,7 @@ enabled = true
             except Exception as e:
                 self.thread_msg(f"❌ tool_result → MCP: {e}", "error")
 
+        _in = False
         try:
             try:
                 _pin, _remote = self._tab_runs_remotely(_c)
@@ -21377,6 +21403,8 @@ enabled = true
                 payload["conv"] = _c.conv["id"]
                 payload["conv_author"] = getattr(_c, "conv_author", "") or ""
             self._mp_feed(tab, {"event": "asked"})
+            self._ahead.turn_in()
+            _in = True
             with requests.post(f"{self._tab_url(_c)}/agent/turn", json=payload,
                                headers=self._tab_headers(_c),
                                stream=True, timeout=(10, timeout + 60)) as r:
@@ -21801,6 +21829,8 @@ enabled = true
                 self.thread_msg(t("msg.llm_net_err", e=e), "error")
             raise
         finally:
+            if _in:
+                self._ahead.turn_out()
             if (getattr(self, "_mp_states", {}).get(tab) or {}).get("running"):
                 self._mp_feed(tab, {"event": "cancelled"})
             if _c is not None and getattr(_c, "turn_resp", None) is not None:
@@ -21931,6 +21961,9 @@ enabled = true
                             self.thread_msg(t("ctx.overflow_replay"), "system")
                         elif _q is not None:
                             self.conversation_history.append(_q)
+                _due, _ctx.ahead_due = getattr(_ctx, "ahead_due", False), False
+                if _due and not self._stopped():
+                    self._write_ahead(_ctx)
                 self._task_end()
         except Exception as e:
             if getattr(_ctx, "overflow_handled", False):

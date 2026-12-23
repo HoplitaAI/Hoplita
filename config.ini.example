@@ -101,6 +101,7 @@ simulate_user = false
 auto_route_models = true
 compact_threshold = 0.85    ; compacts at 85% of the context window
 compact_keep_recent = 6     ; recent messages that are NOT compacted
+compact_ahead = true        ; its summary is written before, while you read the answer
 cron_live_turns = 0
 timeout = 1000
 font_size = 13

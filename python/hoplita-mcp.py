@@ -3542,7 +3542,7 @@ def _client_timings(clock, usage):
 def _llm_chat_with_tools(messages, tools, timeout=None,
                          base_url=None, api_key=None, model=None,
                          temperature=None, max_tokens=None, extra=None,
-                         reply_floor=_REPLY_FLOOR):
+                         reply_floor=_REPLY_FLOOR, aside=False):
     if not getattr(_REVIEWING, "on", False):
         global _LAST_TURN_LLM
         _LAST_TURN_LLM = time.time()
@@ -3586,8 +3586,9 @@ def _llm_chat_with_tools(messages, tools, timeout=None,
                 else:
                     print(f"[PREFIX] kept ({model}): {len(_prev['messages'])} messages shared, "
                           f"+{len(messages) - len(_prev['messages'])} new")
-            _LAST_WIRE.pop(_conv, None)
-            _LAST_WIRE[_conv] = {"messages": [dict(m) for m in messages], "tools": tools}
+            if not aside:
+                _LAST_WIRE.pop(_conv, None)
+                _LAST_WIRE[_conv] = {"messages": [dict(m) for m in messages], "tools": tools}
             while len(_LAST_WIRE) > _LAST_WIRE_MAX:
                 _LAST_WIRE.pop(next(iter(_LAST_WIRE)))
         except Exception as _e:
@@ -18392,7 +18393,7 @@ def _agent_turn_events(req):
                          if ep.get("base_url") and ep.get("model") else _resolve_endpoint("API"))
         llm_override = (lambda m, tl, max_tokens=None: _llm_chat_with_tools(
             m, tl, base_url=_cb, api_key=_ck, model=_cm, max_tokens=max_tokens,
-            reply_floor=_SUMMARY_FLOOR))
+            reply_floor=_SUMMARY_FLOOR, aside=True))
     elif ep.get("base_url") and ep.get("model"):
         llm_override = (lambda m, tl, max_tokens=None: _llm_chat_with_tools(
             m, tl, base_url=ep["base_url"], api_key=ep.get("api_key"),
@@ -20424,13 +20425,14 @@ def child_design(req: ChildDesignReq):
 
 class AgentStopReq(BaseModel):
     turn_id: str
+    jobs: bool = True
 
 
 @app.post("/agent/stop")
 def agent_stop(req: AgentStopReq):
     with _AGENT_TURNS_LOCK:
         ev = _AGENT_TURNS.get(req.turn_id)
-    jobs = _stop_jobs_of(req.turn_id)
+    jobs = _stop_jobs_of(req.turn_id) if req.jobs else []
     if ev is None:
         killed = hoplita_kill.kill(req.turn_id)
         hoplita_kill.release(req.turn_id)
