@@ -3230,7 +3230,7 @@ def _check_fits(base_url, api_key, model, messages, tools, max_tokens, floor=_RE
     window = _ollama_window(base_url, api_key, model)
     ollama = window > 0
     if not ollama:
-        window = _window_known(base_url, api_key, model)
+        window = _window_known(base_url, api_key, model, stated=True)
     if window <= 0:
         return None
     prompt = _prompt_tokens_ahead(base_url, model, messages, tools)
@@ -3733,17 +3733,17 @@ def _call_timings(data):
 _WINDOW_SEEN = {}
 
 
-def _window_known(base_url, api_key, model):
+def _window_known(base_url, api_key, model, stated=False):
     key = f"{base_url}|{model}"
     hit = _WINDOW_SEEN.get(key)
-    if hit and time.time() - hit[1] < 60:
-        return hit[0]
-    try:
-        n = int(agent_context_limit(base_url, api_key or "", model).get("limit", 0) or 0)
-    except Exception:
-        n = 0
-    _WINDOW_SEEN[key] = (n, time.time())
-    return n
+    if not (hit and time.time() - hit[1] < 60):
+        try:
+            got = agent_context_limit(base_url, api_key or "", model)
+            n, guess = int(got.get("limit", 0) or 0), got.get("source") == "[CHAT] context_length"
+        except Exception:
+            n, guess = 0, False
+        hit = _WINDOW_SEEN[key] = (n, time.time(), guess)
+    return 0 if stated and hit[2] else hit[0]
 
 
 def _estimate_prompt_tokens(messages, tools=None):
@@ -12612,6 +12612,28 @@ def _wb_draw_run(job):
         rp = os.path.realpath(p_)
         return rp if rp == _jail or rp.startswith(_jail.rstrip(os.sep) + os.sep) else None
 
+    _then = {}
+
+    def _as_of(name, args):
+        with _then_lock:
+            if job.get("reads_at") and "dir" not in _then:
+                _then["dir"] = _wbv.files_at(root, job["reads_at"])
+        d = _then.get("dir")
+        if not d or name.startswith("git_") or name.startswith("wb_"):
+            return args, None
+        def there(p_):
+            q = os.path.join(d, os.path.relpath(p_, _jail)) if p_ != _jail else d
+            rq = os.path.realpath(q)
+            return rq if rq == d or rq.startswith(d + os.sep) else os.path.join(d, ".outside")
+        out = dict(args)
+        for key in ("path", "project_path"):
+            if out.get(key) and os.path.isabs(str(out[key])):
+                out[key] = there(out[key])
+        if isinstance(out.get("files"), list):
+            out["files"] = [there(_inside(f)) if os.path.isabs(str(f)) else f for f in out["files"]]
+        return out, d
+    _then_lock = threading.Lock()
+
     def _exec(call_id, name, args):
         args = dict(args or {})
         props = (TOOL_PARAMS.get(name) or {}).get("properties") or {}
@@ -12633,7 +12655,12 @@ def _wb_draw_run(job):
         if outside is not None:
             return json.dumps({"error": f"outside this project: {outside}. "
                                         f"A whiteboard reads only {root}."}, ensure_ascii=False)
-        return fed_agent._execute_tool(name, args)
+        args, d = _as_of(name, args)
+        res = fed_agent._execute_tool(name, args)
+        if d and isinstance(res, str):
+            for a_, b_ in ((json.dumps(d)[1:-1], json.dumps(_jail)[1:-1]), (d, _jail)):
+                res = res.replace(a_, b_)
+        return res
 
     def _on_event(ev):
         if ev.get("event") == "tool_result":
@@ -12681,6 +12708,9 @@ def _wb_draw_run(job):
             _wbp.draw(job, ctx, project_of=_wbt._project_of)
     except _wbp.PipelineError as e:
         raise _wbj.JobError(str(e))
+    finally:
+        if _then.get("dir"):
+            shutil.rmtree(_then["dir"], ignore_errors=True)
     res = {"reply": ""}
     if job["what"] in ("changes", "commit", "overview", "incoming", "history") and job.get("whiteboardId") \
             and not job["cancel"].is_set():

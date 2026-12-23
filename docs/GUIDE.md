@@ -2090,7 +2090,7 @@ profile = Heavy coding, refactoring, advanced tooling, long and precise
   code generation. Prefers technical programming work over chat or browsing.
 
 [CHAT]
-context_length = 30000
+;context_length = 128000  ; only if the server does not say its own
 timeout = 1000
 agentic_max_iterations = 20
 auto_route_models = true

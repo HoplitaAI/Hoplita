@@ -129,6 +129,30 @@ def read_file(root, commit, path):
     return data
 
 
+def files_at(root, commit):
+    import io
+    import tarfile
+    import tempfile
+    if not hasattr(tarfile, "data_filter"):
+        return ""
+    if (head_commit(root) == resolve(root, commit)
+            and not _git(root, ["status", "--porcelain"], check=False).strip()):
+        return ""
+    d = os.path.realpath(tempfile.mkdtemp(prefix="hoplita-wb-"))
+    try:
+        with tarfile.open(fileobj=io.BytesIO(_git(root, ["archive", "--format=tar", commit], raw=True))) as tar:
+            for m in tar:
+                try:
+                    tar.extract(m, d, filter="data")
+                except (tarfile.FilterError, OSError):
+                    continue
+        return d
+    except (VcsError, tarfile.TarError, OSError):
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+        return ""
+
+
 def read_text(root, commit, path):
     data = read_file(root, commit, path)
     if data is None:

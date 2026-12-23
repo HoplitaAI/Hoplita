@@ -19,6 +19,8 @@ EXPLORE_TOOLS = frozenset(("code_outline", "code_read_range", "code_read_smart",
 MAX_PARTS = 6
 MAX_FILES_PER_PART = 6
 EXPLORE_ITER = 12
+PATCH_BYTES = 24000
+LABEL_CHARS = 100
 
 
 class PipelineError(Exception):
@@ -47,6 +49,13 @@ def json_from(text):
         except ValueError:
             continue
     return None
+
+
+def _cut(text, n=LABEL_CHARS):
+    text = " ".join(str(text or "").split())
+    if len(text) <= n:
+        return text
+    return text[:n].rsplit(" ", 1)[0].rstrip(" ,;:(") + "…"
 
 
 def _norm(s):
@@ -175,8 +184,9 @@ the dossier; prefer entry points and core modules over tests.
 {dossier}"""
 
 _PLAN_CHANGE = """You plan a whiteboard that lets a reviewer see and weigh a change to a software
-project. Below: a dossier of the project, and the change (files with added/removed lines,
-and the commit messages).
+project. Below: the change (its files, its commit messages and the patch itself), and a
+dossier of the project. Say only what the patch shows: the title and the story are about
+the lines it adds and removes.
 
 Answer ONLY with JSON:
 {{"title": "the whiteboard's title, in {lang}",
@@ -314,12 +324,14 @@ def _anchor_brief(root, pins, brief):
             continue
         side = "base" if str(s.get("side") or "").startswith("base") else "head"
         src = resolve_anchor(root, _commit_for(pins, side), s.get("file"), s.get("quote"), 6, side)
-        out["flow"].append({"label": str(s["label"])[:60], "source": src})
+        out["flow"].append({"label": _cut(s["label"]), "source": src})
     return out
 
 
-def explore_all(ctx, root, pins, parts, kind, wid, board=None, fresh=False):
+def explore_all(ctx, root, pins, parts, kind, wid, board=None, fresh=False, job=None):
     st = S.store()
+    if job is not None:
+        job["reads_at"] = "" if pins["head"] == V.WORKTREE else pins["head"]
     briefs, todo = {}, []
     for p in parts:
         fp = fingerprint(root, pins["head"], p["files"])
@@ -402,6 +414,16 @@ def _answered(brief):
 
 
 def _write_prose(ctx, plan, briefs, only=None):
+    intro, out = _write_once(ctx, plan, briefs, only)
+    bare = {pid for pid, md in out.items() if "](review-source:" not in md
+            and any(c.get("source") for c in (briefs.get(pid) or {}).get("claims") or [])}
+    if bare and not ctx.cancelled():
+        _again, more = _write_once(ctx, plan, briefs, bare)
+        out.update({pid: md for pid, md in more.items() if pid in bare and "](review-source:" in md})
+    return intro, out
+
+
+def _write_once(ctx, plan, briefs, only=None):
     res = ctx.json_call(_WRITE.format(lang=ctx.lang, story=plan.get("story", ""),
                                       material=_material(plan, briefs, only)),
                         "You write clear technical prose. JSON only.") or {}
@@ -431,16 +453,16 @@ def _in_change(part, step):
 def _flow_block(part, brief):
     steps = [s for s in (brief.get("flow") or []) if s.get("label") and _in_change(part, s)]
     if len(steps) < 2:
-        steps = [{"label": c["text"][:56], "source": c.get("source")} for c in (brief.get("claims") or [])
+        steps = [{"label": _cut(c["text"]), "source": c.get("source")} for c in (brief.get("claims") or [])
                  if c.get("text") and _in_change(part, c)][:7]
     if len(steps) < 2:
         return None
     nodes, edges = [], []
     for i, s in enumerate(steps[:9]):
-        n = {"key": f"s{i}", "label": s["label"][:56] or f"{i + 1}",
+        n = {"key": f"s{i}", "label": s["label"] or f"{i + 1}",
              "kind": "terminal" if i in (0, len(steps[:9]) - 1) else "process"}
         if s.get("source"):
-            n["attachments"] = [{"label": s["label"][:56] or "code", "sources": [s["source"]]}]
+            n["attachments"] = [{"label": s["label"] or "code", "sources": [s["source"]]}]
         nodes.append(n)
         if i:
             edges.append({"from": f"s{i - 1}", "to": f"s{i}"})
@@ -505,7 +527,12 @@ def _change_text(root, pins, n_commits=12):
         msgs = [c.get("subject", "") for c in V.commits(root, pins["base"], pins["head"])][:n_commits]
     except Exception:
         msgs = []
-    return ("Changed files:\n" + "\n".join(lines) + ("\n\nCommits:\n" + "\n".join(msgs) if msgs else "")), \
+    try:
+        patch = V.numbered_patch(root, pins["base"], pins["head"], max_bytes=PATCH_BYTES)
+    except Exception:
+        patch = ""
+    return ("Changed files:\n" + "\n".join(lines) + ("\n\nCommits:\n" + "\n".join(msgs) if msgs else "")
+            + ("\n\nPatch:\n" + patch if patch else "")), \
         [f.get("path") for f in files]
 
 
@@ -569,12 +596,13 @@ def draw(job, ctx, project_of=None):
             return
         board.cmd({"type": "rename", "title": (f"{_peer_of(job['ref'])}: " if kind == "incoming" else "")
                    + plan["title"][:120]})
+        opening = None
         if plan.get("story"):
-            _safe_insert(board, {"type": "markdown", "markdown": plan["story"]})
+            opening = _safe_insert(board, {"type": "markdown", "markdown": plan["story"]})
         for p in plan["parts"]:
             p["section_id"] = board.insert({"type": "section", "title": p["title"][:120], "children": []})["targetId"]
         S.store().plan_put(wid, dict(plan, kind=kind, drawing=True))
-        briefs, explored = explore_all(ctx, root, pins, plan["parts"], kind, wid, board)
+        briefs, explored = explore_all(ctx, root, pins, plan["parts"], kind, wid, board, job=job)
         job["explored"] = explored
         if ctx.cancelled():
             _drop(board, job)
@@ -586,7 +614,14 @@ def draw(job, ctx, project_of=None):
             raise PipelineError("no_answers")
         ctx.progress("writing")
         board.focus(ctx.focus("writing"))
-        _intro, prose = _write_prose(ctx, plan, briefs)
+        intro, prose = _write_prose(ctx, plan, briefs)
+        if intro and opening:
+            try:
+                board.cmd({"type": "edit", "edit": {"type": "replace", "targetId": opening["targetId"],
+                                                    "content": {"type": "markdown", "markdown": intro}}})
+                plan["story"] = intro
+            except (S.WbError, D.DocError):
+                pass
         for p in plan["parts"]:
             fill_section(board, p, briefs.get(p["id"]) or {}, prose.get(p["id"]))
         S.store().plan_put(wid, dict(plan, kind=kind))
@@ -610,12 +645,14 @@ def _prepare(job, ctx, pins, kind, fresh=False):
                  changed if kind != "overview" else None)
     briefs, explored = explore_all(ctx, root, pins, plan["parts"],
                                    "overview" if kind == "overview" else "change", job.get("whiteboardId"),
-                                   fresh=fresh)
+                                   fresh=fresh, job=job)
     job["explored"] = explored
     if not any(_answered(b) for b in briefs.values()):
         raise PipelineError("no_answers")
     ctx.progress("writing")
-    _intro, prose = _write_prose(ctx, plan, briefs)
+    intro, prose = _write_prose(ctx, plan, briefs)
+    if intro:
+        plan["story"] = intro
     return plan, briefs, prose
 
 
