@@ -80,7 +80,7 @@ HANDS_TAB = [
     ("HANDS", "screenshot_max_width", "int", (320, 4096)),
     ("HANDS", "consent_timeout", "int", (10, 3600)),
     ("HANDS", "op_timeout", "int", (5, 600)),
-    ("HANDS", "pixel_backend", "choice", ["auto", "x11", "wayland"]),
+    ("HANDS", "pixel_backend", "choice", ["auto", "x11", "portal", "wayland"]),
 ]
 
 MEMORY_TAB = [

@@ -13170,6 +13170,12 @@ def _hands():
     global _HANDS
     if _HANDS is None:
         import hoplita_desktop
+
+        def _permission(v=None):
+            if v is not None:
+                _mg_meta_set("hands_permission", v)
+            return _mg_meta("hands_permission", "") or ""
+        hoplita_desktop.TOKEN["store"] = _permission
         _HANDS = hoplita_desktop.Hands(CONFIG)
     return _HANDS
 
@@ -13261,29 +13267,63 @@ def _turn_model(ctx):
     return b[0], b[2]
 
 
+def _pictures_are_described():
+    try:
+        return bool((CONFIG.get("CHAT", "vision_model", fallback="") or "").strip())
+    except Exception:
+        return False
+
+
+def _hands_wheel(H, session, ctx, turn_id, emit, a):
+    import hoplita_desktop as hd
+    why = str(a.get("why") or "").strip()[:200]
+    if not why:
+        return {"error": "say in `why` what the person has to do"}
+    if getattr(ctx, "unattended", False):
+        return {"error": "nobody is at the screen in this run", "hint": "say in your answer what only they can do"}
+    session.paused.set()
+    emit({"event": "hands_wheel", "turn_id": turn_id, "why": why})
+    print("[HANDS] the person has the wheel")
+    t0 = time.time()
+    stopped = hd.wait_if_paused(session, cancel=getattr(ctx, "cancel", None))
+    if stopped:
+        return stopped
+    emit({"event": "hands_action", "tool": "hands_wheel", "target": "", "ok": True, "verified": None})
+    with session.act_lock:
+        wins = H._refresh(session)
+        return dict({"ok": True, "the_person": "says it is done", "took_s": int(time.time() - t0)},
+                    **H.look(session, H._front(wins)))
+
+
 def _hands_target(tool, a, session=None, elements=None):
     a = a or {}
-    for k in ("element", "window"):
-        if a.get(k):
-            obj = (session.elements.get(a[k]) if session else None)
-            if obj is not None and elements is not None and hasattr(elements, "label"):
-                try:
-                    lab = elements.label(obj)
-                    if lab:
-                        return lab
-                except Exception:
-                    pass
-            return f"{k}={a[k]}"
+    for k in ("element", "press", "window"):
+        i = a.get(k)
+        if not i:
+            continue
+        obj = session.elements.get(i) if session else None
+        win = session.open.get(i) if session else None
+        text = getattr(obj, "text", None) if type(obj).__name__ == "Spot" else (win or {}).get("title")
+        if text:
+            return str(text)[:60]
+        if obj is not None and elements is not None and hasattr(elements, "label"):
+            try:
+                lab = elements.label(obj)
+                if lab:
+                    return lab
+            except Exception:
+                pass
+        return f"{k}={i}"
     if a.get("keys"):
-        return f"keys={a['keys']}"
+        return str(a["keys"])
     if a.get("x") is not None and a.get("y") is not None:
-        return f"xy=({a['x']},{a['y']})"
+        return f"({a['x']}, {a['y']})"
     if tool == "hands_type":
         return f"{len(str(a.get('text') or ''))} chars"
-    if tool == "hands_screenshot":
-        return f"region={a['region']}" if a.get("region") else "screen"
+    if tool in ("hands_screenshot", "hands_watch"):
+        return ""
     if tool == "hands_verify" and a.get("expect_text"):
-        return f"expect={str(a['expect_text'])[:40]!r}"
+        return str(a["expect_text"])[:40]
     return ""
 
 
@@ -13344,18 +13384,12 @@ def _hands_call(tool, fn, a):
         waited = hd.wait_if_paused(session, cancel=getattr(ctx, "cancel", None))
         if waited:
             return waited
-        sees = ctx is None or _turn_model_sees(ctx)
-        if tool == "hands_screenshot" and not sees:
-            _jm = _turn_model(ctx)[1]
-            return {"error": f"this turn's model ({_jm}) is not declared vision-capable: "
-                             "a capture would reach it as text it cannot look at",
-                    "model": _jm,
-                    "hint": "read the window instead: hands_tree lists its "
-                            "elements and texts, hands_verify(expect_text=...) "
-                            "checks what it shows; or run this turn on a model "
-                            "declared with vision"}
-        if tool == "hands_verify" and not sees:
-            a = dict(a or {}, with_screenshot=False)
+        session.sees = ctx is None or _turn_model_sees(ctx) or _pictures_are_described()
+        if tool == "hands_wheel":
+            return _hands_wheel(H, session, ctx, turn_id, emit, a or {})
+        session.aside = lambda x, y: emit({"event": "hands_aside", "at": [x, y]})
+        target = _hands_target(tool, a, session=session, elements=H.elements)
+        emit({"event": "hands_doing", "tool": tool, "target": target})
         with session.act_lock:
             try:
                 res = _run_hands_op(lambda: fn(H, session, a or {}), tool)
@@ -13366,9 +13400,11 @@ def _hands_call(tool, fn, a):
                        "time; [HANDS] op_timeout raises the limit"}
             except Exception as e:
                 res = {"error": f"{tool} failed: {e}"}
-        if tool == "hands_verify" and not sees and isinstance(res, dict):
-            res["screenshot"] = "not attached: this turn's model is not declared vision-capable"
-        target = _hands_target(tool, a, session=session, elements=H.elements)
+        if tool == "hands_screenshot" and not session.sees and isinstance(res, dict) and not res.get("error"):
+            res["note"] = ("this turn's model is not declared vision-capable: it gets the text read in the capture"
+                           if res.get("text_in_it") else
+                           "this turn's model is not declared vision-capable, and no text could be read in the capture"
+                           + (": " + res.pop("no_text") if res.get("no_text") else ""))
         ok = not (isinstance(res, dict) and res.get("error"))
         verified = res.get("verified") if isinstance(res, dict) else None
         if tool not in ("hands_windows", "hands_tree"):
@@ -13385,6 +13421,8 @@ def _hands_turn_end(turn_id, emit):
     try:
         import hoplita_desktop as hd
         s = hd.release(turn_id)
+        if s is not None and _HANDS is not None and hasattr(_HANDS._elements, "rest"):
+            _HANDS._elements.rest()
         if s is not None and s.announced:
             emit({"event": "hands_end", "turn_id": turn_id,
                   "actions": s.actions, "stopped": s.stopped})
@@ -13395,55 +13433,61 @@ def _hands_turn_end(turn_id, emit):
 
 
 def register_hands_tools():
-    TOOLS.update({
-        "hands_status":     {"desc": "The DESKTOP HANDS: what this machine offers before you touch anything — whether windows can be read as elements, whether the screen can be captured, whether raw pointer/keyboard input exists, which session this is and who holds the hands right now. Call it first; the rest of the hands_* tools follow the recipe it returns.",
-                             "fn": lambda a: _hands_call("hands_status", lambda H, s, a: H.status(), a)},
-        "hands_windows":    {"desc": "Lists the windows the desktop knows — application, title, whether it is the ACTIVE one, whether it is minimized — with ids for hands_tree. The list spans every virtual desktop, so a window listed is not necessarily on the visible screen: only the active one is for sure, and a capture decides the rest. This app's own windows are never listed: you cannot drive yourself.",
-                             "fn": lambda a: _hands_call("hands_windows", lambda H, s, a: H.windows(s), a)},
-        "hands_tree":       {"desc": "The elements inside a window: buttons, fields, menus, labels, tabs — each with an id, its states (focused, checked, editable…) and the actions it offers. `query` narrows to names, roles or text containing it. Ids are valid for THIS turn.",
-                             "fn": lambda a: _hands_call("hands_tree", lambda H, s, a: H.tree(
-                                 s, a["window"], a.get("depth", 6), a.get("max_items", 200), a.get("query", "")), a)},
-        "hands_click":      {"desc": "Presses an element by id (its own action — the reliable way) or clicks at x, y when raw input exists — x, y read IN THE LAST IMAGE you were shown (hands_screenshot or hands_verify): its shrinking and cropping are undone for you, so give the pixel you see. The result says how it was done and whether anything changed: `verified` true/false, or null when nothing could measure it. A false is a press that did nothing: look (hands_screenshot) before pressing again.",
-                             "fn": lambda a: _hands_call("hands_click", lambda H, s, a: H.click(
-                                 s, element=a.get("element"), x=a.get("x"), y=a.get("y"),
-                                 button=a.get("button", "left"), double=bool(a.get("double", False))), a)},
-        "hands_type":       {"desc": "Writes text: into an element by id (set through its editable interface and read back to confirm) or into whatever has the focus when raw input exists.",
-                             "fn": lambda a: _hands_call("hands_type", lambda H, s, a: H.type_text(
-                                 s, a["text"], element=a.get("element")), a)},
-        "hands_key":        {"desc": "Sends a key combination ('ctrl+s', 'Return', 'alt+F4'). Prefer pressing the real menu item or button with hands_click when it exists: a key can only be verified by the pixels it changed.",
-                             "fn": lambda a: _hands_call("hands_key", lambda H, s, a: H.key(s, a["keys"]), a)},
-        "hands_screenshot": {"desc": "Looks at the screen — or one window, or a region — attached to the conversation as an image you can actually see. Needs a vision-capable model. The small helmeted figure in a corner is the user's control: never click it.",
-                             "fn": lambda a: _hands_call("hands_screenshot", lambda H, s, a: H.screenshot(
-                                 s, window=a.get("window"), region=a.get("region"), max_width=a.get("max_width")), a)},
-        "hands_verify":     {"desc": "Checks the outcome of what you did: `expect_text` is searched in the element or window you name (or in every window), the pixel change since the last capture is measured, and a fresh capture is attached so you can look. Use it after every step that matters, before saying it is done.",
-                             "fn": lambda a: _hands_call("hands_verify", lambda H, s, a: H.verify(
-                                 s, expect_text=a.get("expect_text", ""), element=a.get("element"),
-                                 window=a.get("window"), with_screenshot=a.get("with_screenshot", True)), a)},
-    })
-    TOOL_PARAMS.update({
-        "hands_status":     {"properties": {}},
-        "hands_windows":    {"properties": {}},
-        "hands_tree":       {"properties": {"window": {"type": "string", "description": "A window id from hands_windows."},
-                                            "depth": {"type": "integer"}, "max_items": {"type": "integer"},
-                                            "query": {"type": "string", "description": "Only elements whose name, role or text contains this."}},
-                             "required": ["window"]},
-        "hands_click":      {"properties": {"element": {"type": "string", "description": "An element id from hands_tree."},
-                                            "x": {"type": "integer", "description": "Pixel x in the last image you were shown."},
-                                            "y": {"type": "integer", "description": "Pixel y in the last image you were shown."},
-                                            "button": {"type": "string", "enum": ["left", "right", "middle"]},
-                                            "double": {"type": "boolean"}}},
-        "hands_type":       {"properties": {"text": {"type": "string"},
-                                            "element": {"type": "string", "description": "An editable element id from hands_tree; empty = whatever has focus."}},
-                             "required": ["text"]},
-        "hands_key":        {"properties": {"keys": {"type": "string", "description": "Keys joined with '+', e.g. ctrl+s, alt+F4, Return."}},
-                             "required": ["keys"]},
-        "hands_screenshot": {"properties": {"window": {"type": "string"},
-                                            "region": {"type": "array", "items": {"type": "integer"}, "description": "[x, y, width, height] read in the last image you were shown (its scale and crop are undone for you)."},
-                                            "max_width": {"type": "integer"}}},
-        "hands_verify":     {"properties": {"expect_text": {"type": "string"},
-                                            "element": {"type": "string"}, "window": {"type": "string"},
-                                            "with_screenshot": {"type": "boolean"}}},
-    })
+    def _t(tool, desc, call, props, required=()):
+        TOOLS[tool] = {"desc": desc, "fn": lambda a: _hands_call(tool, call, a)}
+        TOOL_PARAMS[tool] = {"properties": props, **({"required": list(required)} if required else {})}
+    S = {"type": "string"}
+    I = {"type": "integer"}
+    N = {"type": "number"}
+    B = {"type": "boolean"}
+    win = {"type": "string", "description": "A window id from hands_windows."}
+    elem = {"type": "string", "description": "An id read in the window (e12, t5)."}
+    px = {"type": "integer", "description": "Pixel in the last image you were shown."}
+    region = {"type": "array", "items": {"type": "integer"},
+              "description": "[x, y, width, height] read in the last image you were shown: that part, enlarged."}
+    _t("hands_status", "The DESKTOP HANDS: what this machine offers — whether windows describe themselves, whether the screen can be captured and read, whether pointer and keyboard work, who holds the hands — and how to work with them.",
+       lambda H, s, a: H.status(), {})
+    _t("hands_windows", "Every window open on this machine, on any virtual desktop, minimized or not: its application, title, desktop, and the tabs it has (a browser's pages). Start here to find what the user means: the page may be open already.",
+       lambda H, s, a: H.windows(s), {})
+    _t("hands_show", "Brings a window to the front, from whatever desktop it is on, and picks a `tab` of it by (part of) its name. Answers with what it shows.",
+       lambda H, s, a: H.show(s, a["window"], a.get("tab", "")),
+       {"window": win, "tab": {"type": "string", "description": "Part of the tab's title."}}, ["window"])
+    _t("hands_tree", "What a window shows now, one line for each thing, the ones you can act on with an id. A window that does not describe itself (a game, a video, a remote screen) is read off its picture, each text with an id and its place. It does not need to be in front. `query` narrows to what contains it. An action already answers with this: do not ask again after one.",
+       lambda H, s, a: H.tree(s, a["window"], a.get("query", "")),
+       {"window": win, "query": {"type": "string", "description": "Only lines that contain this."}}, ["window"])
+    _t("hands_click", "Presses something: `element` by its id, or the point x, y read in the last image you were shown (its shrinking and cropping are undone for you). `verified` says whether anything came of it, and the answer carries what is on the screen now, or only what changed.",
+       lambda H, s, a: H.click(s, element=a.get("element"), x=a.get("x"), y=a.get("y"), button=a.get("button", "left"),
+                               double=bool(a.get("double", False)), hold=a.get("hold", 0)),
+       {"element": elem, "x": px, "y": px, "button": {"type": "string", "enum": ["left", "right", "middle"]}, "double": B,
+        "hold": {"type": "number", "description": "Seconds to keep it pressed."}})
+    _t("hands_drag", "Drags from one place to another: a slider's knob, a card, a selection, a map. Each end is an element id or a point in the last image.",
+       lambda H, s, a: H.drag(s, element=a.get("element"), x=a.get("x"), y=a.get("y"), to_element=a.get("to_element"),
+                              to_x=a.get("to_x"), to_y=a.get("to_y")),
+       {"element": elem, "x": px, "y": px, "to_element": elem, "to_x": px, "to_y": px})
+    _t("hands_scroll", "Turns the wheel over an element, a point, or the middle of the window in use, and answers with what came into view.",
+       lambda H, s, a: H.scroll(s, a.get("direction", "down"), a.get("amount", 5), element=a.get("element"),
+                                x=a.get("x"), y=a.get("y")),
+       {"direction": {"type": "string", "enum": ["down", "up", "left", "right"]},
+        "amount": {"type": "integer", "description": "Notches of the wheel."}, "element": elem, "x": px, "y": px})
+    _t("hands_type", "Writes text into an element by id, replacing what it had, or wherever the focus is. `enter` presses Return after it.",
+       lambda H, s, a: H.type_text(s, a["text"], element=a.get("element"), enter=bool(a.get("enter", False))),
+       {"text": S, "element": elem, "enter": B}, ["text"])
+    _t("hands_key", "Sends a key or a combination ('ctrl+s', 'Return', 'F5', 'space') to the window in front, `times` over, or kept down for `hold` seconds.",
+       lambda H, s, a: H.key(s, a["keys"], a.get("times", 1), a.get("hold", 0)),
+       {"keys": {"type": "string", "description": "Keys joined with '+', e.g. ctrl+s, alt+F4, Return."}, "times": I, "hold": N}, ["keys"])
+    _t("hands_screenshot", "Looks: the whole screen, a window, or a region of the last image enlarged (small print, an icon, a detail). The text found in it comes along with ids to press. `shot` opens one capture of the last hands_watch whole, and with region a part of it.",
+       lambda H, s, a: H.screenshot(s, window=a.get("window"), region=a.get("region"), max_width=a.get("max_width"), shot=a.get("shot")),
+       {"window": win, "region": region, "max_width": I, "shot": {"type": "integer", "description": "Number of a capture of the last hands_watch."}})
+    _t("hands_watch", "Looks at something that MOVES — a video, an animation, a game in play: `shots` captures over `seconds`, laid out in order in one image with their times, and how much changed from each to the next. `press` (an element id) or `keys` starts it at the same moment. Then open any of them whole with hands_screenshot(shot=), or watch again with fewer seconds and a region to slow a moment down.",
+       lambda H, s, a: H.watch(s, a.get("seconds", 6), a.get("shots", 9), window=a.get("window"), region=a.get("region"),
+                               press=a.get("press"), keys=a.get("keys", "")),
+       {"seconds": N, "shots": {"type": "integer", "description": "2 to 25."}, "window": win, "region": region, "press": elem, "keys": S})
+    _t("hands_wheel", "Gives the wheel to the user for what only they can do: a password, a code sent to their phone, a captcha, a payment they must confirm. Says `why` on their screen, waits until they say it is done, and answers with what is there then. Never ask for a password to type it yourself.",
+       None, {"why": {"type": "string", "description": "What they have to do, in their language, in a few words."}}, ["why"])
+    _t("hands_verify", "Checks an outcome: `expect_text` is looked for in the element or window you name, or everywhere, for up to `wait` seconds (something that is still loading). A fresh capture comes along if you can see it.",
+       lambda H, s, a: H.verify(s, expect_text=a.get("expect_text", ""), element=a.get("element"), window=a.get("window"),
+                                with_screenshot=a.get("with_screenshot", True), wait=a.get("wait", 0)),
+       {"expect_text": S, "element": elem, "window": win, "with_screenshot": B, "wait": N})
     import wb_tools as _wbt
     TOOL_PARAMS.update(_wbt.tool_params())
     import hoplita_ar_jobs as _arj
@@ -21087,12 +21131,13 @@ async def lend_proxy(handle: str, alias: str, path: str, request: Request):
 class HandsControlReq(BaseModel):
     turn_id: str = ""
     action: str = "status"
+    rect: Optional[list] = None
 
 
 @app.post("/agent/hands")
 def agent_hands(req: HandsControlReq):
     import hoplita_desktop as hd
-    return hd.control(req.turn_id, req.action)
+    return hd.control(req.turn_id, req.action, req.rect)
 
 
 class AgentInjectReq(BaseModel):

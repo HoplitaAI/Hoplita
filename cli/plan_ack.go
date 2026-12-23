@@ -145,6 +145,16 @@ func answerHandsConsent(cfg Config, ackID, model, host string) {
 	}
 }
 
+func answerHandsWheel(cfg Config, turnID, why string) {
+	fmt.Fprintf(os.Stderr, "\n%s ", tr("hands.wheel_cli", "why", why))
+	readLineUnbuffered()
+	body, status, err := postJSON(httpClient(15), cfg.MCPURL+"/agent/hands",
+		map[string]interface{}{"turn_id": turnID, "action": "resume"}, nil)
+	if err != nil || status != 200 {
+		fmt.Fprintf(os.Stderr, "⚠ could not give the wheel back: %v %s\n", err, truncate(string(body), 120))
+	}
+}
+
 func answerConfigConsent(cfg Config, ev map[string]interface{}) {
 	var lines []string
 	if raw, ok := ev["changes"].([]interface{}); ok {

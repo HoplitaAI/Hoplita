@@ -93,6 +93,9 @@ Non-terminal, in no guaranteed order except that `turn_start` is first:
 | `turn_fold_failed` | `iteration`, `prompt_est`, `window` | The summary for a fold failed: nothing was folded and the request goes out as it is; tried at most twice in a turn. |
 | `canvas_shot_attached` | `n` | canvas_see answered with a screenshot and the loop turned it into a real image message (`n` captures this round), appended AFTER the round's tool results — the base64 never reaches the digest and the model actually SEES the canvas. |
 | `hands_begin` | `turn_id`, `session`, `own_pids` | The turn took the DESKTOP HANDS (first `hands_*` tool of the turn). A face with a window retires it (to the tray) and puts up its control (the HUD): from here on the model is clicking on the person's screen and the face must not raise, activate or open modal dialogs. `own_pids` are the processes whose windows the model never sees. |
+| `hands_doing` | `tool`, `target` | What the hands are about to do, before they do it: `target` is the name of what they touch. Say it on the control. |
+| `hands_wheel` | `turn_id`, `why` | Something only the person can do (a password, a code, a captcha): `why` says what. The turn waits, touching nothing, until `POST /agent/hands` with `resume`. |
+| `hands_aside` | `at` | The hands are about to press at `[x, y]` of the desktop, where the face said its control is: move it away, and say where to (`hud`). |
 | `hands_action` | `tool`, `target`, `ok`, `verified` | One desktop action happened. `verified` is `true`/`false` when something could measure it (pixels changed, an element's state or text), `null` when nothing could. Paint it on the control's tooltip and one line in the transcript. |
 | `hands_end` | `turn_id`, `actions`, `stopped` | The turn released the hands (it ended, or was stopped): the face comes back. Emitted BEFORE the terminal event, because a face stops reading at `reply`. |
 | `hands_consent` | `ack_id`, `turn_id`, `model`, `host` | The turn's model is NOT on this machine or the local network and a hands tool wants to send it the screen. Ask the person and answer on `POST /agent/plan_ack` with `decision: run` (allow, for this turn) or `cancel`. Only sent when `ack_mode` is `stream`; otherwise the tool is refused and told why. |
@@ -367,7 +370,7 @@ reach the turn before its first event. A client that cuts the stream kills
 the turn the same way.
 
 ## `POST /agent/hands`
-`{turn_id?, action}` — the person's control over the desktop hands from outside the turn: `pause` (every `hands_*` call waits), `resume`, `stop` (every further call refuses; the turn itself is stopped with `/agent/stop`, as always) or `status`. Empty `turn_id` addresses whoever holds the hands. Answers `{ok, turn_id, actions, paused, stopped}` or `{ok: false, error}` when nobody holds them.
+`{turn_id?, action, rect?}` — the person's control over the desktop hands from outside the turn: `pause` (every `hands_*` call waits), `resume`, `stop` (every further call refuses; the turn itself is stopped with `/agent/stop`, as always) `status`, or `hud` with `rect: [x, y, w, h]`: where on the desktop the face's own control is, so that its words are not read as part of the screen and no press lands on it. Empty `turn_id` addresses whoever holds the hands. Answers `{ok, turn_id, actions, paused, stopped}` or `{ok: false, error}` when nobody holds them.
 
 ## Background jobs: `GET /agent/background` · `POST /agent/background/watch` · `POST /agent/background/stop` · `POST /agent/background/done` · `POST /agent/window/result`
 

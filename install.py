@@ -1026,14 +1026,24 @@ def install_lsp(prefix):
     print("   · For C/C++: clangd, from your system's package manager")
 
 
-def _desktop_system_cmd():
+def _desktop_system_pkgs():
     if shutil.which("apt-get"):
-        return "sudo apt-get install -y python3-pyatspi python3-gi ydotool"
+        return ["apt-get", "install", "-y"], ["python3-pyatspi", "python3-gi", "gir1.2-gstreamer-1.0",
+                                              "gstreamer1.0-pipewire"]
     if shutil.which("dnf") or shutil.which("yum"):
-        return "sudo dnf install -y python3-pyatspi python3-gobject ydotool"
+        return ["dnf" if shutil.which("dnf") else "yum", "install", "-y"], [
+            "python3-pyatspi", "python3-gobject", "gstreamer1", "pipewire-gstreamer"]
     if shutil.which("pacman"):
-        return "sudo pacman -S --needed python-atspi python-gobject ydotool"
-    return "(your package manager) the Python accessibility binding and ydotool"
+        return ["pacman", "-S", "--needed", "--noconfirm"], ["python-atspi", "python-gobject", "gstreamer",
+                                                             "gst-plugin-pipewire"]
+    return None
+
+
+def _desktop_system_cmd():
+    p = _desktop_system_pkgs()
+    if p is None:
+        return "(your package manager) the Python accessibility binding, PyGObject and gstreamer's pipewire plugin"
+    return " ".join(["sudo"] + p[0] + p[1])
 
 
 def _sudo_ok(sudo):
@@ -1166,61 +1176,32 @@ def install_desktop(prefix, system_libs=False):
     req = os.path.join(SRC_DIR, "requirements-desktop.txt")
     if os.path.exists(req):
         if in_place(py, req):
-            ok("Pixel layer already in place: nothing to download")
+            ok("The hands' libraries are already in place: nothing to download")
         elif pip_install(py, ["-r", req], quiet=True).returncode == 0:
-            ok("Pixel layer (X11/Windows/macOS) installed in the venv")
+            ok("The hands' libraries installed in the venv")
         else:
-            warn("The pixel layer was not installed; on Wayland it is not needed.")
+            warn("The hands' libraries were not installed: what does not describe itself cannot be read.")
     if IS_LINUX and not system_libs:
         cmd = _desktop_system_cmd()
         print("   · System packages NOT touched (add --system-libs to let the installer "
               "do it; that asks for sudo). By hand:")
         print(f"       {cmd}")
-        print("       and on Wayland start the daemon: sudo systemctl enable --now ydotool.service")
     elif IS_LINUX:
         sudo = [] if os.geteuid() == 0 else (["sudo"] if shutil.which("sudo") else None)
         if sudo is None:
             warn("Not root and no sudo: cannot install the system packages "
-                 "(Python accessibility binding, input helper).")
+                 "of the hands.")
         elif not _sudo_ok(sudo):
             warn("sudo did not get a password: system packages NOT installed. By hand:")
             print(f"       {_desktop_system_cmd()}")
         else:
-            if shutil.which("apt-get"):
-                pkgs = ["python3-pyatspi", "python3-gi", "ydotool"]
-                r = run(sudo + ["apt-get", "install", "-y", "-qq"] + pkgs, check=False)
-            elif shutil.which("dnf") or shutil.which("yum"):
-                pkg = "dnf" if shutil.which("dnf") else "yum"
-                r = run(sudo + [pkg, "install", "-y", "-q",
-                                "python3-pyatspi", "python3-gobject"], check=False)
-                r2 = run(sudo + [pkg, "install", "-y", "-q", "ydotool"], check=False)
-                if r2.returncode != 0:
-                    warn("This distribution does not package the input helper "
-                         "(ydotool): on Wayland there will be no clicks by "
-                         "coordinates; pressing and typing through the element "
-                         "layer still work. An X11 session has the whole pixel layer.")
-            elif shutil.which("pacman"):
-                r = run(sudo + ["pacman", "-S", "--noconfirm", "--needed",
-                                "python-atspi", "python-gobject", "ydotool"], check=False)
-            else:
-                r = None
-                warn("Unrecognised package manager: install the Python accessibility "
-                     "binding by hand and, on Wayland, ydotool.")
-            if r is not None and r.returncode == 0:
+            pkgs = _desktop_system_pkgs()
+            if pkgs is None:
+                warn("Unrecognised package manager. By hand: " + _desktop_system_cmd())
+            elif run(sudo + pkgs[0] + pkgs[1], check=False).returncode == 0:
                 ok("The hands' system packages are installed")
-            if shutil.which("ydotool") and shutil.which("systemctl"):
-                units = run(["systemctl", "list-unit-files", "ydotool.service",
-                             "--no-legend"], capture_output=True, text=True)
-                if "ydotool.service" in (units.stdout or ""):
-                    if run(sudo + ["systemctl", "enable", "--now", "ydotool.service"],
-                           check=False).returncode == 0:
-                        ok("Input helper daemon enabled")
-                    else:
-                        warn("could not enable ydotool.service; start it yourself and "
-                             "check the socket with hands_status.")
-                else:
-                    warn("ydotool is there but its package ships no systemd unit: "
-                         "start ydotoold yourself (it needs access to /dev/uinput).")
+            else:
+                warn("The system packages were not installed. By hand: " + _desktop_system_cmd())
     probe = ("import json, sys; sys.path.insert(0, %r); import hoplita_desktop as d; "
              "s = d.Hands().status(); print(json.dumps({k: s[k] for k in "
              "('session', 'elements', 'pixels')}))" % prefix)

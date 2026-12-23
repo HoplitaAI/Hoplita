@@ -504,6 +504,8 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 			fmt.Println(tr("hands.action_line", "mark", mark,
 				"tool", strings.TrimPrefix(str("tool"), "hands_"),
 				"target", str("target")))
+		case "hands_wheel":
+			answerHandsWheel(cfg, str("turn_id"), str("why"))
 		case "hands_end":
 			fmt.Println(tr("hands.end", "n", fmt.Sprint(int(num("actions")))))
 		case "hands_consent":

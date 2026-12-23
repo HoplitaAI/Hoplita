@@ -1,3 +1,5 @@
 pyautogui; sys_platform != "darwin"
 mss
+rapidocr>=3.10,<4
+onnxruntime
 pywinauto; sys_platform == "win32"

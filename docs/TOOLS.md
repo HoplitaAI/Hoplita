@@ -106,18 +106,31 @@ Reading never marks a message read: folders are opened read-only and bodies fetc
 
 ## 🖱 Desktop hands
 
-The model working on the user's own screen. Two layers under one contract: the **element layer** (accessibility: windows, their widget trees, pressing a button by its own action, setting a field through its editable interface) and the **pixel layer** (capture and raw pointer/keyboard input), which is what *verifies*: after each action a capture is compared with the one before, so a press that did nothing is reported as one. On Linux the element layer is AT-SPI; the pixel layer is chosen from the session (an X display: pointer library and grabber; Wayland: the compositor's screenshot tool, and an input-injection helper when installed). On Windows the element layer is UI Automation (the `pywinauto` binding). On macOS it is the accessibility API (AX) through ctypes, nothing to install: windows and trees come from the applications themselves, a button is pressed by its own action with no pointer moved and no focus taken, a field is set through its value; roles are folded into the same vocabulary the other platforms use, one accessible name is computed by one precedence (title, description, a static text's value, the placeholder, the static-text children of a control labelled by them), and unnamed containers do not consume depth, so a web view wrapped in anonymous groups still fits the budget. Accessibility must be granted to the process that runs the server; the status says which permission is missing. One turn holds the hands per machine; a second is told who has them. The app's own windows are never listed. Every call is gated on where the turn's model runs (`[HANDS] remote_model`). The GUI retires to the tray on `hands_begin` and shows the HUD, a small hoplite: one click stops the turn.
+The model working on the user's own screen, whatever is on it. Three ways of seeing, one contract:
+
+- **A window that describes itself** (accessibility: most applications, every page of a browser) is read line by line, each thing that can be acted on with an id, and acted on by its own action: no pointer moved, no focus taken, not even in front. AT-SPI on Linux, UI Automation on Windows, the accessibility API on macOS.
+- **A window that does not** (a game, a video, a remote screen, a drawing) is read off its picture: every text in it with an id that can be pressed and its place. The reader runs on this machine (`install.py --desktop`). A model without vision can drive such a window by its words alone; one with vision gets the picture too.
+- **What happens over time** is a series of captures laid out in order in one image, with how much changed from each to the next.
+
+Every action answers with what is on the screen afterwards, once it stopped changing: only what changed, or the whole of it when it is another view. So one call acts and looks, and a task takes a third of the calls. `verified` says whether anything came of it (`null` when nothing could measure it). The same thing keeps the same id for the whole turn.
+
+One turn holds the hands per machine; a second is told who has them. The app's own windows are never listed, and the words of its control are not read. Every call is gated on where the turn's model runs (`[HANDS] remote_model`). The GUI retires to the tray on `hands_begin` and leaves the HUD: the hoplite's eyes, what is being done, and Stop.
 
 | Tool | Args | What it does |
 |---|---|---|
-| `hands_status` | — | What this machine offers: element layer, capture, raw input, session, who holds the hands, and the recipe to follow. Call it first. |
-| `hands_windows` | — | The desktop's windows (application, title, active, minimized) with ids for `hands_tree`, across every virtual desktop; never the app's own windows. |
-| `hands_tree` | `window` `depth?` `max_items?` `query?` | The elements inside a window with ids, states and actions; `query` filters by name, role or text. Ids are valid for the current turn. |
-| `hands_click` | `element?` `x?` `y?` `button?` `double?` | Presses an element by its own action, or clicks at `x, y` when raw input exists, read in the **last** image the model was shown (`hands_screenshot` / `hands_verify`): its scaling and cropping are undone. Returns `verified` (true, false, or null when nothing could measure it). |
-| `hands_type` | `text` `element?` | Sets an element's text through its editable interface (and reads it back), or types into the focus with raw input. |
-| `hands_key` | `keys` | Sends a key combination (`ctrl+s`, `Return`). Verified only by the pixels it changed. |
-| `hands_screenshot` | `window?` `region?` `max_width?` | The screen, a window or a region, attached as an image the model sees. Only for a model declared vision-capable (`[MODEL:<alias>] vision`, else `[CHAT] vision`); otherwise it says so and points at `hands_tree`. |
-| `hands_verify` | `expect_text?` `element?` `window?` `with_screenshot?` | Checks an outcome: searches `expect_text` in an element, a window or everywhere, measures the pixel change since the last capture, and attaches a fresh capture. |
+| `hands_status` | — | What this machine offers: whether windows describe themselves, whether the screen can be captured and read, whether pointer and keyboard work, who holds the hands, and how to work with them. |
+| `hands_windows` | — | Every window, on any virtual desktop, minimized or not: application, title, desktop, and the tabs it has (a browser's pages). |
+| `hands_show` | `window` `tab?` | Brings a window to the front from wherever it is, and picks a tab of it by part of its name. |
+| `hands_tree` | `window` `query?` | What a window shows now. It does not need to be in front (one read off its picture is brought there). `query` narrows it. |
+| `hands_click` | `element?` `x?` `y?` `button?` `double?` `hold?` | Presses an element by its id, or a point read in the **last** image the model was shown: its scaling and cropping are undone. What cannot be pressed by its own action is pressed with the pointer. |
+| `hands_drag` | `element?` `x?` `y?` `to_element?` `to_x?` `to_y?` | Drags from one place to another: a slider, a card, a selection, a map. |
+| `hands_scroll` | `direction?` `amount?` `element?` `x?` `y?` | Turns the wheel, and answers with what came into view. |
+| `hands_type` | `text` `element?` `enter?` | Writes into an element, replacing what it had, and reads it back; or wherever the focus is. |
+| `hands_key` | `keys` `times?` `hold?` | A key or a combination (`ctrl+s`, `Return`), repeated or kept down. |
+| `hands_screenshot` | `window?` `region?` `max_width?` `shot?` | Looks: the screen, a window, a region enlarged, or one capture of the last `hands_watch`. The text in it comes along, with ids. A model not declared vision-capable (`[MODEL:<alias>] vision`, else `[CHAT] vision`) gets the text alone. |
+| `hands_watch` | `seconds?` `shots?` `window?` `region?` `press?` `keys?` | Looks at something that moves: up to 25 captures over some seconds, in one image, cropped to the part that moves. `press` or `keys` starts it at the same moment. |
+| `hands_wheel` | `why` | Gives the wheel to the person for what only they can do (a password, a code on their phone, a captcha): the HUD turns amber and says it, nothing moves until they press Done, and the answer is what is there then. |
+| `hands_verify` | `expect_text?` `element?` `window?` `wait?` `with_screenshot?` | Checks an outcome: looks for a text in an element, a window or everywhere, for up to `wait` seconds. |
 
 
 ## 📝 Notes and skills

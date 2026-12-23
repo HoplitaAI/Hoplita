@@ -1,17 +1,15 @@
-from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QRect, QRectF, pyqtSignal
-from PyQt6.QtGui import (QPainter, QPixmap, QColor, QRadialGradient, QAction,
-                         QFont, QFontMetrics, QRegion, QGuiApplication)
+from PyQt6.QtCore import Qt, QTimer, QRect, QRectF, pyqtSignal
+from PyQt6.QtGui import (QPainter, QColor, QAction, QFont, QFontMetrics, QPen, QRegion, QGuiApplication)
 from PyQt6.QtWidgets import QWidget, QMenu, QApplication
 import math
-import sys
 import time
 
-COLOR_WORKING = "#10b981"
-COLOR_PAUSED = "#6b7280"
-COLOR_ERROR = "#ef4444"
+from living import paint_eyes, AMBER, BLUE, GREEN, RED
+
 _DRAG_THRESHOLD_PX = 6
-_CAPTION_FLASH_MS = 2600
 _MARGIN = 24
+_ACT_S = 0.9
+_WORDS = 380
 
 
 def _is_wayland():
@@ -21,111 +19,45 @@ def _is_wayland():
         return False
 
 
-class _Caption(QWidget):
-
-    def __init__(self):
-        super().__init__(None)
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint
-                            | Qt.WindowType.WindowStaysOnTopHint
-                            | Qt.WindowType.Tool
-                            | Qt.WindowType.WindowDoesNotAcceptFocus
-                            | Qt.WindowType.WindowTransparentForInput)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._text = ""
-        self._font = QFont()
-        self._font.setPointSize(10)
-        self._pad_x, self._pad_y = 12, 7
-
-    @property
-    def text(self):
-        return self._text
-
-    def set_text(self, text):
-        self._text = text or ""
-        w, h = caption_size(self._text, self._font, self._pad_x, self._pad_y)
-        self.setFixedSize(w, h)
-        self.update()
-
-    def paintEvent(self, _ev):
-        p = QPainter(self)
-        paint_caption(p, QRect(0, 0, self.width(), self.height()),
-                      self._text, self._font, self._pad_x)
-        p.end()
-
-
-def caption_size(text, font, pad_x=12, pad_y=7):
-    fm = QFontMetrics(font)
-    w = min(fm.horizontalAdvance(text) + pad_x * 2, 460)
-    h = fm.height() + pad_y * 2
-    return max(w, 40), h
-
-
-def paint_caption(p, rect, text, font, pad_x):
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(15, 23, 42, 235))
-    p.drawRoundedRect(QRectF(rect), 8, 8)
-    p.setPen(QColor(226, 232, 240))
-    p.setFont(font)
-    p.drawText(QRectF(rect.x() + pad_x, rect.y(), rect.width() - pad_x * 2, rect.height()),
-               int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), text)
-
-
 class HoplitaHud(QWidget):
     stop_clicked = pyqtSignal()
     pause_requested = pyqtSignal(bool)
     back_requested = pyqtSignal()
+    done_clicked = pyqtSignal()
+    placed = pyqtSignal(list)
 
-    def __init__(self, icon_path, t=None, size=56, parent=None, overlay=None):
+    def __init__(self, t=None, parent=None, overlay=None):
         super().__init__(parent)
         self._t = t or (lambda k, **kw: k)
-        self._size = int(size)
         self._state = "working"
-        self._paused = False
         self._action = ""
-        self._phase = 0.0
+        self._why = ""
+        self._acted = 0.0
+        self._corner = "br"
         self._press_pos = None
         self._dragging = False
-        self._hovering = False
+        self._free = False
+        self._hot = False
+        self._last_rect = None
         self._overlay = _is_wayland() if overlay is None else bool(overlay)
-        self._pix = QPixmap(icon_path) if icon_path else QPixmap()
-        if not self._pix.isNull():
-            self._pix = self._pix.scaled(self._size, self._size,
-                                         Qt.AspectRatioMode.KeepAspectRatio,
-                                         Qt.TransformationMode.SmoothTransformation)
-        flags = (Qt.WindowType.FramelessWindowHint
-                 | Qt.WindowType.WindowStaysOnTopHint
-                 | Qt.WindowType.Tool
-                 | Qt.WindowType.WindowDoesNotAcceptFocus)
-        self.setWindowFlags(flags)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.WindowStaysOnTopHint
+                            | Qt.WindowType.Tool
+                            | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._cap_font = QFont()
-        self._cap_font.setPointSize(10)
-        self._cap_text = ""
-        if self._overlay:
-            self._fig = QRect(0, 0, self._size, self._size)
-            self._caption = None
-        else:
-            pad = self._size // 2
-            self.setFixedSize(self._size + pad, self._size + pad)
-            self._fig = QRect(0, 0, self._size + pad, self._size + pad)
-            self._caption = _Caption()
-        self._flash = QTimer(self)
-        self._flash.setSingleShot(True)
-        self._flash.timeout.connect(self._maybe_hide_caption)
+        self._font = QFont()
+        self._font.setPixelSize(14)
+        self._bold = QFont(self._font)
+        self._bold.setWeight(QFont.Weight.DemiBold)
+        self._fig = QRect(0, 0, 10, 10)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(40)
-        self.set_action("")
+        self._lay_out()
 
     @property
     def state(self):
@@ -133,253 +65,254 @@ class HoplitaHud(QWidget):
 
     @property
     def paused(self):
-        return self._paused
+        return self._state in ("paused", "wheel")
 
     @property
     def overlay(self):
         return self._overlay
 
+    @property
+    def figure(self):
+        return QRect(self._fig)
+
     def set_state(self, state):
         self._state = state if state in ("working", "paused", "error") else "working"
-        self._paused = self._state == "paused"
-        self.update()
+        self._lay_out()
 
-    def set_action(self, text):
+    def set_action(self, text, acting=False):
         self._action = text or ""
-        line = self._action or self._t("hands.hud_tip_idle")
-        self.setToolTip(line)
-        self._cap_text = line
-        if self._caption is not None:
-            self._caption.set_text(line)
-        if self.isVisible():
-            self._show_caption()
-            self._flash.start(_CAPTION_FLASH_MS)
+        if acting:
+            self._acted = time.monotonic()
+        self._lay_out()
+
+    def give_wheel(self, why):
+        self._why = why
+        self._state = "wheel"
+        self._lay_out()
 
     @property
     def action(self):
         return self._action
 
     def caption_text(self):
-        return self._cap_text
+        if self._state == "wheel":
+            return self._why
+        return self._action or self._t("hands.hud_idle")
 
-    @property
-    def caption_visible(self):
-        if self._overlay:
-            return self._caption_on
-        return self._caption is not None and self._caption.isVisible()
+    def button_text(self):
+        return self._t({"wheel": "hands.hud_done", "paused": "hands.hud_menu_resume"}.get(
+            self._state, "hands.hud_menu_stop"))
 
-    _caption_on = False
+    def _measure(self):
+        fm, fb = QFontMetrics(self._font), QFontMetrics(self._bold)
+        text = self.caption_text()
+        self._btn_w = fb.horizontalAdvance(self.button_text()) + 28
+        if self._state == "wheel":
+            r = fm.boundingRect(QRect(0, 0, _WORDS, 2000), int(Qt.TextFlag.TextWordWrap), text)
+            self._head = self._t("hands.hud_your_turn")
+            w = max(r.width() + 4, fb.horizontalAdvance(self._head))
+            self._words = (w, fb.height() + 4 + r.height())
+            return 16 + 58 + 14 + w + 18 + self._btn_w + 12, max(60, self._words[1] + 26)
+        self._head = ""
+        self._line = fm.elidedText(text, Qt.TextElideMode.ElideRight, _WORDS)
+        w = fm.horizontalAdvance(self._line)
+        self._words = (w, fm.height())
+        return 14 + 40 + 12 + w + 16 + self._btn_w + 8, 44
 
-    def _screen_geo(self):
+    def _area(self):
         scr = QApplication.primaryScreen()
-        return scr.geometry() if scr else QRect(0, 0, 1280, 800)
+        if not scr:
+            return QRect(0, 0, 1280, 800)
+        return QRect(0, 0, scr.geometry().width(), scr.geometry().height()) if self._overlay \
+            else scr.availableGeometry()
 
-    def _fig_center(self):
-        return self._fig.center()
+    def _spot(self, corner, w, h):
+        a = self._area()
+        x = a.left() + _MARGIN if corner[1] == "l" else a.right() + 1 - w - _MARGIN
+        y = a.top() + _MARGIN if corner[0] == "t" else a.bottom() + 1 - h - _MARGIN
+        return QRect(x, y, w, h)
 
-    def _caption_rect(self):
-        w, h = caption_size(self._cap_text or " ", self._cap_font)
-        x = self._fig.left() - w - 8
-        y = self._fig.center().y() - h // 2
-        bounds = self.rect()
-        if x < bounds.left() + 2:
-            x = self._fig.left()
-            y = self._fig.top() - h - 6
-        x = max(bounds.left() + 2, min(x, bounds.right() - w - 2))
-        y = max(bounds.top() + 2, min(y, bounds.bottom() - h - 2))
-        return QRect(int(x), int(y), w, h)
+    def _rect(self):
+        return QRect(self._fig) if self._overlay else QRect(self.geometry())
 
-    def show_in_corner(self, margin=_MARGIN):
-        g = self._screen_geo()
+    def _lay_out(self):
+        w, h = self._measure()
+        if self._free:
+            a, old = self._area(), self._rect()
+            x = old.right() + 1 - w if old.center().x() > a.center().x() else old.left()
+            r = QRect(max(a.left() + 4, min(x, a.right() - w - 4)),
+                      max(a.top() + 4, min(old.top(), a.bottom() - h - 4)), w, h)
+        else:
+            r = self._spot(self._corner, w, h)
+        self._put(r)
+
+    def _put(self, r):
         if self._overlay:
-            self.setGeometry(g)
-            self._fig = QRect(g.width() - self._size - margin,
-                              g.height() - self._size - margin,
-                              self._size, self._size)
+            self._fig = r
             self._apply_mask()
+        else:
+            self._fig = QRect(0, 0, r.width(), r.height())
+            self.setFixedSize(r.size())
+            self.move(r.topLeft())
+        self.update()
+        now = [r.x(), r.y(), r.width(), r.height()]
+        if self.isVisible() and now != self._last_rect:
+            self._last_rect = now
+            self.placed.emit(now)
+
+    def show_in_corner(self):
+        self._free, self._corner, self._last_rect = False, "br", None
+        if self._overlay:
+            scr = QApplication.primaryScreen()
+            self.setGeometry(scr.geometry() if scr else QRect(0, 0, 1280, 800))
             self.showFullScreen()
         else:
-            scr = QApplication.primaryScreen()
-            g = scr.availableGeometry() if scr else g
-            self.move(g.right() - self.width() - margin,
-                      g.bottom() - self.height() - margin)
             self.show()
+        self._timer.start(50)
+        self._lay_out()
+
+    def aside(self, x, y):
+        w, h = self._rect().width(), self._rect().height()
+        self._corner = max(("br", "bl", "tr", "tl"),
+                           key=lambda c: (self._spot(c, w, h).center() - self._pt(x, y)).manhattanLength())
+        self._free, self._last_rect = False, None
+        self._lay_out()
+
+    @staticmethod
+    def _pt(x, y):
+        return QRect(int(x), int(y), 1, 1).topLeft()
 
     def _apply_mask(self):
-        if not self._overlay:
-            return
-        region = QRegion(self._fig.adjusted(-2, -2, 2, 2))
-        if self._caption_on and self._cap_text:
-            region = region.united(QRegion(self._caption_rect()))
-        self._mask_region = region
-        self.setMask(region)
+        self._mask_region = QRegion(self._fig.adjusted(-1, -1, 1, 1))
+        self.setMask(self._mask_region)
 
     def mask_region(self):
         return getattr(self, "_mask_region", QRegion())
 
-    def _show_caption(self):
-        if not self._cap_text:
-            return
-        if self._overlay:
-            self._caption_on = True
-            self._apply_mask()
-            self.update()
-        else:
-            self._position_caption()
-            self._caption.show()
-            if sys.platform != "darwin":
-                self._caption.raise_()
-
-    def _position_caption(self):
-        c = self._caption
-        c.set_text(self._cap_text)
-        hud = self.frameGeometry()
-        w, h = c.width(), c.height()
-        x = hud.left() - w - 8
-        y = hud.center().y() - h // 2
-        g = self._screen_geo()
-        if x < g.left() + 4:
-            x = hud.left()
-            y = hud.top() - h - 6
-        x = max(g.left() + 4, min(x, g.right() - w - 4))
-        y = max(g.top() + 4, min(y, g.bottom() - h - 4))
-        c.move(int(x), int(y))
-
-    def _maybe_hide_caption(self):
-        if not self._hovering:
-            self._hide_caption()
-
-    def _hide_caption(self):
-        if self._overlay:
-            self._caption_on = False
-            self._apply_mask()
-            self.update()
-        elif self._caption is not None:
-            self._caption.hide()
-
-    def enterEvent(self, ev):
-        self._hovering = True
-        self._show_caption()
-        super().enterEvent(ev)
-
-    def leaveEvent(self, ev):
-        self._hovering = False
-        if not self._flash.isActive():
-            self._hide_caption()
-        super().leaveEvent(ev)
-
     def _tick(self):
-        if self._state == "working":
-            self._phase = (time.monotonic() % 3.2) / 3.2
-            self.update()
+        self.update(self._eyes_rect())
 
-    def _halo_color(self):
+    def _eyes_rect(self):
+        big = self._state == "wheel"
+        w = 58 if big else 40
+        return QRect(self._fig.left() + (16 if big else 14), self._fig.top() + 2, w, self._fig.height() - 4)
+
+    def _look(self):
+        now = time.monotonic()
+        breath = 0.5 + 0.5 * math.sin(now * 2.0)
+        if self._state == "wheel":
+            return AMBER, 0.95, 0.75 + 0.25 * breath
         if self._state == "paused":
-            return QColor(COLOR_PAUSED), 70
-        if self._state == "error":
-            return QColor(COLOR_ERROR), 150
-        c = QColor(COLOR_WORKING)
-        a = 60 + int(90 * (0.5 + 0.5 * math.sin(self._phase * 2 * math.pi)))
-        return c, a
+            return BLUE, 0.12, 0.35
+        if now - self._acted < _ACT_S:
+            return GREEN, 1.0, 1.0
+        return RED, 0.75, 0.60 + 0.30 * breath
 
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        fr = self._fig
-        color, alpha = self._halo_color()
-        grad = QRadialGradient(QPointF(fr.center()), fr.width() / 2)
-        inner = QColor(color)
-        inner.setAlpha(alpha)
-        outer = QColor(color)
-        outer.setAlpha(0)
-        grad.setColorAt(0.35, inner)
-        grad.setColorAt(1.0, outer)
+        f = QRectF(self._fig).adjusted(0.75, 0.75, -0.75, -0.75)
+        wheel = self._state == "wheel"
+        edge = QColor(245, 184, 0, 210) if wheel else QColor(239, 68, 68, 200) if self._state == "error" \
+            else QColor(230, 237, 247, 46)
+        p.setPen(QPen(edge, 1.5))
+        p.setBrush(QColor(9, 13, 20, 246))
+        radius = 18 if wheel else f.height() / 2
+        p.drawRoundedRect(f, radius, radius)
+        e = QRectF(self._eyes_rect())
+        tint, open_, power = self._look()
+        paint_eyes(p, e.center().x(), e.center().y(), e.width() - 4, open_, power, tint)
+        x = int(e.right()) + (14 if wheel else 12)
+        w, h = self._words
+        y = int(f.center().y() - h / 2)
+        ink = QColor("#e6edf7")
+        if wheel:
+            fb = QFontMetrics(self._bold)
+            p.setFont(self._bold)
+            p.setPen(QColor(255, 214, 102))
+            p.drawText(QRect(x, y, w, fb.height()), int(Qt.AlignmentFlag.AlignLeft), self._head)
+            p.setFont(self._font)
+            p.setPen(ink)
+            p.drawText(QRect(x, y + fb.height() + 4, w + 2, h), int(Qt.TextFlag.TextWordWrap), self._why)
+        else:
+            p.setFont(self._font)
+            p.setPen(ink)
+            p.drawText(QRect(x, y, w + 4, h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self._line)
+        b = self._button_rect()
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(grad)
-        p.drawEllipse(QRectF(fr))
-        if not self._pix.isNull():
-            if self._state == "paused":
-                p.setOpacity(0.55)
-            p.drawPixmap(int(fr.center().x() - self._pix.width() / 2),
-                         int(fr.center().y() - self._pix.height() / 2), self._pix)
-            p.setOpacity(1.0)
-        if self._overlay and self._caption_on and self._cap_text:
-            paint_caption(p, self._caption_rect(), self._cap_text, self._cap_font, 12)
+        p.setBrush(QColor(245, 184, 0) if wheel else QColor(230, 237, 247, 52 if self._hot else 26))
+        p.drawRoundedRect(QRectF(b), b.height() / 2, b.height() / 2)
+        p.setFont(self._bold)
+        p.setPen(QColor(20, 16, 4) if wheel else ink)
+        p.drawText(b, int(Qt.AlignmentFlag.AlignCenter), self.button_text())
         p.end()
 
-    def _on_figure(self, pos):
-        return (not self._overlay) or self._fig.contains(pos)
+    def _button_rect(self):
+        h = 32 if self._state == "wheel" else 28
+        right = self._fig.right() - (12 if self._state == "wheel" else 8)
+        return QRect(right - self._btn_w + 1, self._fig.center().y() - h // 2 + 1, self._btn_w, h)
 
     def mousePressEvent(self, ev):
-        if ev.button() == Qt.MouseButton.LeftButton and self._on_figure(ev.position().toPoint()):
+        at = ev.position().toPoint()
+        if ev.button() == Qt.MouseButton.LeftButton and self._fig.contains(at):
             self._press_pos = ev.globalPosition().toPoint()
-            self._press_offset = self._press_pos - (
-                self._fig.topLeft() if self._overlay else self.frameGeometry().topLeft())
+            self._press_at = at
+            self._press_offset = self._press_pos - self._rect().topLeft()
             self._dragging = False
         super().mousePressEvent(ev)
 
     def mouseMoveEvent(self, ev):
+        hot = self._button_rect().contains(ev.position().toPoint())
+        if hot != self._hot:
+            self._hot = hot
+            self.update()
         if self._press_pos is not None and (ev.buttons() & Qt.MouseButton.LeftButton):
             here = ev.globalPosition().toPoint()
             if self._dragging or (here - self._press_pos).manhattanLength() > _DRAG_THRESHOLD_PX:
-                self._dragging = True
-                if self._overlay:
-                    self._fig.moveTopLeft(here - self._press_offset)
-                    self._apply_mask()
-                    self.update()
-                else:
-                    self.move(here - self._press_offset)
-                    if self._caption is not None and self._caption.isVisible():
-                        self._position_caption()
+                self._dragging = self._free = True
+                self._put(QRect(here - self._press_offset, self._rect().size()))
         super().mouseMoveEvent(ev)
+
+    def leaveEvent(self, ev):
+        self._hot = False
+        self.update()
+        super().leaveEvent(ev)
 
     def mouseReleaseEvent(self, ev):
         if ev.button() == Qt.MouseButton.LeftButton and self._press_pos is not None:
-            was_drag = self._dragging
-            self._press_pos = None
-            self._dragging = False
+            was_drag, self._press_pos, self._dragging = self._dragging, None, False
             if not was_drag:
-                self.stop_clicked.emit()
+                self._pressed(self._button_rect().adjusted(-6, -10, 8, 10).contains(self._press_at))
         super().mouseReleaseEvent(ev)
 
+    def _pressed(self, on_button):
+        if self._state == "wheel":
+            if on_button:
+                self._state = "working"
+                self._lay_out()
+                self.done_clicked.emit()
+        elif self._state == "paused" and on_button:
+            self.pause_requested.emit(False)
+        else:
+            self.stop_clicked.emit()
+
     def contextMenuEvent(self, ev):
-        if not self._on_figure(ev.pos()):
+        if not self._fig.contains(ev.pos()):
             return
         menu = QMenu(self)
-        if self._paused:
-            a = QAction(self._t("hands.hud_menu_resume"), menu)
-            a.triggered.connect(lambda: self.pause_requested.emit(False))
-        else:
-            a = QAction(self._t("hands.hud_menu_pause"), menu)
-            a.triggered.connect(lambda: self.pause_requested.emit(True))
-        menu.addAction(a)
-        b = QAction(self._t("hands.hud_menu_back"), menu)
-        b.triggered.connect(self.back_requested.emit)
-        menu.addAction(b)
-        menu.addSeparator()
-        s = QAction(self._t("hands.hud_menu_stop"), menu)
-        s.triggered.connect(self.stop_clicked.emit)
-        menu.addAction(s)
+        for label, do in self.menu_actions():
+            a = QAction(label, menu)
+            a.triggered.connect(lambda _c=False, do=do: do())
+            menu.addAction(a)
         menu.exec(ev.globalPos())
 
     def menu_actions(self):
-        return [
-            (self._t("hands.hud_menu_resume") if self._paused else self._t("hands.hud_menu_pause"),
-             lambda: self.pause_requested.emit(not self._paused)),
-            (self._t("hands.hud_menu_back"), self.back_requested.emit),
-            (self._t("hands.hud_menu_stop"), self.stop_clicked.emit),
-        ]
+        first = [] if self._state == "wheel" else [
+            (self._t("hands.hud_menu_resume") if self.paused else self._t("hands.hud_menu_pause"),
+             lambda: self.pause_requested.emit(not self.paused))]
+        return first + [(self._t("hands.hud_menu_back"), self.back_requested.emit),
+                        (self._t("hands.hud_menu_stop"), self.stop_clicked.emit)]
 
     def hideEvent(self, ev):
-        if self._caption is not None:
-            self._caption.hide()
-        self._caption_on = False
-        super().hideEvent(ev)
-
-    def closeEvent(self, ev):
         self._timer.stop()
-        self._flash.stop()
-        if self._caption is not None:
-            self._caption.close()
-        super().closeEvent(ev)
+        super().hideEvent(ev)

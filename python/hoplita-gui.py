@@ -5110,7 +5110,9 @@ class ChatAssistantWindow(QMainWindow):
         hud = getattr(self, "_hud", None)
         if hud is None:
             from hands_hud import HoplitaHud
-            hud = HoplitaHud(self._asset_path("hoplita.png", "hoplita-tray.png"), t=t)
+            hud = HoplitaHud(t=t)
+            hud.done_clicked.connect(lambda: self._hands_post("resume"))
+            hud.placed.connect(lambda r: self._hands_post("hud", r))
             hud.stop_clicked.connect(self._hands_stop)
             hud.pause_requested.connect(self._hands_pause)
             hud.back_requested.connect(self._hands_back)
@@ -5139,14 +5141,20 @@ class ChatAssistantWindow(QMainWindow):
             hud.show_in_corner()
             if self.tray_icon:
                 self.tray_icon.setToolTip(t("hands.tray_tip"))
-        elif et == "hands_action":
+        elif et in ("hands_doing", "hands_action", "hands_wheel", "hands_aside"):
             hud = getattr(self, "_hud", None)
-            if hud is not None:
-                hud.set_action(t("hands.hud_action",
-                                 tool=str(ev.get("tool", "")).replace("hands_", ""),
-                                 target=ev.get("target") or ""))
-                if not hud.paused:
-                    hud.set_state("error" if ev.get("ok") is False else "working")
+            if hud is None:
+                return
+            if et == "hands_aside":
+                hud.aside(*ev["at"])
+            elif et == "hands_wheel":
+                hud.give_wheel(ev.get("why", ""))
+                _play_alert_sound_global()
+            elif et == "hands_doing":
+                hud.set_action(t("hands.do_" + str(ev.get("tool", "")).replace("hands_", ""),
+                                 target=ev.get("target") or ""), acting=True)
+            elif hud.state == "wheel" or not hud.paused:
+                hud.set_state("error" if ev.get("ok") is False else "working")
         elif et == "hands_end":
             self._hands_finish()
 
@@ -5167,13 +5175,13 @@ class ChatAssistantWindow(QMainWindow):
         for title, message in pending:
             self._on_show_alert(title, message)
 
-    def _hands_post(self, action):
+    def _hands_post(self, action, rect=None):
         turn_id = self._hands_turn_id
 
         def _go():
             try:
                 requests.post(f"{self._tab_url()}/agent/hands",
-                              json={"turn_id": turn_id, "action": action}, timeout=5)
+                              json={"turn_id": turn_id, "action": action, "rect": rect}, timeout=5)
             except Exception:
                 pass
         threading.Thread(target=_go, daemon=True).start()
@@ -21433,7 +21441,7 @@ enabled = true
                             self.thread_msg(t("selfcfg.changed", what=", ".join(
                                 f"[{c.get('section', '')}] {c.get('key', '')}"
                                 for c in (ev.get("changes") or []))), "system", keep=True)
-                    elif et in ("hands_begin", "hands_action", "hands_end",
+                    elif et in ("hands_begin", "hands_doing", "hands_action", "hands_wheel", "hands_aside", "hands_end",
                                 "hands_consent"):
                         self.signals.hands_event.emit(tab, ev)
                         if et == "hands_begin":
@@ -21446,6 +21454,8 @@ enabled = true
                                               mark=("✔" if _v else "✖" if _v is False
                                                     else "·")),
                                             "system")
+                        elif et == "hands_wheel":
+                            self.thread_msg("🖐 " + t("hands.hud_your_turn") + ": " + (ev.get("why") or ""), "system")
                         elif et == "hands_end":
                             self.thread_msg(t("hands.end", n=ev.get("actions", 0)),
                                             "system")

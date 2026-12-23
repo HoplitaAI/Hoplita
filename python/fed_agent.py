@@ -344,6 +344,8 @@ _RESULT_CAP = 4000
 _LINE_ORIENTED_TOOLS = {"code_read_smart", "code_read_range", "code_search",
                         "code_index", "code_references", "code_deps",
                         "read_file", "run_command",
+                        "hands_windows", "hands_show", "hands_tree", "hands_click", "hands_drag",
+                        "hands_scroll", "hands_type", "hands_key", "hands_screenshot", "hands_wheel",
                         "git_diff", "git_show", "git_log", "git_status",
                         "read_note"}
 
