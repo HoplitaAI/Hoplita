@@ -157,7 +157,7 @@ Any server that speaks the OpenAI Images API (`/v1/images/generations`, `/v1/ima
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `remote_model` | text | `ask` | `ask` · `allow` · `deny`. What happens when the turn's model is **not** on this machine or your local network (what counts as local is listed under `local_hosts`): with `ask` a dialog asks once per turn, `allow` never asks, `deny` never sends. The screen never leaves silently: unattended turns (cron) and faces that cannot answer are refused and told why. |
+| `remote_model` | text | `ask` | `ask` · `allow` · `deny`. What happens when the turn's model is **not** on this machine or your local network (what counts as local is listed under `local_hosts`): with `ask` a dialog asks once per turn, `allow` never asks, `deny` never sends. The screen never leaves silently: unattended turns (cron) and faces that cannot answer are refused and told why. A child takes its owner's value at birth and whenever its owner changes its model, unless it is set to `deny` there. |
 | `verify` | bool | `true` | After each click, key or text the screen is captured and compared with the capture before, and the model is told whether anything changed (`verified` true/false, or null when nothing could measure it). |
 | `action_delay` | float | `0.4` | Seconds to let the interface settle after an action before verifying. |
 | `screenshot_max_width` | int | `1280` | Captures attached for the model are scaled down to this width. |

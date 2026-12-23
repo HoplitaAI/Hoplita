@@ -3200,7 +3200,7 @@
   "chat.turn_folded": "🗜 Este turno se acercaba a la ventana del modelo (~{est} de {window} tokens): sus {n} mensajes más antiguos se pliegan en un resumen y el turno sigue.",
   "child.model_menu": "Cambiar su modelo…",
   "child.model_title": "El modelo con el que piensa {name}",
-  "child.model_intro": "Tu hijo conserva su memoria y sus herramientas; solo cambia el modelo con el que piensa. Se envía cifrado de extremo a extremo, tu hijo solo lo acepta de ti y lo cambia en su siguiente sincronización (en segundos si está en línea; si no, cuando vuelva).",
+  "child.model_intro": "Tu hijo conserva su memoria y sus herramientas; solo cambia el modelo con el que piensa y, con él, tu regla para enviar la pantalla a un modelo de internet. Se envía cifrado de extremo a extremo, tu hijo solo lo acepta de ti y lo cambia en su siguiente sincronización (en segundos si está en línea; si no, cuando vuelva).",
   "child.model_send": "Enviar",
   "child.model_sent": "Se ha enviado {model} a {name}. Lo cambia en su siguiente sincronización.",
   "child.update_menu": "Actualizarlo",

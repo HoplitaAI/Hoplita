@@ -3200,7 +3200,7 @@
   "chat.turn_folded": "🗜 This turn was near the model's window (~{est} of {window} tokens): its {n} oldest messages are folded into a summary, and the turn goes on.",
   "child.model_menu": "Change its model…",
   "child.model_title": "The model {name} thinks with",
-  "child.model_intro": "Your child keeps its memory and its tools; only the model it thinks with changes. It is sent end-to-end encrypted, your child takes it only from you, and switches at its next sync (in seconds if it is online, when it comes back if not).",
+  "child.model_intro": "Your child keeps its memory and its tools; only the model it thinks with changes, and with it your own rule for sending the screen to a model on the internet. It is sent end-to-end encrypted, your child takes it only from you, and switches at its next sync (in seconds if it is online, when it comes back if not).",
   "child.model_send": "Send",
   "child.model_sent": "{name} was sent {model}. It switches at its next sync.",
   "child.update_menu": "Update it",

@@ -1953,6 +1953,26 @@ def tool_fed_list_contacts():
     }
 
 
+def _my_screen_rule(cfg):
+    v = (cfg.get("HANDS", "remote_model", fallback="") or "ask").strip().lower()
+    return v if v in ("ask", "allow", "deny") else "ask"
+
+
+def _with_screen_rule(text, rule):
+    import configparser
+    import hoplita_llmcfg as llm
+    if rule not in ("ask", "allow", "deny"):
+        return text
+    cfg = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cfg.read_string(text)
+    except configparser.Error:
+        return text
+    if _my_screen_rule(cfg) in ("deny", rule):
+        return text
+    return llm.set_value(text, "HANDS", "remote_model", rule)
+
+
 def _child_kit(model="", base_url="", model_id="", api_key="", search=False):
     import hoplita_llmcfg as llm
     import hoplita_paths as _hp
@@ -1984,7 +2004,7 @@ def _child_kit(model="", base_url="", model_id="", api_key="", search=False):
         api["extra_body"] = extra
     if vision:
         api["vision"] = vision
-    kit = {"v": 1, "api": api,
+    kit = {"v": 1, "api": api, "screen": _my_screen_rule(cfg),
            "language": cfg.get("APP", "language", fallback="en") or "en"}
     if search:
         prov = (cfg.get("SEARCH", "provider", fallback="") or "").strip().lower()
@@ -2073,7 +2093,7 @@ def tool_fed_spawn_child(label="", handle="", model="", base_url="",
     host_win = host_command_windows(handle, server_url, raw)
     out.update({
         "handle": handle,
-        "kit": {"model": kit["api"]["model"],
+        "kit": {"model": kit["api"]["model"], "screen": kit["screen"],
                 "search": (kit.get("search") or {}).get("provider", "")},
         "container_command": cmd,
         "build_command": f"python3 {img.__file__} build",
@@ -2133,6 +2153,10 @@ def _apply_child_kit(kit):
         for k, v in (srch.get("settings") or {}).items():
             text = llm.set_value(text, sec, k, v)
         done.append(f"SEARCH={srch['provider']}")
+    ruled = _with_screen_rule(text, kit.get("screen"))
+    if ruled != text:
+        text = ruled
+        done.append("HANDS.remote_model")
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(text)
@@ -2156,7 +2180,8 @@ def tool_fed_child_model(handle, model="", base_url="", model_id="", api_key="")
     kit, kerr = _child_kit(model, base_url, model_id, api_key, False)
     if kerr:
         return {"error": kerr}
-    r = _send_resource(handle, CHILD_MODEL_TYPE, {"v": 1, "api": kit["api"]})
+    r = _send_resource(handle, CHILD_MODEL_TYPE,
+                       {"v": 1, "api": kit["api"], "screen": kit["screen"]})
     if r.get("error"):
         return r
     online = any(k.get("handle") == handle and k.get("online") for k in kids)
@@ -2265,7 +2290,7 @@ def _collect_child_updates():
         return 0
 
 
-def _apply_child_model(api):
+def _apply_child_model(api, screen=""):
     import hoplita_llmcfg as llm
     import hoplita_paths as _hp
     path = _hp.config_path()
@@ -2277,6 +2302,7 @@ def _apply_child_model(api):
     cfg, _p = llm.read_config(path, restore=False)
     if llm.base_alias(cfg):
         text = llm.set_value(text, "MODELS", "base", "")
+    text = _with_screen_rule(text, screen)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(text)
@@ -2301,11 +2327,11 @@ def _collect_child_models():
             print(f"[FED] refused a model from {sender!r}: this node belongs to "
                   f"{owner or 'nobody'}", file=_sys.stderr)
             continue
-        newest = api
+        newest = (api, (env.get("payload") or {}).get("screen") or "")
     taken = 0
     if newest is not None:
         try:
-            mid = _apply_child_model(newest)
+            mid = _apply_child_model(*newest)
             taken = 1
             _push_share_event({"kind": "model_changed", "model": mid, "peer": owner})
             print(f"[FED] my owner set my model to {mid}", file=_sys.stderr)

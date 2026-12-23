@@ -932,6 +932,9 @@ key). Or from the chat: «give my child alice-server-1 the model fast»
   over it), and its MCP reads its config again: no restart.
 - It switches at its next sync: in seconds if it is online, when it comes back
   if not.
+- With it goes your own rule for sending the screen to a model on the internet
+  (`[HANDS] remote_model`), since nobody is at the child to be asked: allowed
+  on your machine, allowed on the child. A child set to `deny` stays so.
 - Its memory, tools and packs stay as they were.
 - The child holds the key it gets and can spend it.
 
@@ -1030,6 +1033,8 @@ From the chat: «create a container child called video and start it»
 
 - the model's URL, id, key and `extra_body`;
 - your language;
+- your rule for sending the screen to a model on the internet
+  (`[HANDS] remote_model`);
 - optionally, the web search provider and its key.
 
 The kit is sealed with a key derived from the token. The server keeps only the
