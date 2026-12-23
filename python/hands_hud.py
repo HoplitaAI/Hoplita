@@ -8,6 +8,7 @@ from living import paint_eyes, AMBER, BLUE, GREEN, RED
 
 _DRAG_THRESHOLD_PX = 6
 _MARGIN = 24
+_PANEL = 72
 _ACT_S = 0.9
 _WORDS = 380
 
@@ -128,8 +129,9 @@ class HoplitaHud(QWidget):
 
     def _spot(self, corner, w, h):
         a = self._area()
+        edge = _PANEL if self._overlay else _MARGIN
         x = a.left() + _MARGIN if corner[1] == "l" else a.right() + 1 - w - _MARGIN
-        y = a.top() + _MARGIN if corner[0] == "t" else a.bottom() + 1 - h - _MARGIN
+        y = a.top() + edge if corner[0] == "t" else a.bottom() + 1 - h - edge
         return QRect(x, y, w, h)
 
     def _rect(self):
@@ -161,7 +163,7 @@ class HoplitaHud(QWidget):
             self.placed.emit(now)
 
     def show_in_corner(self):
-        self._free, self._corner, self._last_rect = False, "br", None
+        self._free, self._corner, self._last_rect = False, self._corners()[0], None
         if self._overlay:
             scr = QApplication.primaryScreen()
             self.setGeometry(scr.geometry() if scr else QRect(0, 0, 1280, 800))
@@ -171,9 +173,12 @@ class HoplitaHud(QWidget):
         self._timer.start(50)
         self._lay_out()
 
+    def _corners(self):
+        return ("bl", "tl", "tr") if self._overlay else ("br", "bl", "tr", "tl")
+
     def aside(self, x, y):
         w, h = self._rect().width(), self._rect().height()
-        self._corner = max(("br", "bl", "tr", "tl"),
+        self._corner = max(self._corners(),
                            key=lambda c: (self._spot(c, w, h).center() - self._pt(x, y)).manhattanLength())
         self._free, self._last_rect = False, None
         self._lay_out()
