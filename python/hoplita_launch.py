@@ -10,8 +10,12 @@ LOG = os.path.join(HERE, "mcp.log" if sys.platform.startswith("linux")
                    else "hoplita-mcp.log")
 
 _interp = sys.executable
+_venv = os.path.join(HERE, "venv")
+_own_py = os.path.join(_venv, *(("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")))
+if sys.platform != "darwin" and os.path.exists(_own_py) and os.path.realpath(sys.prefix) != os.path.realpath(_venv):
+    _interp = _own_py
 if os.name == "nt":
-    _pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    _pyw = os.path.join(os.path.dirname(_interp), "pythonw.exe")
     if os.path.exists(_pyw):
         _interp = _pyw
 _server_interp = _interp
