@@ -1,5 +1,7 @@
 import sys
 
+from PyQt6.QtCore import QObject, QTimer, pyqtSlot
+
 _MAC_CODES = {
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
     "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
@@ -87,7 +89,6 @@ class MacKey:
 
     @staticmethod
     def _fire(which):
-        from PyQt6.QtCore import QTimer
         key = MacKey._made.get(which)
         if key is not None:
             QTimer.singleShot(0, key.pressed)
@@ -101,6 +102,94 @@ class MacKey:
             self._ref = None
 
 
+class PlasmaKey(QObject):
+
+    SERVICE, ROOT = "org.kde.kglobalaccel", "/kglobalaccel"
+    PRESENT, OURS = 2, 4
+
+    def __init__(self, pressed, name, title):
+        super().__init__()
+        self.pressed, self.real = pressed, ""
+        self.ident = ["hoplita", name, "HOPLITA", title]
+        self._heard = False
+
+    @classmethod
+    def here(cls):
+        try:
+            from PyQt6.QtDBus import QDBusConnection
+            from PyQt6.QtGui import QGuiApplication
+            if not QGuiApplication.platformName().lower().startswith(("wayland", "xcb")):
+                return False
+            there = QDBusConnection.sessionBus().interface()
+            return there is not None and bool(there.isServiceRegistered(cls.SERVICE).value())
+        except Exception:
+            return False
+
+    def _call(self, method, *args, path="", face="org.kde.KGlobalAccel"):
+        from PyQt6.QtDBus import QDBusConnection, QDBusMessage
+        m = QDBusMessage.createMethodCall(self.SERVICE, path or self.ROOT, face, method)
+        m.setArguments(list(args))
+        got = QDBusConnection.sessionBus().call(m, timeout=3000)
+        if got.type() == QDBusMessage.MessageType.ErrorMessage:
+            raise RuntimeError(got.errorMessage())
+        return got.arguments()
+
+    @staticmethod
+    def _typed(value, kind):
+        from PyQt6.QtCore import QMetaType
+        from PyQt6.QtDBus import QDBusArgument
+        out = QDBusArgument()
+        if kind == "ints":
+            out.beginArray(QMetaType(QMetaType.Type.Int.value))
+            for v in value:
+                out.add(v, QMetaType.Type.Int.value)
+            out.endArray()
+        else:
+            out.add(value, {"words": QMetaType.Type.QStringList, "uint": QMetaType.Type.UInt}[kind].value)
+        return out
+
+    def register(self, text):
+        if not parse(text):
+            return "not a key"
+        from PyQt6.QtCore import QSettings
+        from PyQt6.QtDBus import QDBusConnection
+        from PyQt6.QtGui import QKeySequence
+        words_ = "+".join({"cmd": "Meta"}.get(p, p) for p in (*parse(text)[0], parse(text)[1]))
+        code = QKeySequence(words_)[0].toCombined()
+        kept, spot = QSettings("hoplita", "hoplita"), f"key/{self.ident[1]}"
+        flags = self.PRESENT | (0 if kept.value(spot) == text else self.OURS)
+        try:
+            who = self._typed(self.ident, "words")
+            self._call("doRegister", who)
+            got = self._call("setShortcut", who, self._typed([code], "ints"), self._typed(flags, "uint"))
+            real = [k for k in (got[0] if got else []) or [] if k]
+            if not real:
+                return "another program has it, or it was cleared in the system's settings"
+            path = self._call("getComponent", self.ident[0])[0]
+            path = path.path() if hasattr(path, "path") else str(path)
+            if not self._heard:
+                self._heard = QDBusConnection.sessionBus().connect(
+                    self.SERVICE, path, "org.kde.kglobalaccel.Component", "globalShortcutPressed", self._on)
+        except Exception as e:
+            return str(e)
+        kept.setValue(spot, text)
+        self.real = QKeySequence(int(real[0])).toString()
+        return "" if self._heard else "its presses cannot be heard"
+
+    @pyqtSlot(str, str, "qlonglong")
+    def _on(self, _component, action, _at):
+        if action == self.ident[1]:
+            QTimer.singleShot(0, self.pressed)
+
+    def release(self):
+        if self.real:
+            self.real = ""
+            try:
+                self._call("setInactive", self._typed(self.ident, "words"))
+            except Exception as e:
+                print(f"[KEY] {e}", file=sys.stderr)
+
+
 def take(key, text, name):
     if key is None:
         return
@@ -111,5 +200,7 @@ def take(key, text, name):
             print(f"[KEY] {name} = {text} could not be taken: {why}", file=sys.stderr)
 
 
-def make(pressed):
-    return MacKey(pressed) if sys.platform == "darwin" else None
+def make(pressed, name, title):
+    if sys.platform == "darwin":
+        return MacKey(pressed)
+    return PlasmaKey(pressed, name, title) if sys.platform.startswith("linux") and PlasmaKey.here() else None

@@ -239,11 +239,11 @@ class Asker:
         self.running = False
         self.seen = False
         import global_key
-        self.key = global_key.make(self.call)
+        self.key = global_key.make(self.call, "ask", t("tray.ask"))
         self.listen()
 
     def key_text(self):
-        return (self.win.config.get("APP", "ask_key", fallback="ctrl+alt+h") or "").strip()
+        return (self.win.config.get("APP", "ask_key", fallback="ctrl+alt+j") or "").strip()
 
     def listen(self):
         import global_key
@@ -258,7 +258,7 @@ class Asker:
             b.consented.connect(self._consented)
         if self.key is not None:
             import global_key
-            self.bar.key = global_key.words(self.key_text())
+            self.bar.key = getattr(self.key, "real", "") or global_key.words(self.key_text())
         return self.bar
 
     def call(self):

@@ -44,12 +44,12 @@ class Boards:
     def __init__(self, win, t):
         self.win, self.t, self.window = win, t, None
         import global_key
-        self.key = global_key.make(self.call)
+        self.key = global_key.make(self.call, "board", t("tray.board"))
         self.listen()
 
     def listen(self):
         import global_key
-        global_key.take(self.key, (self.win.config.get("APP", "board_key", fallback="ctrl+alt+b") or "").strip(), "board_key")
+        global_key.take(self.key, (self.win.config.get("APP", "board_key", fallback="") or "").strip(), "board_key")
 
     def call(self):
         if self.window is not None:

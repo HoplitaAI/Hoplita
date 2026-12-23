@@ -3,8 +3,8 @@
 language = en
 effects = true
 hoplite = alive
-ask_key = ctrl+alt+h
-board_key = ctrl+alt+b
+ask_key = ctrl+alt+j
+board_key =
 log_tools_to_notes = true
 
 quit_stops_mcp = true
