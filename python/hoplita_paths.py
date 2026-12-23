@@ -88,3 +88,25 @@ def keep_running_on_errors(log="hoplita-gui.log", cap=1_000_000):
     sys.excepthook = write
     threading.excepthook = lambda a: a.exc_type is not SystemExit and write(
         a.exc_type, a.exc_value, a.exc_traceback)
+
+
+def take_the_shells_path():
+    import sys
+    if sys.platform != "darwin":
+        return
+    have = [d for d in os.environ.get("PATH", "").split(":") if d]
+    if set(have) - {"/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin"}:
+        return
+    mark = "__HOPLITA_PATH__"
+    for flags, wait in (("-lic", 5), ("-lc", 3)):
+        try:
+            out = subprocess.run([os.environ.get("SHELL") or "/bin/zsh", flags, f"printf '{mark}%s{mark}' \"$PATH\""],
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                                 timeout=wait, start_new_session=True).stdout
+        except Exception:
+            continue
+        got = out.split(mark)
+        if len(got) >= 3 and "/" in got[1]:
+            theirs = [d for d in got[1].split(":") if d.startswith("/")]
+            os.environ["PATH"] = ":".join(dict.fromkeys(theirs + have))
+            return

@@ -113,8 +113,12 @@ class PTYBackend:
             env = os.environ.copy()
             env["TERM"] = "xterm-256color"
             env["COLORTERM"] = "truecolor"
-            env["LANG"] = env.get("LANG", "en_US.UTF-8")
-            env["PS1"] = r"\u@\h:\w\$ "
+            if not env.get("LANG"):
+                env["LANG"] = "en_US.UTF-8"
+                if env.get("LC_CTYPE") in ("C.UTF-8", "C.utf8", "UTF-8"):
+                    del env["LC_CTYPE"]
+            env["PS1"] = ("%n@%m:%~%# " if os.path.basename(shell[0]) == "zsh"
+                          else r"\u@\h:\w\$ ")
             env["BASH_SILENCE_DEPRECATION_WARNING"] = "1"
             for k in list(env.keys()):
                 if k.startswith("HOPLITA_VAULT_PASSWORD"):
@@ -448,8 +452,8 @@ class TerminalBridge(QObject):
 
     @pyqtSlot()
     def ready(self):
-        self._js_ready = True
         with self._buffer_lock:
+            self._js_ready = True
             for chunk in self._buffer:
                 self.sent += 1
                 self.output.emit(chunk)
@@ -457,11 +461,11 @@ class TerminalBridge(QObject):
 
     def push_output(self, data):
         text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
-        if self._js_ready:
-            self.sent += 1
-            self.output.emit(text)
-        else:
-            with self._buffer_lock:
+        with self._buffer_lock:
+            if self._js_ready:
+                self.sent += 1
+                self.output.emit(text)
+            else:
                 self._buffer.append(text)
 
 
@@ -600,6 +604,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             with self._capture_lock:
                 for cap in self._captures:
                     cap["buffer"] += text
+            self.bridge.push_output(data)
             with self._out_cond:
                 o = self._out
                 o["log"] += text
@@ -610,7 +615,6 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
                 o["seq"] += 1
                 o["at"] = time.time()
                 self._out_cond.notify_all()
-            self.bridge.push_output(data)
 
         try:
             self.pty.start(on_output)
@@ -629,9 +633,20 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             html_path = cache_dir / "terminal.html"
             html_path.write_text(TERMINAL_HTML, encoding="utf-8")
             self.load(QUrl.fromLocalFile(str(html_path)))
+            self._keep_drawing()
         except RuntimeError as e:
             print(f"[TERMINAL] ❌ _ensure_assets failed: {e}", file=sys.stderr)
             self._show_error(str(e))
+
+    def hideEvent(self, ev):
+        super().hideEvent(ev)
+        self._keep_drawing()
+
+    def _keep_drawing(self):
+        try:
+            self.page().setVisible(True)
+        except RuntimeError:
+            pass
 
     def _show_error(self, msg):
         esc = msg.replace("<", "&lt;").replace(">", "&gt;")
@@ -644,9 +659,31 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
     @staticmethod
     def _as_one_line(command):
         if "\n" not in command.strip():
-            return command
+            return "eval '" + command.replace("'", "'\\''") + "'"
         blob = base64.b64encode(command.encode()).decode()
         return f'eval "$(printf %s {blob} | base64 -d)"'
+
+    TTY_LINE_BYTES = 900
+
+    def _wait_to_type(self, line, deadline):
+        impl = getattr(self.pty, "_impl", None)
+        if len(line.encode()) < self.TTY_LINE_BYTES or not impl or impl[0] != "unix":
+            return
+        import termios
+        resting = None
+        while time.time() < deadline and self.pty.alive:
+            try:
+                if not termios.tcgetattr(impl[1])[3] & termios.ICANON:
+                    return
+            except (OSError, termios.error):
+                return
+            if self.foreground() != "":
+                resting = None
+            elif resting is None:
+                resting = time.time()
+            elif time.time() - resting > 1:
+                return
+            time.sleep(0.05)
 
     def execute_for_llm(self, command, timeout=60):
         if not self.pty.alive:
@@ -663,12 +700,14 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         with self._capture_lock:
             self._captures.append(cap)
         sent = self._as_one_line(command)
+        line = (f"printf '%s\\n' '{start}'; {sent}; "
+                f"printf '%s_%s_%s\\n' '{marker}' \"$?\" '{marker}'\n")
+        deadline = time.time() + timeout
+        self._wait_to_type(line, deadline)
         self.mark_typed()
-        self.pty.write(f"printf '%s\\n' '{start}'; {sent}; "
-                       f"printf '%s_%s_%s\\n' '{marker}' \"$?\" '{marker}'\n")
+        self.pty.write(line)
 
         marker_pat = re.compile(rf"{re.escape(marker)}_(-?\d+)_{re.escape(marker)}")
-        deadline = time.time() + timeout
         exit_code = -1
         while time.time() < deadline:
             time.sleep(0.1)
@@ -695,7 +734,10 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
         lines = raw[i + 1:]
         out = []
         for ln in lines:
-            if marker_pat.search(ln):
+            m = marker_pat.search(ln)
+            if m:
+                if m.start():
+                    out.append(ln[:m.start()])
                 break
             if marker in ln or _OTHER_MARK_RE.search(ln):
                 continue
@@ -734,6 +776,19 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
             return os.path.basename(out.strip()) or "?"
         except Exception:
             return "?"
+
+    def at_prompt(self):
+        if self.foreground() != "":
+            return False
+        impl = getattr(self.pty, "_impl", None)
+        cmd = self.shell_cmd[0] if isinstance(self.shell_cmd, list) else self.shell_cmd
+        if not impl or impl[0] != "unix" or os.path.basename(cmd) not in ("bash", "zsh", "fish"):
+            return True
+        import termios
+        try:
+            return not termios.tcgetattr(impl[1])[3] & termios.ICANON
+        except (OSError, termios.error):
+            return True
 
     def _screen_on_gui(self, box):
         def done(v):

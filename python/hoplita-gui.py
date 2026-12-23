@@ -6401,7 +6401,7 @@ enabled = true
         seq, at = w.output_state()
         if time.time() - at < self._TERM_SETTLE_S or not w.spoke_since_typed():
             return False
-        return w.foreground() == ""
+        return w.at_prompt()
 
     def _term_until(self, e, text, still, most, speak=None, quiet=False, text_from=None,
                     seen_sig=None):
@@ -6413,7 +6413,7 @@ enabled = true
         ended = False
         settle_ok = not (text or still or speak is not None) or not self._term_settled(w)
         if isinstance(speak, int) and not text and not still \
-                and w.foreground() == "" and not w.alt_screen() \
+                and w.at_prompt() and not w.alt_screen() \
                 and not w.spoke_after(speak):
             self._tls.term_ended = True
             self._tls.term_printing = False
@@ -6437,7 +6437,7 @@ enabled = true
                     w.alt_screen() and w.screen_shows(text))
                 if not met and text_from is not None \
                         and time.time() - at >= self._TERM_SETTLE_S \
-                        and w.spoke_after(text_from) and w.foreground() == "":
+                        and w.spoke_after(text_from) and w.at_prompt():
                     time.sleep(self._TERM_LAST_WORDS_S)
                     met = w.has_printed_after(text_from, text)
                     ended = not met
@@ -23302,8 +23302,9 @@ def main():
     parser = argparse.ArgumentParser(description="HOPLITA Harness, the window")
     parser.add_argument("-s", "--solo", action="store_true", help="No system tray")
     args = parser.parse_args()
-    from hoplita_paths import keep_running_on_errors
+    from hoplita_paths import keep_running_on_errors, take_the_shells_path
     keep_running_on_errors()
+    take_the_shells_path()
     print(f"🖥 Platform: {platform.system()}")
     os.environ.setdefault("QT_LOGGING_RULES", "qt.text.font.db=false")
 

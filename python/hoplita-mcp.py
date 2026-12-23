@@ -22307,6 +22307,9 @@ if __name__ == "__main__":
             print(f"Could not install the browser: {_e}")
         sys.exit(0)
 
+    import hoplita_paths
+    hoplita_paths.take_the_shells_path()
+
     def _t0(key, **kw):
         try:
             from hoplita_i18n import t as _tt
