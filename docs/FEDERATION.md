@@ -904,11 +904,12 @@ contact with presence. Its trust is `open` both ways, because it is yours. Chat:
 - a CRON job with target `child:alice-server-1`. Such a job fires only while the
   child is online.
 
-**Give it folders.** Sharing works as with any contact (5.1). The child has no
-GUI to press **Accept**, so tell it to accept:
-
-- in a session: «accept the folder recipes from alice», or
-- on the child machine: `hoplita-cli "accept the folder recipes from alice"`.
+**Give it folders, projects and code.** Sharing works as with any contact
+(5.1). The child has nobody to press **Accept**, so what its owner shares with it
+goes in by itself, once the owner's signature on it is checked. Code lands in
+`projects/<name>` of the child's data folder. A permission set on the child for
+its owner wins over this, and a folder or project whose name it already has waits.
+What any other contact shares with a child waits too.
 
 **Emancipate a pack to it.**
 

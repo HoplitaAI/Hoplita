@@ -1115,10 +1115,14 @@ class MacAxBackend:
                 self._scale = 1.0
         return self._scale or 1.0
 
-    def _onscreen_pids(self, exclude):
+    def _all_pids(self, exclude):
+        here = self._onscreen_pids(exclude)
+        return here + self._onscreen_pids(set(exclude) | {p for p, _n in here}, anywhere=True)
+
+    def _onscreen_pids(self, exclude, anywhere=False):
         cf, cg = self._cf, self._cg
         seen, out = set(), []
-        arr = cg.CGWindowListCopyWindowInfo(1 | 16, 0)
+        arr = cg.CGWindowListCopyWindowInfo(16 if anywhere else 1 | 16, 0)
         if not arr:
             return out
         try:
@@ -1209,22 +1213,24 @@ class MacAxBackend:
 
     def windows(self, session, exclude):
         out = []
-        for pid, app_name in self._onscreen_pids(exclude):
+        for pid, app_name in self._all_pids(exclude):
             app = self._app(pid)
             if not app:
                 continue
             title_app = self._text_attr(app, "AXTitle") or app_name
             in_front = bool(self._attr(app, "AXFrontmost"))
-            for w in self._attr(app, "AXWindows") or []:
-                if not isinstance(w, int):
-                    continue
+            here = [w for w in self._attr(app, "AXWindows") or [] if isinstance(w, int)]
+            main = self._attr(app, "AXMainWindow")
+            keys = {self.key_of(w) for w in here}
+            away = [main] if isinstance(main, int) and self.key_of(main) not in keys else []
+            for w in here + away:
                 role = self._role(w)
                 states = self._states(w)
                 wid = session.id_of("w", self.key_of(w), w)
                 out.append({"id": wid, "app": title_app, "pid": pid,
                             "title": self._text_attr(w, "AXTitle"), "role": role,
                             "active": in_front and "active" in states,
-                            "minimized": "iconified" in states,
+                            "minimized": "iconified" in states, "away": w in away,
                             "extents": self._extents(w)})
         return out
 
@@ -2249,7 +2255,8 @@ class Hands:
             ext = a["extents"]
             rect = ext if ext and (ext[0] or ext[1] or session_type() != "wayland") else None
             got[a["id"]] = {"id": a["id"], "app": a["app"], "title": a["title"], "pid": a["pid"], "active": a["active"],
-                            "minimized": a["minimized"], "desktop": "", "here": not a["minimized"], "rect": rect,
+                            "minimized": a["minimized"], "desktop": "",
+                            "here": not a["minimized"] and not a.get("away"), "rect": rect,
                             "wm": "", "order": 0, "acc": session.windows.get(a["id"])}
         session.open = got
         return got
@@ -2294,7 +2301,7 @@ class Hands:
                 d["minimized"] = True
             if w["desktop"]:
                 d["desktop"] = w["desktop"]
-            if w["wm"] and not w["here"] and not w["minimized"]:
+            if not w["here"] and not w["minimized"]:
                 d["on_screen"] = False
             tabs = self._tabs(w["acc"]) if w["acc"] is not None else []
             if len(tabs) > 1:

@@ -100,10 +100,43 @@ def panel_in_front(widget, take_keys=True):
 
 def on_every_space(widget):
     import ctypes
-    _lib, send = _objc()
+    from PyQt6.QtCore import QEventLoop, Qt, QTimer
+    from PyQt6.QtWidgets import QApplication
+    lib, send = _objc()
     win = send(int(widget.winId()), "window")
-    if win:
-        send(win, "setCollectionBehavior:", 1 | (1 << 4) | (1 << 8), types=(ctypes.c_ulong,), gives=None)
+
+    def where(spaces):
+        send(win, "setCollectionBehavior:", spaces, types=(ctypes.c_ulong,), gives=None)
+    everywhere, here = 1 | (1 << 4) | (1 << 8), (1 << 1) | (1 << 8)
+    if not win:
+        return
+    where(everywhere)
+    app = send(lib.objc_getClass(b"NSApplication"), "sharedApplication")
+    ours = QApplication.activeWindow()
+    if widget.isVisible() or (ours is not None and not ours.windowFlags() & Qt.WindowType.WindowStaysOnTopHint) \
+            or send(app, "activationPolicy", gives=ctypes.c_long) != 0:
+        return
+
+    def icon(policy):
+        send(app, "setActivationPolicy:", policy, types=(ctypes.c_long,), gives=ctypes.c_bool)
+    icon(1)
+    turn = QEventLoop()
+    QTimer.singleShot(80, turn.quit)
+    turn.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+
+    def there(tries=10, settled=False):
+        seen = send(win, "isOnActiveSpace", gives=ctypes.c_bool)
+        if not widget.isVisible() or not tries or (seen and settled):
+            icon(0)
+            return
+        if seen:
+            where(everywhere)
+        else:
+            send(win, "orderOut:", None, types=(ctypes.c_void_p,), gives=None)
+            where(here)
+            send(win, "orderFrontRegardless", gives=None)
+        QTimer.singleShot(200, lambda: there(tries - 1, seen))
+    QTimer.singleShot(200, there)
 
 
 def has_keys(widget):

@@ -1049,6 +1049,22 @@ def code_autopush(path):
         pass
 
 
+def _take_owner_code():
+    boss = my_owner()
+    if not boss:
+        return
+    import hoplita_paths as _hp
+    for _i, sender, p in _code_fetch_type("code_offer"):
+        name = str(p.get("project") or "")
+        if sender != boss or name.startswith(".") or name != os.path.basename(name) or "\\" in name:
+            continue
+        dest = os.path.join(_hp.hoplita_base(), "projects", name)
+        if os.path.exists(dest):
+            continue
+        r = tool_fed_accept_code(boss, name, dest)
+        print(f"[CODE] '{name}', offered by the owner: {r.get('error') or 'accepted into ' + dest}", file=_sys.stderr)
+
+
 def _code_engine_tick():
     try:
         if _code_projects():
@@ -4614,6 +4630,7 @@ def _process_share_offers():
         contacts = []
     perms_by = {h: (t.get("permissions") or {})
                 for h, t in _signed_trust_of(store, server_url, token, contacts).items()}
+    boss = my_owner()
     for f in pend:
         owner = f.get("with")
         fid = f.get("folder_id")
@@ -4621,7 +4638,8 @@ def _process_share_offers():
         if not owner or not fid:
             continue
         rtype = "proyectos" if f.get("kind", "folder") == "project" else "notas"
-        level = ((perms_by.get(owner) or {}).get(rtype) or {}).get("level") or "review"
+        level = ((perms_by.get(owner) or {}).get(rtype) or {}).get("level") \
+            or ("auto" if boss and owner == boss else "review")
         if level == "auto":
             if not _offer_grant_ok(store, server_url, token, f):
                 continue
@@ -4632,6 +4650,9 @@ def _process_share_offers():
                 fed.server_accept_folder(server_url, token, owner, fid)
                 _code_meta(f"share_origin:{_kind}:{fname}", owner)
                 if rtype == "proyectos":
+                    todo = _todo()
+                    if todo is not None and fname not in todo.get_projects():
+                        todo.add_project(fname)
                     tool_fed_project_pull(fname)
                 else:
                     tool_fed_folder_pull(fname)
@@ -4662,6 +4683,11 @@ def _sync_loop(interval):
                         _process_share_offers()
                     except Exception:
                         pass
+                    if _has("code_offer"):
+                        try:
+                            _take_owner_code()
+                        except Exception as e:
+                            print(f"[CODE] the owner's offer was not taken: {e}", file=_sys.stderr)
                     if _has(prefix="code_"):
                         _code_engine_tick()
                     try:

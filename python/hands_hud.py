@@ -2,6 +2,7 @@ from PyQt6.QtCore import Qt, QTimer, QRect, QRectF, pyqtSignal
 from PyQt6.QtGui import (QPainter, QColor, QAction, QFont, QFontMetrics, QPen, QRegion, QGuiApplication)
 from PyQt6.QtWidgets import QWidget, QMenu, QApplication
 import math
+import sys
 import time
 
 import every_desktop
@@ -173,6 +174,9 @@ class HoplitaHud(QWidget):
             self.showFullScreen()
         else:
             self.show()
+            if sys.platform == "darwin":
+                import mac_dialogs
+                mac_dialogs.panel_in_front(self, take_keys=False)
         self._timer.start(50)
         self._lay_out()
 
