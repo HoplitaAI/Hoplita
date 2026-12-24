@@ -268,6 +268,7 @@ class Away(QObject):
         except (TypeError, ValueError):
             self.here = time.time()
         self._kept = 0.0
+        self._gathered = (0.0, 0.0)
         self._clock = QTimer(self)
         self._clock.setInterval(2000)
         self._clock.timeout.connect(self.look)
@@ -301,8 +302,14 @@ class Away(QObject):
         self.turns = [r for r in self.turns if r["go"] != ("tab", tab["id"])]
         self.turns.append(turn_of(tab, ctx, lines, time.time()))
 
+    def add(self, rows):
+        self.turns += rows
+        if rows and time.time() - self._gathered[1] < 120:
+            self.gather(*self._gathered)
+
     def gather(self, left, now):
         win = self.win
+        self._gathered = (left, now)
 
         def work():
             return (jobs_since(win.cron_manager.get_jobs(), left, now)

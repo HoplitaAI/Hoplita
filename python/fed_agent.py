@@ -2432,7 +2432,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     _resume_chased = False
     _look_asked = set()
     _look_asks = 0
-    _orig_request = (user_message or "").strip()
+    _opening = str((messages[-1] if messages else {}).get("content") or "").lstrip()
+    _own_errand = _opening.startswith(HARNESS_TAGS) and not user_said(messages[-1])
+    _orig_request = (goal or _opening.partition("\n")[2].strip()) if _own_errand else (user_message or "").strip()
     if not _orig_request:
         for _m in reversed(messages):
             _said = user_said(_m)
@@ -2850,7 +2852,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                         "transcript": messages[_turn_base:]}
             if _resume_original is not None:
                 if not (_real_tools(tool_trace) > _resume_snapshot):
-                    reply = _resume_original
+                    reply = "\n\n".join([_resume_original.strip()] + ([reply.strip()] if _own_errand else []))
                     emit({"event": "resume_chase_ignored", "iterations": iteration})
                 _resume_original = None
                 _resume_chase_at = -1
@@ -2971,7 +2973,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                         break
                 if not _latest and _tail:
                     _latest = _tail[-1].split(": ", 1)[-1]
-            if len(_tail) > 1:
+            if _own_errand:
+                _req = _orig_request
+            elif len(_tail) > 1:
                 _prev = 0
                 for _k in range(len(_tail) - 2, -1, -1):
                     if _tail[_k].startswith("user: "):
@@ -3778,7 +3782,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     _rec = render_turn_record(tool_trace, qa_verdicts,
                               failed="iteration limit reached")
     emit({"event": "iteration_limit", "iterations": max_it,
-          "turn_record": _rec})
+          "turn_record": _rec, "transcript": messages[_turn_base:]})
     return {"reply": f"{NO_REPLY_MARKS[2]} without concluding. "
                      "Check the tool trace or rephrase.]",
             "tool_trace": tool_trace, "iterations": max_it,

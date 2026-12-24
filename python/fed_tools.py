@@ -4425,6 +4425,7 @@ def tool_fed_shared_overview():
                             "kind": "local_child"}
                            for p in hoplita_children.load_all()],
             "children": [{"handle": c.get("handle"),
+                          "online": bool(c.get("online")),
                           "status": c.get("status")} for c in children]}
 
 
@@ -4978,6 +4979,7 @@ def _turn_stop_probe():
 def _push_session_event(peer, direction, ev):
     with _SESSION_EVENTS_LOCK:
         _SESSION_EVENTS.append({"peer": peer, "direction": direction, "event": ev})
+        del _SESSION_EVENTS[:-20_000]
 
 
 def _push_inbound_session_event(peer, ev):
@@ -4985,7 +4987,11 @@ def _push_inbound_session_event(peer, ev):
 
 
 def _push_outbound_session_event(peer, ev):
-    _session_chat_event(peer, ev)
+    if ev.get("talk"):
+        import talk_owner
+        talk_owner.heard(peer, ev)
+    else:
+        _session_chat_event(peer, ev)
     _push_session_event(peer, "out", ev)
 
 
@@ -5538,10 +5544,13 @@ def start_outbound_session(peer, message):
         _threading.Thread(target=_local_worker, daemon=True,
                           name=f"child-{peer}").start()
         return {"ok": True, "local": True}
+    import talk_owner
+    conv = talk_owner.conv_for(peer)
     with _OUTBOUND_LOCK:
         orig = _OUTBOUND_ORIGINATORS.get(peer)
     if orig is not None and orig.is_alive():
         try:
+            orig.extra["conv"] = conv
             orig.send_turn(message, history=hist)
             return {"ok": True}
         except Exception as e:
@@ -5550,7 +5559,8 @@ def start_outbound_session(peer, message):
     print(f"[SESSION-OUT] opening outbound session → {peer!r} "
           f"(msg {len(message or '')} chars)", file=_sys.stderr)
     o = fed_session.SessionOriginator(
-        peer, on_event=lambda ev, _p=peer: _push_outbound_session_event(_p, ev))
+        peer, on_event=lambda ev, _p=peer: _push_outbound_session_event(_p, ev),
+        extra={"conv": conv})
     _register_outbound_originator(peer, o)
 
     def worker():
@@ -5594,6 +5604,9 @@ def close_inbound_session(peer):
 
 
 def stop_outbound_session(peer):
+    import talk_owner
+    if talk_owner.close(peer):
+        return {"ok": True, "still": True}
     _session_chat_end(peer)
     with _OUTBOUND_LOCK:
         orig = _OUTBOUND_ORIGINATORS.get(peer)
@@ -5691,6 +5704,8 @@ def _serialized_incoming_turn(env, get_trust, approver, sink):
     if peer and peer == _me:
         return fed_session.handle_incoming_turn(env, get_trust, approver, sink)
     lk = _turn_lock(peer)
+    if peer and peer == my_owner():
+        return fed_session.handle_incoming_turn(env, get_trust, approver, sink, turn_lock=lk)
     if lk.locked():
         print(f"[SESSION-IN] {peer!r} busy → this turn waits its place in line",
               file=_sys.stderr)

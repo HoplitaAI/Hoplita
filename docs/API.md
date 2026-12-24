@@ -658,6 +658,16 @@ vault (identity and keys) lives there.
   is on the server. Only turns the other side's agent got to run are added
   to the chat: a message that never left, waited unanswered or was stopped
   before it got there is not.
+- **A child that keeps the conversation** (FEDERATION.md, 7b). For the
+  window: `POST /agent/talk/scan {peer?}` brings up to date the conversations
+  still open on your children (or on that one) and announces each as a
+  `talk_open` session event; `POST /agent/talk/keep {peer, text, hours, tokens}`
+  has the child work on that objective by itself (0, no limit); `POST
+  /agent/talk/stop {peer}` stops it and what it is running. On the child, which
+  its owner alone reaches through `/child/<handle>/talk/…`: `GET
+  /talk/state?after=<n>&conv=<id>` → `{talk, turns, more, events}`, and `POST`
+  `/talk/follow {sid}`, `/talk/keep {text, hours, tokens}`, `/talk/stop`,
+  `/talk/end`.
 - `POST /agent/session-stop {peer}` cuts an outbound session and ends its
   conversation: the next message starts a new saved chat;
   `POST /agent/session-close-inbound {peer}` closes an inbound one (the
@@ -862,6 +872,7 @@ above lists the calls of this machine's own lent models in flight
 
 **Federated sessions** — `POST /agent/session-send` · `POST /agent/session-chat-open` · `POST /agent/session-inject` ·
 `POST /agent/session-stop` · `POST /agent/session-close-inbound` ·
+`POST /agent/talk/scan` · `POST /agent/talk/keep` · `POST /agent/talk/stop` ·
 `GET /agent/session-events` · `GET /agent/pending-approvals` ·
 `POST /agent/resolve-approval` · `POST /fed/contact-verified` (see above).
 

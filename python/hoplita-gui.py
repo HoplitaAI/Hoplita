@@ -2237,7 +2237,7 @@ _GUI_CMDS = set(_CMD_USAGE) | _CMD_NO_ARGS
 _STOPPED_REPLY = "[The user stopped the task before it was completed.]"
 
 CRON_TAB_ID = "cron"
-BG_EVENT_PREFIX = "[BACKGROUND EVENT]"
+from hoplita_background import EVENT_PREFIX as BG_EVENT_PREFIX
 
 
 def _canon_cmd(msg):
@@ -2866,6 +2866,7 @@ class ChatAssistantWindow(QMainWindow):
                 self._fed_cache = res
                 self._populate_cron_targets()
                 self._share_invites_from_cache(res)
+                self.talks.children(res.get("children"))
                 print(f"[FED-CACHE] ✓ {len(res.get('folders', {}))} folder(s), "
                       f"{len(res.get('projects', {}))} project(s), "
                       f"{len(res.get('contacts', []))} contact(s)")
@@ -2984,6 +2985,8 @@ class ChatAssistantWindow(QMainWindow):
             return
         self._sessions_closed.discard(f"green:{peer}")
         tid = self._ensure_green_tab(peer)
+        if not self._is_local_child(peer):
+            self.talks.scan(peer)
         try:
             self.tabs.setCurrentIndex(0)
         except Exception:
@@ -3086,7 +3089,8 @@ class ChatAssistantWindow(QMainWindow):
     def _on_session_event(self, peer, direction, ev):
         tid = f"green:{peer}" if direction == "out" else f"red:{peer}"
         col = "#22c55e" if direction == "out" else "#ef4444"
-        if ev.get("event") in ("reply", "error", "cancelled", "session_closed"):
+        if ev.get("event") in ("reply", "error", "cancelled", "session_closed", "talk_read",
+                               "iteration_limit"):
             self._session_waiting.discard(tid)
             self._enchant_t0.pop(tid, None)
             if tid == self._active_tab_id:
@@ -3116,7 +3120,10 @@ class ChatAssistantWindow(QMainWindow):
                     ev.get("reply", ""), col, agent_label, rich=True))
             elif et == "user_message":
                 _from = ev.get("from", peer)
-                if _from == peer:
+                if direction == "out" and _from != peer:
+                    self._append_html_to_tab(tid, self._chat_frag(
+                        ev.get("text", ""), "#38bdf8", "👤 " + t("label.user")))
+                elif _from == peer:
                     self._append_html_to_tab(tid, self._chat_frag(
                         ev.get("text", ""), "#38bdf8", f"👤 {_from}"))
             elif et == "session_open" and direction == "out":
@@ -3129,6 +3136,9 @@ class ChatAssistantWindow(QMainWindow):
                 self._append_html_to_tab(tid, self._chat_frag(
                     t("fed.session_inbound_running", peer=peer), "#a9b6b5",
                     t("label.system")))
+            elif et == "talk_stretch":
+                self._append_html_to_tab(tid, self._chat_frag(
+                    t("talk.by_itself"), "#a9b6b5", agent_label))
             elif et == "session_ack":
                 self._append_html_to_tab(tid, self._chat_frag(
                     t("fed.session_awaiting_approval" if ev.get("state") == "awaiting_approval"
@@ -3138,6 +3148,8 @@ class ChatAssistantWindow(QMainWindow):
                 self._append_html_to_tab(tid, self._chat_frag(
                     f"🔧 {ev.get('tool')}" + self._fed_lag_tag(ev),
                     "#a9b6b5", agent_label))
+            elif et == "turn_start" and self.talks.by_itself(peer):
+                pass
             elif et == "turn_start":
                 self._append_html_to_tab(tid, self._chat_frag(
                     t("fed.session_thinking") + self._fed_lag_tag(ev),
@@ -3580,6 +3592,10 @@ class ChatAssistantWindow(QMainWindow):
                 if str(ev.get("event") or "").startswith("conv_"):
                     import conv_share as _cs
                     _cs.on_event(self, peer, ev)
+                    continue
+                if ev.get("event") in ("talk_open", "talk_ready", "talk_state"):
+                    if ev["event"] != "talk_state" or self._tab_by_id(f"green:{peer}") is not None:
+                        self.talks.on_event(peer, ev)
                     continue
                 if ev.get("event") in ("model_lent", "model_lent_done"):
                     self._on_model_lent(peer, ev)
@@ -4147,6 +4163,9 @@ class ChatAssistantWindow(QMainWindow):
         self.boards = Boards(self, t)
         from away import Away
         self.away = Away(self)
+        from talk_bar import Talks
+        self.talks = Talks(self)
+        self._talk_place.addWidget(self.talks.bar)
         self._away_place.addWidget(self.away.line)
         import kit
         kit.watch_app(self)
@@ -5753,6 +5772,7 @@ enabled = true
         QTimer.singleShot(6000, self._code_rails_tick)
         QTimer.singleShot(1800, self._reopen_pinned)
         QTimer.singleShot(6000, self._reopen_pinned)
+        QTimer.singleShot(2500, lambda: self.talks.scan())
         QTimer.singleShot(300, self.update_rag_status)
         QTimer.singleShot(4800, self._warn_last_push_error)
         QTimer.singleShot(5200, self._warn_mcp_sign_in)
@@ -5931,7 +5951,9 @@ enabled = true
         sc("Ctrl+K", lambda: self.entry.setFocus())
 
     def _shortcut_stop(self):
-        if self._task_running:
+        child = self.talks.of_active()
+        if self._task_running or (child and self.talks.running(self._active_tab_id)
+                                  and not self.talks.by_itself(child)):
             self.request_stop()
 
     def _setup_memory_tab(self):
@@ -7877,7 +7899,8 @@ enabled = true
     def _tab_working(self, tab_id):
         c = self._chat_ctxs.get(tab_id)
         return bool((c is not None and getattr(c, "task_running", False))
-                    or tab_id in getattr(self, "_session_waiting", ()))
+                    or tab_id in getattr(self, "_session_waiting", ())
+                    or (getattr(self, "talks", None) is not None and self.talks.running(tab_id)))
 
     def _perch(self):
         return getattr(getattr(self, "title_bar", None), "perch", None)
@@ -10673,7 +10696,7 @@ enabled = true
                 self.terminal.ensure_one()
         self._paint_token_meter()
         if getattr(self, "stop_btn", None) is not None:
-            self.stop_btn.setVisible(self._task_running)
+            self.talks.refresh()
         self._refresh_intent_strip()
         if getattr(self, "agents_panel", None) is not None:
             _ic = self._chat_ctxs.get(self._active_tab_id)
@@ -10808,18 +10831,7 @@ enabled = true
         self._ensure_green_tab(peer)
         self._switch_chat_tab(tid)
         if fresh:
-            from fed_agent import user_said
-            for m in sess.get("history") or []:
-                c = m.get("content")
-                if not isinstance(c, str) or not c.strip() or m.get("tool_calls"):
-                    continue
-                if m.get("role") == "user" and not m.get("tool_call_id"):
-                    said = user_said(m).strip()
-                    if said and not said.startswith(BG_EVENT_PREFIX):
-                        self.add_message(said, "user")
-                elif m.get("role") == "assistant":
-                    self._append_html_to_tab(tid, self._chat_frag(
-                        c, "#22c55e", f"🤖 {peer}", rich=True))
+            self.talks.paint_history(peer, tid, sess.get("history") or [])
 
         def work():
             try:
@@ -10978,7 +10990,14 @@ enabled = true
             self._enchant_timer.stop()
             bar.setVisible(False)
 
+    def _stop_btn_place(self):
+        peer = self.talks.of_active()
+        self.stop_btn.setVisible(bool(self._task_running or (peer and (
+            self.talks.running(self._active_tab_id) or self._active_tab_id in self._session_waiting))))
+
     def _setup_input_area(self, parent_layout):
+        self._talk_place = QVBoxLayout()
+        parent_layout.addLayout(self._talk_place)
         self._setup_enchant_bar(parent_layout)
         self._setup_participants_strip(parent_layout)
         input_widget = QWidget()
@@ -18104,6 +18123,10 @@ enabled = true
 
 
     def request_stop(self):
+        _child = self.talks.of_active()
+        if _child:
+            self.talks.stop(_child)
+            return
         if not self._task_running:
             _sc0 = self._chat_ctxs.get(self._active_tab_id)
             if _sc0 is not None:
@@ -18413,7 +18436,7 @@ enabled = true
         else:
             self._enchant_t0.pop(tab_id, None)
         if tab_id == self._active_tab_id:
-            self.stop_btn.setVisible(running)
+            self._stop_btn_place()
             self.send_btn.setEnabled(True)
             self._set_enchanting(self._busy_now())
         self._tabs_working_check()

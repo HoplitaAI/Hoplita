@@ -1,4 +1,5 @@
 
+import contextlib
 import json
 import queue
 import sys
@@ -24,7 +25,7 @@ TERMINAL_EVENTS = ("reply", "cancelled", "iteration_limit", "error",
 _store_getter = None
 _run_turn = None
 TIED_REQUEST = None
-CHILD_PATHS = ("/ar/", "/cron/", "/cred/")
+CHILD_PATHS = ("/ar/", "/cron/", "/cred/", "/talk/")
 
 
 def _from_my_owner(store, sender):
@@ -322,7 +323,8 @@ class SessionOriginator:
 
     def _listen(self, message, max_iterations, persistent,
                 server_url, token, my_priv, peer_pub, history=None):
-        self.send_turn(message, max_iterations, history)
+        if message is not None:
+            self.send_turn(message, max_iterations, history)
 
         deadline = time.time() + self.overall_timeout
         terminal = {"event": "error", "error": "session with no response (timeout)"}
@@ -737,7 +739,7 @@ def _serve_lend_request(req, sender, sender_pub, session_id, payload, store,
     return {"ok": True, "session_id": session_id, "result": result}
 
 
-def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
+def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lock=None):
     store, server_url, token, my_priv, my_pub = _session_ctx()
     session_id = (env.get("meta") or {}).get("session_id") or uuid.uuid4().hex[:12]
     sender = env.get("sender", "")
@@ -877,7 +879,9 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
     _register_cancel(session_id, cancel_flag)
     _new_session = not has_inbound_session(sender)
     _peer_live = bool((payload or {}).get("live"))
-    _register_inbound_session(sender, session_id, sender_pub, live=_peer_live)
+    _asks = isinstance((payload or {}).get("tied_request"), dict) and _from_my_owner(store, sender)
+    if not _asks:
+        _register_inbound_session(sender, session_id, sender_pub, live=_peer_live)
 
     _tab = str((payload or {}).get("tab") or "").strip()
     _own = bool(sender and sender == store.data.get("handle"))
@@ -987,20 +991,42 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None):
         return {"ok": True, "session_id": session_id, "result": result}
 
     _delegated = tuple(CLIENT_TOOLS)
-    try:
+
+    def _work(history, sink):
         with hoplita_kill.enter(session_id), \
-                _orchestrating(emit=on_event, cancel=cancel_flag.is_set,
+                _orchestrating(emit=sink, cancel=cancel_flag.is_set,
                             delegate=delegate, delegate_names=_delegated,
                             unattended=True, turn_id=session_id):
-            result = _run_turn(
+            return _run_turn(
                 user_message=message, max_iterations=max_iter,
-                history=payload.get("history"),
+                history=history,
                 system=_session_system_for(message, sender),
                 allowed_tools=_session_tools_for(sender),
-                on_event=on_event, cancel=cancel_flag.is_set,
+                on_event=sink, cancel=cancel_flag.is_set,
                 turn_id=session_id,
                 qa=_incoming_qa_mode(),
                 delegate=delegate, delegate_names=_delegated)
+
+    conv = str(payload.get("conv") or "")
+    try:
+        if conv and _from_my_owner(store, sender):
+            import talk_child
+            if talk_child.say(message, session_id):
+                on_event({"event": "talk_read"})
+                return {"ok": True, "session_id": session_id, "result": None}
+            with turn_lock or contextlib.nullcontext():
+                if cancel_flag.is_set():
+                    on_event({"event": "cancelled", "iterations": 0})
+                elif not talk_child.owner_turn(
+                        conv, message, payload.get("history"),
+                        lambda hist, note: _work(hist, lambda ev: on_event(note(ev))), session_id):
+                    on_event({"event": "error", "code": "busy", "retryable": False,
+                              "error": f"'{store.data['handle']}' is working on its own in another "
+                                       f"conversation. Stop that one first."})
+            result = None
+        else:
+            with turn_lock or contextlib.nullcontext():
+                result = _work(payload.get("history"), on_event)
     finally:
         _unregister_cancel(session_id)
         hoplita_kill.release(session_id)
@@ -1084,6 +1110,49 @@ def close_inbound_session(peer):
         hoplita_kill.kill(session_id)
     _unregister_inbound_session(peer)
     return {"ok": True}
+
+
+class Follower:
+
+    def __init__(self, sid):
+        store, server_url, token, my_priv, _my_pub = _session_ctx()
+        owner = (store.data.get("owner") or "").strip()
+        pub = _peer_pubkey(server_url, token, owner)
+        self.at = time.time()
+        self._live = LiveTx(my_priv, owner, pub, sid, True)
+        self._out = EventOutbox(lambda ev: _send(server_url, token, my_priv, owner, pub, T_EVENT, ev, sid))
+
+    def send(self, ev):
+        ev = self._live.stamp(dict(ev, t_exec=time.time(), aside=True))
+        self._live.send(ev)
+        if ev.get("event") not in EPHEMERAL_EVENTS:
+            self._out.put(ev)
+
+    def close(self):
+        self._out.close(timeout=0)
+
+
+def run_own_turn(message, history, on_event, cancel, turn_id, steps=None, goal=""):
+    store = _session_ctx()[0]
+    owner = (store.data.get("owner") or "").strip()
+    names = tuple(CLIENT_TOOLS)
+
+    def delegate(_call_id, name, args):
+        a = args or {}
+        if name == "alert":
+            on_event({"event": "alert", "title": a.get("title", "🔔"), "message": a.get("message", "")})
+            return json.dumps({"alerted": True})
+        html = a.get("html", "")
+        on_event({"event": "canvas", "html": html, "tool": name, "append": bool(a.get("append"))})
+        return json.dumps({"rendered": True, "chars": len(html), "appended": bool(a.get("append"))})
+
+    with _orchestrating(emit=on_event, cancel=cancel.is_set, delegate=delegate, delegate_names=names,
+                        unattended=True, turn_id=turn_id):
+        return _run_turn(user_message=message, history=history, max_iterations=steps,
+                         system=_session_system_for(message, owner), allowed_tools=_session_tools_for(owner),
+                         on_event=on_event, cancel=cancel.is_set, turn_id=turn_id,
+                         qa=_incoming_qa_mode() if goal else "off", goal=goal or None,
+                         delegate=delegate, delegate_names=names)
 
 
 def inject_local_turn(peer, message, local_sink=None):

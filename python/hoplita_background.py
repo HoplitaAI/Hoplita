@@ -7,6 +7,8 @@ import threading
 import time
 import uuid as _uuid
 
+EVENT_PREFIX = "[BACKGROUND EVENT]"
+
 MIN_EVERY_S = 5
 DEFAULT_EVERY_S = 30
 PROBE_TIMEOUT_S = 120
@@ -686,7 +688,7 @@ def _emit(j, what, text):
 
 
 def frame_new_turn(text):
-    return ("[BACKGROUND EVENT] A job this conversation started earlier "
+    return (f"{EVENT_PREFIX} A job this conversation started earlier "
             "reports:\n" + text + "\n"
             "Nobody typed anything: this arrived on its own. Act on it as "
             "part of the work this conversation was doing — go on with that "
@@ -698,7 +700,7 @@ def frame_reports(texts):
     texts = [x for x in (texts or []) if x]
     if len(texts) == 1:
         return frame_new_turn(texts[0])
-    return (f"[BACKGROUND EVENT] {len(texts)} jobs this conversation started "
+    return (f"{EVENT_PREFIX} {len(texts)} jobs this conversation started "
             "earlier report:\n" + "\n\n".join(texts) + "\n"
             "Nobody typed anything: these arrived on their own. Act on them as "
             "part of the work this conversation was doing — go on with that "

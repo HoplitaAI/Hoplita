@@ -574,6 +574,10 @@ up» (`fed_ask_agent`).
 3. Attachments do not travel.
 4. Press ✕ on the banner to end the session.
 
+With **a child of yours on another machine** it is the child that keeps the
+conversation, so it goes on with your HOPLITA closed: see *Its conversation
+goes on without you*, in 7b.
+
 **What the tab tells you.** A message is *sent*, then *confirmed*, then it
 runs:
 
@@ -991,6 +995,45 @@ it → **🗑 Revoke child**. Or from the chat: «revoke my child alice-server-1
 - Packs that ran on it come back home.
 - What it already received stays on that machine.
 - Revoking is irreversible. To bring it back, enroll it again with a new token.
+
+#### Its conversation goes on without you
+
+The conversation you have with a child on another machine is kept **on the
+child**, and the tab in your window is a view of it.
+
+- Ask it something and close HOPLITA: it goes on. When you open it again, the
+  child's tab opens by itself with what was asked, the steps it took and its
+  answer. If it is still working, you see it live, and you can talk to it or
+  stop it.
+- What finished while you were away has its row in *While you were away*.
+- The same conversation is on every machine where you use your identity, with
+  what the others asked as it happens.
+- Closing the tab ends the conversation, and the next message starts another.
+  Quitting HOPLITA does not end it. **Stop** stops what is running.
+
+**Keep going until it's done…**, on the line under that tab, gives the child
+an objective it works on by itself, for days if needed:
+
+- You say what has to be done and how you will know it is, for how long at most
+  (a day, a week, a month, no limit) and, if you want, how many tokens. Tokens
+  answered from the cache do not count.
+- It works in stretches of up to 200 steps, one after another, in that same
+  conversation. When there is nothing to do for a while (a build, an answer
+  that has to arrive), it waits as long as it says, up to a week, and goes on.
+- When it says the objective is met, it is asked to check the result with its
+  tools, and that check is reviewed, before the line says **Done**.
+- If it needs a decision or something only you have, it stops and the line says
+  **It needs you**. Answer in the tab and it goes on.
+- What you write while it works is read by it before its next step.
+- An error (its model is down, say) is tried again after a minute, then with
+  longer waits, up to an hour. After a restart of its machine it goes on, told
+  that its last stretch was cut.
+- Closing its tab does not stop it. **Stop** does.
+
+It works with the permissions the child has: nobody is there to approve
+anything. Both HOPLITAs must be up to date; with a child on an older version
+the session works as with a contact (section 6). Update it with **⬆** in its
+menu, or by running its line again.
 
 #### A child with hands
 

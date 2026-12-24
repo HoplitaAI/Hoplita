@@ -14906,6 +14906,31 @@ def agent_session_stop(req: SessionStopReq):
     return fed_tools.stop_outbound_session(req.peer)
 
 
+class ChildTalkReq(BaseModel):
+    peer: str = ""
+    text: str = ""
+    hours: float = 0
+    tokens: int = 0
+
+
+@app.post("/agent/talk/scan")
+def agent_talk_scan(req: ChildTalkReq):
+    import talk_owner
+    return talk_owner.scan(req.peer)
+
+
+@app.post("/agent/talk/keep")
+def agent_talk_keep(req: ChildTalkReq):
+    import talk_owner
+    return talk_owner.keep(req.peer, req.text, req.hours, req.tokens)
+
+
+@app.post("/agent/talk/stop")
+def agent_talk_stop(req: ChildTalkReq):
+    import talk_owner
+    return talk_owner.stop(req.peer)
+
+
 @app.post("/agent/session-inject")
 def agent_session_inject(req: SessionSendReq):
     import fed_tools
@@ -20670,6 +20695,92 @@ def cron_stop(req: CronJobReq):
 
 
 
+def _talk_compact(messages):
+    budget = (_ctx_window_now() or 65536) * 3 // 2
+    if len(json.dumps(messages, ensure_ascii=False, default=str)) < budget * 4 // 5:
+        return None
+    if str(messages[0].get("content") or "").startswith(_SUMMARY_MARK):
+        messages = [dict(messages[0], role="system")] + messages[1:]
+    out = _memory_compact(MemoryCompactReq(messages=messages, keep_recent=6, conv=["talk"]))
+    if not out.get("compacted"):
+        print(f"[TALK] not folded: {out.get('why')}", file=sys.stderr)
+        return None
+    got = out["messages"]
+    return [dict(got[0], role="user")] + got[1:]
+
+
+def _talk_stop_turn(turn_id):
+    import fed_session
+    import talk_child
+    if not talk_child.cancel_running(turn_id):
+        fed_session._cancel_all(turn_id)
+        hoplita_kill.kill(turn_id)
+
+
+def _talk_setup():
+    import fed_agent
+    import fed_session
+    import talk_child
+    import talk_owner
+    talk_child.configure(
+        get=lambda k: _get_sql().meta_get(k), put=lambda k, v: _get_sql().meta_set(k, v),
+        run=fed_session.run_own_turn, stop_turn=_talk_stop_turn, withdraw=fed_agent.withdraw,
+        compact=_talk_compact, owner=fed_tools.my_owner, turn_lock=fed_tools._turn_lock,
+        follower=fed_session.Follower)
+
+    def ask(method, handle, path, body):
+        r = requests.request(method, f"http://{_SERVE['host']}:{_SERVE['port']}/child/{handle}/{path}",
+                             json=body, timeout=90)
+        try:
+            return r.json() if r.status_code == 200 else {"error": r.json().get("error") or r.status_code}
+        except ValueError:
+            return {"error": f"HTTP {r.status_code}"}
+    talk_owner.configure(ask)
+    if fed_tools.my_owner():
+        talk_child.resume()
+
+
+@app.get("/talk/state")
+def talk_state(after: int = 0, conv: str = ""):
+    import talk_child
+    return talk_child.read(after, conv)
+
+
+class TalkReq(BaseModel):
+    sid: str = ""
+    text: str = ""
+    hours: float = 0
+    tokens: int = 0
+
+
+@app.post("/talk/follow")
+def talk_follow(req: TalkReq):
+    import talk_child
+    if not re.fullmatch(r"[0-9a-f]{12}", req.sid):
+        return {"error": "not a session"}
+    talk_child.follow(req.sid)
+    return {"ok": True, "talk": talk_child.view()}
+
+
+@app.post("/talk/keep")
+def talk_keep(req: TalkReq):
+    import talk_child
+    return talk_child.keep(req.text, max(0, req.hours), max(0, req.tokens))
+
+
+@app.post("/talk/stop")
+def talk_stop(req: TalkReq):
+    import talk_child
+    return talk_child.stop()
+
+
+@app.post("/talk/end")
+def talk_end(req: TalkReq):
+    import talk_child
+    return talk_child.end()
+
+
+
 _CRED_SECRETS = ("password", "totp_secret", "secret", "number", "cvv")
 
 
@@ -21168,7 +21279,7 @@ async def child_proxy(handle: str, path: str, request: Request):
                         media_type="application/json")
     if not fed_session._child_may_serve(path):
         return _json(403, f"/{path.lstrip('/')} is not asked of a child: only its research, "
-                          f"jobs and credentials are")
+                          f"jobs, credentials and conversation are")
     if not await run_in_threadpool(_is_my_child, handle):
         return _json(404, f"'{handle}' is not a child of mine")
     return await _proxy_over_federation(handle, "", path, request, answer_only=True)
@@ -22780,6 +22891,7 @@ if __name__ == "__main__":
                     fed_store.data.get("handle", ""), ev))
             import fed_conv
             fed_conv.configure(lambda peer, ev: fed_tools._push_inbound_session_event(peer, ev))
+            _talk_setup()
             fed_tools.start_session_engine()
             print("[MCP] ✓ Federated sessions active (ask remote agent)")
         except Exception as _e:
