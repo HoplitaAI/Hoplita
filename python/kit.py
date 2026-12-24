@@ -253,6 +253,12 @@ class Choice(QWidget):
             self.setFixedWidth(self.sizeHint().width())
             self.update()
 
+    def drop(self, v):
+        if v in self._values and v != self._cur:
+            self._values.remove(v)
+            self.setFixedWidth(self.sizeHint().width())
+            self.update()
+
     def currentText(self):
         return self._cur
 

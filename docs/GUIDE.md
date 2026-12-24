@@ -665,7 +665,7 @@ The main window's tabs:
 | **NOTES** | Notes by category, edited as rich text and stored as plain markdown |
 | **CRON** | Scheduled tasks (`fixed`/`interval`/`daily`/`weekly`/`startup`). Agentic execution with its own log. `startup` («When HOPLITA starts») runs once each time the app opens — for a machine that is not on all day |
 | **Tools** | The firewall: enable/disable tools globally |
-| **Memory** | Sub-tabs **Facts**, **Lessons**, **Experience**, **Conversations** and **Proposals**. Facts shows **Live** and **Archive** apart, each with its count, and **Graph**: packages and lines you arrange by hand; the archive with its size and **Empty archive…**. Proposals is the one place for what waits for a click: what the memory pass proposes and did on its own, each with **↩ Undo**, **🔎 Curate memory** to run the pass over the whole store, and below it what **Review and improve** proposes, with its queue. While something newer than what you last saw there waits, the Memory tab shows a red **!** and Proposals its count. It refreshes when you click the tab |
+| **Memory** | One page for everything it remembers, with one search that also reaches every sentence ever said. At the top, a strip with **one point for each memory**: further right the later it last came up, brighter the more life it has left; a click opens it, and a search dims what it leaves out. Below, the memories as sentences, under what is to become of them: **Always**, **In progress** (it asks you when it stops coming up), **Passing** (it goes by itself), then **How you want it** (lessons) and **What was tried** (experience). A click opens one where it is: where it came from, and **Correct**, **Pin**, **Forget**. Ctrl or Shift picks several, Del forgets them, and **Undo** brings them back for a few seconds. What waits for your yes or no comes first, only when there is something. **Review** holds all of that, what the memory pass did on its own, each change with **Undo**, **Review it now** to run the pass over the whole store, and what **Review and improve** proposes, with its queue. **Graph** is the map you arrange by hand. The archive, with its size, and the wipe-alls are under **More…**. While something newer than what you last saw waits, Memory shows a red **!** |
 | **Canvas** | The agent's free visual surface, one per chat tab, as a curtain that slides over its transcript from the right (**Canvas** on the federation line, the line above the chat, shows or hides it; ⤢ on its bar puts it over the whole page): charts, pages, generated pictures (as figures; **Save as…** writes them to files); `canvas_eval`/`canvas_see` let the model check what it drew |
 | **Terminal** | Terminals in tabs, like Konsole (Linux, macOS and Windows, where cmd or PowerShell run through ConPTY, in UTF-8): each conversation has its own, the page shows the ones of the conversation on screen, **+** beside the tabs or Ctrl+Shift+T opens one, its × or Ctrl+Shift+W closes it, the right button has both, a double click renames it, Ctrl+PgUp/PgDn moves between them; each keeps its number while it lives (closing one never renumbers the others, nor is a number given again), and closing the conversation closes them. Its model reaches only its own: `run_command` by number or name, and the `terminal_*` tools to drive what runs in one (ssh, tmux, an interactive agent) |
 | **Contacts** | Federation: identity, contacts, presence, permissions |
@@ -1527,14 +1527,14 @@ arrives, not by pruning it once a week.
 - **Live and archived.** An archived fact stays in the store — it travels to
   your other machines, it is never injected, it comes back with one undo.
   Nothing in this system deletes a fact on its own.
-- **Emptying the archive is one button.** Memory → Facts has two views, **Live**
-  and **Archive**, each with its count; the archive says how many facts it
-  holds and what they weigh, and **Empty archive…** deletes them after one
+- **Emptying the archive is one button.** Memory → More… → **Archive**
+  says how many facts it holds, why each one left and what they weigh, and
+  **Empty archive…** deletes them after one
   question — live facts untouched. The deletion reaches your other machines on
   their next sync (every deletion leaves a dated tombstone), and a curation
   change that touched a deleted fact says it can no longer be undone instead of
   bringing it back.
-- **Packages and lines, drawn by hand.** Memory → Facts → **Graph** shows the
+- **Packages and lines, drawn by hand.** Memory → **Graph** shows the
   same facts as a map: **Memory** at the root, its packages branching out of
   it (they nest, up to three levels: *food → japanese*), each branch in its
   own colour, the facts at the ends in one column, and the links between facts
@@ -1555,7 +1555,7 @@ arrives, not by pruning it once a week.
   your machines' addresses), *relevant* (something ongoing: a project, a trip,
   a purchase) or *volatile* (one moment: a search, a troubleshooting step).
   The extractor gives it when it writes the fact; an hourly clock gives one to
-  the rest. Memory → Facts shows it beside each fact, with the days it has
+  the rest. The Memory page groups the facts by it, each with the days it has
   left before it is forgotten or asked about.
 - **A fact is printer ink.** Every word said is kept in the conversation log
   and recall finds it, so the extractor writes a fact only for who you are or
@@ -1575,7 +1575,7 @@ arrives, not by pruning it once a week.
   conversation around it, the way a file is read from a line.
 - **What passes, passes.** A volatile fact that has not come up for
   `[MEMORY] volatile_days` (3) is archived by the clock; a relevant one silent
-  for `ask_after_days` (30) becomes a question in Memory → Proposals, «still
+  for `ask_after_days` (30) becomes a question in Memory → Review, «still
   on with this?»: *No longer* archives it, *Yes* keeps it and restarts its
   clock. «Come up» means stored again, returned by a search, or spoken of in
   the log. Who you are never expires this way.
@@ -1583,7 +1583,7 @@ arrives, not by pruning it once a week.
   groups of related facts once the list outgrows one prompt), retiring what
   the conversation log shows ended, and archiving a session's errand kept as a
   fact are applied by the pass itself, each one logged in `Memory →
-  Proposals` with the button that puts it back. Rules are merged and
+  Review` with the button that puts it back. Rules are merged and
   deactivated the same way. What the agent proposes with
   `propose_memory_change` still waits for you.
 - **Pressure, not only a calendar.** The pass still runs weekly, and also as
@@ -1596,7 +1596,7 @@ order that works:
 1. **Run the same HOPLITA version on every machine that syncs.** A client that
    does not know what an archived fact is shows it, injects it and syncs it as
    live.
-2. **Run the pass**: `Memory → Proposals → 🔎 Curate memory` reviews the whole
+2. **Run the pass**: `Memory → Review → Review it now` reviews the whole
    live store at once — facts an earlier pass judged recently included,
    archived ones never (the automatic runs size themselves to a third of it
    and leave a fact alone for 21 days after judging it). Pending proposals
@@ -1605,7 +1605,7 @@ order that works:
    stays reviewable.
 3. **Read what it did** in the same page: every change, with its undo button.
    An undone change is never applied again.
-4. **Look at `Memory → Facts → Archive`**: what left the live memory and why
+4. **Look at `Memory → More… → Archive`**: what left the live memory and why
    (superseded, merged, stale, said nothing).
 5. **Empty the archive when you agree** — not before: a change that touched a
    deleted fact can no longer be undone.
@@ -1680,7 +1680,7 @@ Two different words for two different things.
 |---|---|
 | **Clear** (the chat's ↺) | this tab's transcript, its pinned context, its open project, its agent cards, its intent list **and its council board**. NOT the conversation log: clearing empties a context, it does not say the conversation never happened |
 | **Delete** (a saved session) | the session row, its working memory, **its payload on disk** and **its messages in the searchable log**. It says it never happened |
-| **Memory tab → Conversations → Forget one… / forget all** | the log of one conversation, or all of it. Still there for when you want only that |
+| **Memory → Conversations → Forget this conversation, or More… → Wipe the conversations…** | the log of one conversation, or all of it. Still there for when you want only that |
 
 How a deletion behaves:
 
@@ -1791,7 +1791,7 @@ run again twice from the same point, without the fix and with it, where
 reads run for real and anything that would change something is recorded
 instead of done. A judge compares the two attempts against what you showed
 was wrong, and only a fix that clearly does better reaches **Memory →
-Proposals**, with both attempts to look at, for you to apply or discard. For
+Review**, with both attempts to look at, for you to apply or discard. For
 a turn whose work the review called improvable, the answer was already right:
 the fix is a lesson or a skill with the better route, and it is proposed only when its
 attempt answers clearly better, or as well in at most three quarters of the
@@ -1804,7 +1804,7 @@ tool line) opens with the plan, the intent list as the model set it, and at its
 foot offers to keep what worked: the calls that brought something, in order,
 leaving out what failed, came back empty or repeated. **Keep as skill** and **Keep
 as lesson** have the model write the route up for this kind of task; it
-waits in **Memory → Proposals**, marked as a route you kept, for you to read
+waits in **Memory → Review**, marked as a route you kept, for you to read
 and apply.
 
 ## Metacognition — thinking WHILE doing
