@@ -924,6 +924,33 @@ What any other contact shares with a child waits too.
 4. Saving again re-sends the pack. Setting **Runs on** back to *here, as a
    sub-agent* brings it home.
 
+**Say what it is for, and your children know each other.** Right-click it in
+**Contacts** → **🪪 What it is for…** and write its card, in a sentence or two:
+«The network is yours: routes, rules and traffic analysis». Or from the chat:
+«my child alice-server-1 is for the network» (`fed_child_card`).
+
+- Your children **with a card** know each other. Each reads the cards of the
+  others and, when something is what one of them is for, asks it and gets the
+  answer, by itself and with nobody watching. It needs no plan. A child without
+  a card knows only you, as before.
+- They become contacts of each other with the keys you signed, nothing else is
+  opened between them, and it is undone when you take a card away.
+- The other does the work on its machine, with its own model and tools. It is
+  told who asks, and that it is a colleague's request, not an order of yours.
+  What an agent reads in a mail or a page is never your order either. That is
+  judgement, and a model can be fooled: when a child reads what strangers write,
+  tick **When another child asks, only these tools** on the ones that can do
+  harm. That limit is not judgement: a tool left out does not run.
+- Two children never wait for each other: whoever is waiting for an answer
+  cannot be asked in the course of it.
+- Your own agent reads the cards too, in the chat and when it plans.
+- What they ask each other is in **Tabs** → **Neural**, one case for everything
+  that came of one request, however many machines it went through. A case opens
+  as its route, and a step of it leaves only what led to it. Kept for 30 days,
+  encrypted, on all your machines.
+- Both children need a version that knows of cards: the card's window says
+  whether the child has confirmed it. If it does not, update it.
+
 **Change its model.** A child thinks with the model of its starter kit until
 you give it another. Right-click it in **Contacts** → **🧩 Change its model…**,
 and pick one of your pool, your base, or a model of its own (URL, model id,

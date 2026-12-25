@@ -375,7 +375,11 @@ the turn the same way.
 
 ## The agents at work: `GET /agent/siblings`
 
-`GET /agent/siblings?since=` → `{agents, story, n}` (`siblings.py`): every turn alive and the last turn of each conversation (id, conv, title, parent for a plan's sub-agent, live, what it is doing, its intent list, the files its calls named), and what passed between them after `since`: `met` (two on one file), `told` (a message, `read_now` or waiting for the next turn), `changed` (a list that changed after a message). `n` is the `since` of the next poll. It lives in memory: a restart starts it again.
+`GET /agent/siblings?since=` → `{agents, story, n}` (`siblings.py`): every turn alive and the last turn of each conversation (id, conv, title, parent for a plan's sub-agent, live, what it is doing, its intent list, the files its calls named), and what passed between them after `since`: `met` (two on one file), `told` (a message, `read_now` or waiting for the next turn), `changed` (a list that changed after a message), `concluded` (what a council came to), `asked`, `answered` and `failed` (work asked of an agent on another machine). `kind` is `council` or `seat` for those, `far` for a child on another machine that has a card (with `card` and `online`), and `key` names the same agent from one turn to the next. `n` is the `since` of the next poll.
+
+Every line carries the `case` it belongs to: all that came of one request, on whatever machine. The first of a case carries `why`, the words it began with; a line `joined` says the `case` is part of `into` from then on. `wt` and `ot` are the turns at its two ends, `wk` and `ok` what goes on at each end from one turn to the next: with them the way back from any line is found (`agent_cases.py`). The lines are kept in the vault for 30 days, at most 2,000, and travel to the person's other machines.
+
+`POST /agent/siblings/forget` with `{case}` takes a case out, on every machine: `{ok, forgotten}`.
 
 ## Background jobs: `GET /agent/background` · `POST /agent/background/watch` · `POST /agent/background/stop` · `POST /agent/background/done` · `POST /agent/window/result`
 
@@ -767,7 +771,7 @@ offer the same screens.
 
 **The turn and its controls** — `POST /agent/turn` · `POST /agent/tool_result` ·
 `POST /agent/plan_ack` · `POST /agent/council_ack` · `POST /agent/stop` ·
-`POST /agent/inject` · `GET /agent/siblings` · `GET /agent/background` · `GET /agent/background/events` · `POST /agent/background/watch` · `POST /agent/background/stop` · `POST /agent/background/done` · `POST /agent/hands` · `POST /agent/memory_snapshot` ·
+`POST /agent/inject` · `GET /agent/siblings` · `POST /agent/siblings/forget` · `GET /agent/background` · `GET /agent/background/events` · `POST /agent/background/watch` · `POST /agent/background/stop` · `POST /agent/background/done` · `POST /agent/hands` · `POST /agent/memory_snapshot` ·
 `POST /agent/qa` · `GET /agent/context_limit` · `GET /agent/prompt_budget` ·
 `POST /agent/context_map` · `POST /code/judge` · `POST /call` ·
 `GET /agent/engine/claude/status` (the SDK, the user's `claude`, whether Claude Code is signed in as `claude auth status` says, with its `account`, and a key by presence only; nothing secret is read) · `POST /agent/engine/claude/install` (pip installs the SDK into the MCP's Python, some 180 MB: `{ok, output}`) · `POST /agent/engine/claude/login` `{console?}` (starts Claude Code's own sign-in, `claude auth login`, on the MCP's machine, which opens no browser of its own: `{ok, url}` gives the address of Anthropic's page, which ends with a code to send below, from any browser) · `GET /agent/engine/claude/login` (`{waiting, done, output, signed_in, account}`) · `POST /agent/engine/claude/login/code` `{code}` (the code Anthropic's page gives, for the sign-in waiting for it) · `POST /agent/engine/claude/login/cancel`. A Claude Code turn refused for want of a sign-in ends in an `error` with `sign_in: true`.

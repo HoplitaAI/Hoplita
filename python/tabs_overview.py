@@ -740,6 +740,7 @@ class TabsOverview(QWidget):
     stop_job = pyqtSignal(str, str)
     open_conv = pyqtSignal(str)
     neural_asked = pyqtSignal()
+    forget_case = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -814,6 +815,7 @@ class TabsOverview(QWidget):
             from neural_view import NeuralView
             self.neural = NeuralView()
             self.neural.open_conv.connect(self.open_conv.emit)
+            self.neural.forget.connect(self.forget_case.emit)
             self.pages.addWidget(self.neural)
         self.pages.setCurrentIndex(1 if which == "neural" else 0)
         self.sub.setText(t("sib.sub" if which == "neural" else "ovw.sub"))

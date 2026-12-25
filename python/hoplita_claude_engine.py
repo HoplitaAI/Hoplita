@@ -291,7 +291,7 @@ def _mcp_server(S, tools):
 
 
 def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None,
-             system_append="", model="", tools=None):
+             system_append="", model="", tools=None, after_tool=None):
     if not sdk_available():
         return {"error": "the Claude Code SDK is not installed"}
     import claude_agent_sdk as S
@@ -315,6 +315,18 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
                                            "permissionDecisionReason": why}}
         return {}
 
+    async def post_tool(inp, _tool_use_id, _ctx):
+        inp = inp or {}
+        try:
+            more = after_tool(inp.get("tool_name", ""), inp.get("tool_input") or {})
+        except Exception as e:
+            print(f"[CLAUDE] after_tool: {e}", file=sys.stderr)
+            more = ""
+        if not more:
+            return {}
+        return {"hookSpecificOutput": {"hookEventName": inp.get("hook_event_name") or "PostToolUse",
+                                       "additionalContext": more.strip()}}
+
     async def can_use(name, args, _ctx):
         why = _shut(name)
         if why:
@@ -324,6 +336,9 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
     opts = dict(cwd=(cwd or os.path.expanduser("~")), can_use_tool=can_use,
                 hooks={"PreToolUse": [S.HookMatcher(matcher=None, hooks=[pre_tool])]},
                 permission_mode="default", client_app="hoplita")
+    if after_tool is not None:
+        for _ev in ("PostToolUse", "PostToolUseFailure"):
+            opts["hooks"][_ev] = [S.HookMatcher(matcher=None, hooks=[post_tool])]
     if session_id:
         opts["resume"] = session_id
     if cli_path():

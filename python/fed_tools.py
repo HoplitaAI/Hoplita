@@ -7,6 +7,7 @@ import time as _time
 
 import hoplita_crypto as crypto
 import fed_inbound as inbound
+import fed_family
 import hoplita_federation as fed
 import fed_sync as fs
 import fed_adapters as fa
@@ -1917,11 +1918,13 @@ def tool_fed_list_contacts():
                  if isinstance(k, dict)}
     except Exception:
         _kids = set()
-    _st = _store()
+    _st, _cards = _store(), fed_family.card_rows()
     for c in contacts:
         c["presence"] = "🟢 online" if c.get("online") else "⚫ offline"
         if c.get("handle") in _kids:
             c["kind"] = "child"
+            if c["handle"] in _cards:
+                c["family"] = _cards[c["handle"]]
         try:
             _p, _a = _my_contact_att(_st, c.get("handle"), c)
         except Exception:
@@ -2366,8 +2369,11 @@ def tool_fed_list_children():
     except fed.FedServerError as e:
         return {"error": f"Could not list children: {e}"}
     children = resp.get("children", [])
+    known = fed_family.card_rows()
     for ch in children:
         ch["presence"] = "🟢 online" if ch.get("online") else "⚫ offline"
+        if ch.get("handle") in known:
+            ch["for"] = known[ch["handle"]]["card"]
     return {
         "ok": True,
         "count": len(children),
@@ -2993,6 +2999,11 @@ def tool_fed_ask_agent(handle, message, max_iterations=None, device="", tab="",
         return {"error": f"'{handle}' is you: this agent IS that agent. Do the "
                          f"task here, with your own tools."}
 
+    turn = TURN_ID() if TURN_ID else ""
+    extra, why = fed_family.chain_for(turn, _h(handle))
+    if why:
+        return {"error": why, "retryable": False}
+
     collected = {"events": [], "reply": None, "terminal": None}
     try:
         _emit = TURN_EMITTER() if TURN_EMITTER else None
@@ -3015,15 +3026,18 @@ def tool_fed_ask_agent(handle, message, max_iterations=None, device="", tab="",
         if et in fed_session.TERMINAL_EVENTS:
             collected["terminal"] = et
 
+    orig = fed_session.SessionOriginator(handle, on_event, device=device,
+                                         tab=tab, extra=extra)
+    seen = fed_family.owner_asks(_h(handle), turn, message, orig.session_id)
     try:
-        orig = fed_session.SessionOriginator(handle, on_event, device=device,
-                                             tab=tab)
         terminal = orig.start(message, max_iterations,
                               should_stop=_turn_stop_probe())
     except Exception as e:
+        seen(None)
         return {"error": f"Could not open the session with '{handle}': {e}"}
 
     et = terminal.get("event")
+    seen(terminal)
     if et == "reply":
         return {"ok": True, "from": handle, "reply": terminal.get("reply", ""),
                 "iterations": terminal.get("iterations"),
@@ -4737,6 +4751,7 @@ def _sync_loop(interval):
                             _collect_child_updates()
                     except Exception:
                         pass
+                    fed_family.pass_(_has)
                     try:
                         folders = fed.server_list_folders(server_url, token).get("folders", [])
                     except Exception:
@@ -4967,6 +4982,7 @@ _OUTBOUND_LOCK = _threading.Lock()
 
 TURN_STOP_PROBE = None
 TURN_EMITTER = None
+TURN_ID = None
 
 
 def _turn_stop_probe():
@@ -6181,6 +6197,15 @@ FED_TOOLS = {
                 "the child takes it only from you. Linux children only; on "
                 "Windows or macOS it is updated with its install line there.",
         "fn": lambda a: tool_fed_update_child(a["handle"])},
+    "fed_child_card": {
+        "desc": "Write what a federated child of yours is FOR, in a sentence or "
+                "two: its card. Your children with a card know each other: each "
+                "reads the cards of the others and asks, by itself and with "
+                "nobody watching, the one whose card fits, which does it with "
+                "its own model and tools. An empty 'card' takes it away: the "
+                "child knows only its owner again. 'tools' limits what the "
+                "others' requests may use there.",
+        "fn": lambda a: fed_family.set_card(a["handle"], a.get("card", ""), a.get("tools"))},
     "fed_child_model": {
         "desc": "Change the model an emancipated (federated) child of yours "
                 "thinks with: 'model', a pool alias, empty for your base; or a "
@@ -6729,6 +6754,18 @@ FED_TOOL_PARAMS = {
         "properties": {"handle": {"type": "string", "description": "The child "
                                   "(fed_list_children)."}},
         "required": ["handle"]},
+    "fed_child_card": {
+        "properties": {
+            "handle": {"type": "string", "description": "The child "
+                       "(fed_list_children)."},
+            "card": {"type": "string", "description": "What it is for and what "
+                     "to ask it, in the words the others will read. Empty takes "
+                     "the card away."},
+            "tools": {"type": "array", "items": {"type": "string"},
+                      "description": "Only these tools for what the others ask "
+                      "it. Omit for what its firewall allows."},
+        },
+        "required": ["handle", "card"]},
     "fed_child_model": {
         "properties": {
             "handle": {"type": "string", "description": "The child "
@@ -7177,6 +7214,8 @@ _SYNC_STORES = ("notes", "tasks", "appointments", "todo_lines", "jobs", "credent
                 "chat_sessions", "canvases", "firewall",
                 "whiteboards",
                 "google_sign_ins",
+                fed_family.STORE,
+                "agent_story",
                 _ACTIVITY_STORE,
                 hoplita_children.STORE,
                 hs.TOMBSTONE_STORE,

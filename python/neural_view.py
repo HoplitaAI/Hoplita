@@ -7,8 +7,10 @@ import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QFrame, QLabel, QScrollArea, QSplitter, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter,
+                             QStackedWidget, QVBoxLayout, QWidget)
 
+import agent_cases
 import living
 from hoplita_i18n import t
 from tabs_overview import _tint, ago, draw_spot
@@ -18,8 +20,11 @@ COLOURS = ("#5ad1c0", "#efc983", "#a5b4ff", "#7fd6a0", "#c89bff", "#6fb7f0", "#f
 IDLE = "#7d9096"
 FRAME_MS = 40
 FLY_S = 1.8
+FRESH_S = 30
 OWN_FILES = 2
 MAX_AGENTS = 24
+MAX_CASES = 60
+MAX_COUNCILS = 3
 
 
 def _font(px, bold=False):
@@ -38,9 +43,10 @@ class Map(QWidget):
         super().__init__()
         self.setMinimumHeight(260)
         self.setMouseTracking(True)
-        self.agents, self.files, self.links = {}, {}, []
+        self.agents, self.files, self.links, self.key = {}, {}, [], {}
         self.pos, self.goal, self.colour = {}, {}, {}
         self.path = ()
+        self.route = ()
         self.pick = ""
         self.flights = []
         self._dust = {}
@@ -50,15 +56,16 @@ class Map(QWidget):
 
     def show_picture(self, agents):
         live = [a for a in agents if a.get("live")]
-        rest = sorted((a for a in agents if not a.get("live") and not a.get("parent")),
-                      key=lambda a: -(a.get("t0") or 0))
-        keep = (live + rest)[:MAX_AGENTS]
+        rest = sorted((a for a in agents if not a.get("live")), key=lambda a: -(a.get("t0") or 0))
+        old = [a for a in rest if a.get("kind") == "council"][MAX_COUNCILS:]
+        rest = [a for a in rest if a not in old]
+        far = [a for a in rest if a.get("kind") == "far"]
+        rest = [a for a in rest if a not in far]
+        keep = (live + far + rest)[:MAX_AGENTS]
         self.agents = {a["id"]: a for a in keep}
-        self.key = {a["id"]: (a["conv"] if not a["parent"] else a["id"]) or a["id"] for a in keep}
+        self.key = {a["id"]: a["key"] for a in keep}
         for a in keep:
-            k = self.key[a["id"]]
-            if k not in self.colour:
-                self.colour[k] = COLOURS[len(self.colour) % len(COLOURS)]
+            self.tint(self.key[a["id"]])
         users = {}
         for a in live:
             for f in a.get("files") or {}:
@@ -76,6 +83,9 @@ class Map(QWidget):
         if self.pick and self.pick not in self.agents:
             self.pick = ""
         self._wake()
+
+    def tint(self, key):
+        return self.colour.setdefault(key, COLOURS[len(self.colour) % len(COLOURS)])
 
     def nodes(self):
         return [self.key[i] for i in self.agents] + ["f:" + f for f in self.files]
@@ -134,8 +144,8 @@ class Map(QWidget):
             self.flights.append((self.key[a], self.key[b], time.monotonic()))
             self._wake()
 
-    def light(self, ids=()):
-        self.path = tuple(ids)
+    def light(self, ids=(), route=()):
+        self.path, self.route = tuple(ids), tuple(route)
         self.update()
 
     def _moving(self):
@@ -181,7 +191,7 @@ class Map(QWidget):
     def mousePressEvent(self, ev):
         i = self._at(ev.position())
         self.pick = "" if i == self.pick else i
-        self.path = ()
+        self.path = self.route = ()
         self.picked.emit(self.pick)
         self.update()
 
@@ -253,8 +263,10 @@ class Map(QWidget):
                 if u - j * .018 > 0:
                     x, y = self._on(c, u - j * .018)
                     draw_spot(p, x, y, 13 - j * .6, HOT, .95 * (1 - j / 16) ** 1.4)
-        if len(self.path) == 2 and all(i in self.key for i in self.path):
-            c = self._curve(*(self.pos[self.key[i]] for i in self.path), .3)
+        for way in self.route:
+            if not all(i in self.key for i in way):
+                continue
+            c = self._curve(*(self.pos[self.key[i]] for i in way), .3)
             path = QPainterPath(QPointF(*c[0]))
             path.quadTo(QPointF(*c[1]), QPointF(*c[2]))
             p.setPen(QPen(QColor(HOT), 2.2))
@@ -267,7 +279,8 @@ class Map(QWidget):
         k = self.key[i]
         x, y = self.pos[k]
         live, dim = a["live"], self._dim(i)
-        col = self.colour[k] if live else IDLE
+        far = a.get("kind") == "far"
+        col = self.colour[k] if live or far and a.get("online") else IDLE
         size = 20 if a.get("parent") else 27
         weight = .3 if dim else 1.0
         breath = 1 + (.06 * math.sin(now * 1.6 + x) if live and living.ENABLED else 0)
@@ -288,9 +301,16 @@ class Map(QWidget):
         p.setPen(QPen(QColor(INK), 1.6) if i == self.pick else Qt.PenStyle.NoPen)
         p.setBrush(_tint(col, weight))
         p.drawEllipse(QPointF(x, y), size * .34, size * .34)
+        council = a.get("kind") == "council"
+        if council:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(_tint(col, .8 * weight), 1.4))
+            p.drawEllipse(QPointF(x, y), size * .72, size * .72)
+        state = (t("sib.deliberating" if live else "sib.concluded") if council else
+                 (a["doing"] or t("ovw.state_working")) if live else
+                 t("ovw.state_idle") if not far else a.get("card") if a.get("online") else t("fed.offline"))
         self._words(p, x, y + size + 6, a["title"] or t("sib.untitled"), 13, INK, dim, True)
-        self._words(p, x, y + size + 24, (a["doing"] or t("ovw.state_working")) if live
-                    else t("ovw.state_idle"), 12, SOFT, dim, False)
+        self._words(p, x, y + size + 24, state, 12, SOFT, dim, False)
 
     def _words(self, p, x, y, text, px, colour, dim, bold):
         f = _font(px, bold)
@@ -301,118 +321,302 @@ class Map(QWidget):
         p.drawText(QRectF(x - 96, y, 192, fm.height() + 2), int(Qt.AlignmentFlag.AlignHCenter), s)
 
 
-class _Told(QLabel):
-    clicked = pyqtSignal(object)
+class _Row(QFrame):
+    clicked = pyqtSignal(str)
 
-    def __init__(self, s, words):
-        super().__init__(words)
-        self.s = s
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setWordWrap(True)
+    def __init__(self, case):
+        super().__init__()
+        self.cid = case["id"]
+        self.setObjectName("row")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.lit(False)
-
-    def lit(self, on):
-        edge = HOT if self.s["kind"] == "told" else "#2a4049"
-        self.setStyleSheet(f"QLabel {{ color:{INK}; font-size:13px; padding:6px 10px; border:none; "
-                           f"border-left:3px solid {edge}; background:{'#1b3037' if on else 'transparent'}; }}")
+        self.setStyleSheet("QFrame#row { background:transparent; border:none; border-bottom:1px solid #16262c; } "
+                           "QFrame#row:hover { background:#14242a; }")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(10, 9, 10, 9)
+        box.setSpacing(3)
+        self.title = _label(_short(case["title"], 150) or t("sib.untitled"), 14, INK, True)
+        box.addWidget(self.title)
+        names = "  ·  ".join(_short(n, 28) or t("sib.untitled") for n in case["names"][:5])
+        if len(case["names"]) > 5:
+            names += f"  ·  +{len(case['names']) - 5}"
+        box.addWidget(_label(names, 13, "#c9d6d8"))
+        n = len(case["steps"])
+        state = t("sib.case_open") if case["open"] else ago(time.time() - case["t"])
+        box.addWidget(_label(f"{state}  ·  " + (t("sib.steps", n=n) if n > 1 else t("sib.step_1")), 12,
+                             HOT if case["open"] else SOFT))
 
     def mousePressEvent(self, ev):
-        self.clicked.emit(self)
+        self.clicked.emit(self.cid)
+
+
+class _Step(QWidget):
+    clicked = pyqtSignal(int)
+
+    def __init__(self, s, colour, first, last):
+        super().__init__()
+        self.s, self.colour, self.first, self.last, self.on = s, colour, first, last, False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(34, 8, 10, 10)
+        box.setSpacing(3)
+        box.addWidget(_label(self.head(s), 13, INK, True))
+        self.text = _label("", 13, "#dbe5e6")
+        box.addWidget(self.text)
+        self.open(False)
+
+    @staticmethod
+    def head(s):
+        at = time.localtime(s.get("t") or 0)
+        when = time.strftime("%H:%M" if at[:3] == time.localtime()[:3] else "%d/%m %H:%M", at)
+        a, b = _short(s.get("title"), 40) or t("sib.untitled"), _short(s.get("other_title"), 40) or t("sib.untitled")
+        return f"{when}   " + t("sib.does_" + s["kind"], a=a, b=b)
+
+    def words(self):
+        s = self.s
+        if s["kind"] == "met":
+            return s.get("file") or ""
+        if s["kind"] == "changed":
+            return s.get("doing") or ""
+        return s.get("text") or ""
+
+    def open(self, on):
+        self.on = on
+        w = self.words()
+        self.text.setText(w if on else _short(w, 220))
+        self.text.setVisible(bool(w.strip()))
+        self.update()
+
+    def paintEvent(self, ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.on:
+            p.fillRect(self.rect(), QColor("#1b3037"))
+        x, y = 16, 18
+        p.setPen(QPen(QColor("#35515a"), 2))
+        p.drawLine(QPointF(x, 0 if not self.first else y), QPointF(x, self.height() if not self.last else y))
+        p.setPen(Qt.PenStyle.NoPen)
+        if self.s["kind"] in ("told", "asked", "answered", "concluded"):
+            draw_spot(p, x, y, 13, self.colour, .8)
+        p.setBrush(QColor(self.colour))
+        p.drawEllipse(QPointF(x, y), 5, 5)
+        p.end()
+
+    def mousePressEvent(self, ev):
+        self.clicked.emit(self.s["n"])
+
+
+def _short(text, n):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def _label(text, px, colour, bold=False):
+    w = QLabel(text)
+    w.setTextFormat(Qt.TextFormat.PlainText)
+    w.setWordWrap(True)
+    w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    w.setStyleSheet(f"QLabel {{ color:{colour}; font-size:{px}px; font-weight:{600 if bold else 400}; "
+                    f"background:transparent; border:none; }}")
+    return w
+
+
+def _button(text):
+    b = QPushButton(text)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setStyleSheet(f"QPushButton {{ color:{INK}; background:#14242a; border:1px solid #2a4049; border-radius:7px; "
+                    f"padding:5px 12px; font-size:13px; }} QPushButton:hover {{ background:#1d343c; }}")
+    return b
+
+
+def _column():
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setStyleSheet("QScrollArea { background:transparent; }")
+    body = QWidget()
+    body.setStyleSheet("background:transparent;")
+    lay = QVBoxLayout(body)
+    lay.setContentsMargins(0, 0, 6, 0)
+    lay.setSpacing(0)
+    lay.addStretch(1)
+    scroll.setWidget(body)
+    return scroll, lay
+
+
+def _empty(lay):
+    while lay.count() > 1:
+        w = lay.takeAt(0).widget()
+        if w is not None:
+            w.setParent(None)
+            w.deleteLater()
 
 
 class NeuralView(QWidget):
     open_conv = pyqtSignal(str)
+    forget = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         out = QVBoxLayout(self)
         out.setContentsMargins(0, 0, 0, 0)
-        split = QSplitter(Qt.Orientation.Vertical)
-        split.setChildrenCollapsible(False)
-        split.setStyleSheet("QSplitter::handle { background:#0b1214; }")
+        self.split = QSplitter(Qt.Orientation.Horizontal)
+        self.split.setChildrenCollapsible(False)
+        self.split.setStyleSheet("QSplitter::handle { background:#0b1214; }")
         self.map = Map()
-        self.map.picked.connect(lambda _i: self._sift())
+        self.map.picked.connect(lambda _i: self._list())
         self.map.opened.connect(self.open_conv.emit)
-        split.addWidget(self.map)
-        low = QWidget()
-        box = QVBoxLayout(low)
-        box.setContentsMargins(0, 4, 0, 0)
-        self.head = QLabel(t("sib.story"))
-        self.head.setStyleSheet(f"QLabel {{ color:{INK}; font-size:13px; font-weight:600; background:transparent; }}")
-        box.addWidget(self.head)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea { background:transparent; }")
-        body = QWidget()
-        body.setStyleSheet("background:transparent;")
-        self.lines = QVBoxLayout(body)
-        self.lines.setContentsMargins(0, 0, 6, 0)
-        self.lines.setSpacing(2)
-        self.none = QLabel(t("sib.story_none"))
-        self.none.setWordWrap(True)
-        self.none.setStyleSheet(f"QLabel {{ color:{SOFT}; font-size:13px; background:transparent; }}")
-        self.lines.addWidget(self.none)
-        self.lines.addStretch(1)
-        self.scroll.setWidget(body)
-        box.addWidget(self.scroll, 1)
-        split.addWidget(low)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 1)
-        split.setSizes([520, 220])
-        out.addWidget(split)
-        self.told, self.n, self._first, self._lit = [], 0, True, None
+        self.split.addWidget(self.map)
+        self.side = QStackedWidget()
+        self.side.setMinimumWidth(320)
+        self.split.addWidget(self.side)
+        self.split.setStretchFactor(0, 3)
+        self.split.setStretchFactor(1, 2)
+        self.split.setSizes([780, 480])
+        out.addWidget(self.split)
 
-    @staticmethod
-    def words(s):
-        at = time.strftime("%H:%M", time.localtime(s.get("t") or 0))
-        a, b = s.get("title") or t("sib.untitled"), s.get("other_title") or t("sib.untitled")
-        if s["kind"] == "met":
-            said = t("sib.met", a=a, b=b, file=os.path.basename(s.get("file") or ""))
-        elif s["kind"] == "told":
-            said = t("sib.told" if s.get("read_now") else "sib.told_later", a=a, b=b, text=s.get("text") or "")
-        else:
-            said = t("sib.changed", a=a, after=s.get("after") or "", doing=s.get("doing") or "—")
-        return f"{at}   {said}"
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(10, 4, 0, 0)
+        self.head = _label(t("sib.cases"), 15, INK, True)
+        box.addWidget(self.head)
+        self.find = QLineEdit()
+        self.find.setPlaceholderText(t("sib.find"))
+        self.find.setClearButtonEnabled(True)
+        self.find.setStyleSheet(f"QLineEdit {{ background:#0b1214; color:{INK}; border:1px solid #1d2f36; "
+                                f"border-radius:8px; padding:7px 10px; font-size:13px; }}")
+        self.find.textChanged.connect(lambda _t: self._list())
+        box.addWidget(self.find)
+        self.none = _label(t("sib.story_none"), 13, SOFT)
+        box.addWidget(self.none)
+        scroll, self.rows = _column()
+        box.addWidget(scroll, 1)
+        self.side.addWidget(page)
+
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(10, 4, 0, 0)
+        bar = QHBoxLayout()
+        back = _button("‹  " + t("sib.cases"))
+        back.clicked.connect(self.close_case)
+        self.whole = _button(t("sib.whole"))
+        self.whole.clicked.connect(lambda: self._to(None))
+        keep = self.whole.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.whole.setSizePolicy(keep)
+        drop = _button(t("sib.forget"))
+        drop.clicked.connect(self._forget)
+        bar.addWidget(back)
+        bar.addWidget(self.whole)
+        bar.addStretch(1)
+        bar.addWidget(drop)
+        box.addLayout(bar)
+        self.what = _label("", 15, INK, True)
+        box.addWidget(self.what)
+        self.how = _label("", 12, SOFT)
+        box.addWidget(self.how)
+        self.road, self.steps = _column()
+        box.addWidget(self.road, 1)
+        self.side.addWidget(page)
+
+        self.story, self.n, self._first = [], 0, True
+        self.cases, self.case, self.at = [], "", None
+        self._drawn = None
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        want = Qt.Orientation.Horizontal if self.width() >= 900 else Qt.Orientation.Vertical
+        if self.split.orientation() != want:
+            self.split.setOrientation(want)
 
     def show_picture(self, pic):
         if pic.get("n", 0) < self.n:
-            self.n = 0
+            self.n, self.story = 0, []
         self.map.show_picture(pic.get("agents") or [])
-        for s in pic.get("story") or []:
-            if s["n"] <= self.n:
-                continue
-            w = _Told(s, self.words(s))
-            w.clicked.connect(self._line)
-            self.lines.insertWidget(0, w)
-            self.told.insert(0, w)
-            if s["kind"] == "told" and not self._first:
+        new = [s for s in pic.get("story") or [] if s["n"] > self.n]
+        for s in new:
+            self.story.append(s)
+            if (s["kind"] in ("told", "asked", "answered") and not self._first
+                    and time.time() - (s.get("t") or 0) < FRESH_S):
                 self.map.fly(s["who"], s["other"])
-        for w in self.told[300:]:
-            w.deleteLater()
-        del self.told[300:]
         self.n = pic.get("n", self.n)
         self._first = False
-        self._sift()
+        if new or self._drawn is None:
+            self.cases = agent_cases.gather(self.story)
+            if self.case:
+                self._route()
+        self._list()
 
-    def _sift(self):
+    def _list(self):
         who = self.map.pick
-        name = (self.map.agents.get(who) or {}).get("title") if who else ""
-        self.head.setText(t("sib.story_of", name=name) if name else t("sib.story"))
-        seen = 0
-        for w in self.told:
-            on = not who or who in (w.s.get("who"), w.s.get("other"))
-            w.setVisible(on)
-            seen += on
-        self.none.setVisible(not seen)
+        key, name = self.map.key.get(who) if who else "", (self.map.agents.get(who) or {}).get("title")
+        self.head.setText(t("sib.cases_of", name=_short(name, 40)) if who else t("sib.cases"))
+        words = self.find.text().strip()
+        show = [c for c in self.cases if (not who or key in c["keys"]) and agent_cases.finds(c, words)]
+        drawn = (len(show), [(c["id"], len(c["steps"]), c["open"], ago(time.time() - c["t"])) for c in show[:MAX_CASES]])
+        if drawn == self._drawn:
+            return
+        self._drawn = drawn
+        _empty(self.rows)
+        for i, c in enumerate(show[:MAX_CASES]):
+            row = _Row(c)
+            row.clicked.connect(self.open_case)
+            self.rows.insertWidget(i, row)
+        if len(show) > MAX_CASES:
+            self.rows.insertWidget(MAX_CASES, _label(t("sib.more_cases", n=len(show) - MAX_CASES), 13, SOFT))
+        self.none.setText(t("sib.find_none") if self.cases else t("sib.story_none"))
+        self.none.setVisible(not show)
 
-    def _line(self, w):
-        same = self._lit is w
-        if self._lit is not None:
-            self._lit.lit(False)
-        self._lit = None if same else w
-        if not same:
-            w.lit(True)
-        self.map.light(() if same else [i for i in (w.s.get("who"), w.s.get("other")) if i])
+    def open_case(self, cid):
+        self.case, self.at = cid, None
+        self._route()
+        self.side.setCurrentIndex(1)
+
+    def close_case(self):
+        self.case, self.at = "", None
+        self.map.light()
+        self.side.setCurrentIndex(0)
+
+    def _forget(self):
+        cid = self.case
+        self.close_case()
+        ids = {s["n"] for c in self.cases if c["id"] == cid for s in c["steps"]}
+        self.story = [s for s in self.story if s["n"] not in ids]
+        self.cases = agent_cases.gather(self.story)
+        self._list()
+        self.forget.emit(cid)
+
+    def _to(self, n):
+        self.at = None if n == self.at else n
+        self._route()
+
+    def _route(self):
+        case = next((c for c in self.cases if c["id"] == self.case), None) or next(
+            (c for c in self.cases if any(s.get("case") == self.case for s in c["steps"])), None)
+        if case is None:
+            self.close_case()
+            return
+        steps, here = case["steps"], next((s for s in case["steps"] if s["n"] == self.at), None)
+        if here:
+            steps = agent_cases.road_to(steps, here)
+        self.what.setText(_short(case["title"], 300) or t("sib.untitled"))
+        self.how.setText(t("sib.road") if here else t("sib.road_hint"))
+        self.whole.setVisible(bool(here))
+        bar = self.road.verticalScrollBar()
+        was = bar.value()
+        _empty(self.steps)
+        rows = list(steps)
+        if steps and steps[0].get("why"):
+            rows.insert(0, dict(steps[0], kind="began", text=steps[0]["why"], other="", other_title=""))
+        for i, s in enumerate(rows):
+            w = _Step(s, self.map.tint(s.get("wk") or s["who"]), i == 0, i == len(rows) - 1)
+            w.clicked.connect(self._to)
+            w.open(s["n"] == self.at and s["kind"] != "began")
+            self.steps.insertWidget(i, w)
+        if not here:
+            bar.setValue(was)
+        keys = ({here.get("wk") or here["who"], here.get("ok") or here.get("other")} if here else set(case["keys"]))
+        ids = {k: i for i, k in self.map.key.items()}
+        ends = [tuple(ids.get(s.get(k) or s.get(w)) for k, w in (("wk", "who"), ("ok", "other"))) for s in steps
+                if s["kind"] in ("told", "asked", "answered")]
+        self.map.light([ids[k] for k in keys if k in ids], dict.fromkeys(e for e in ends if all(e)))

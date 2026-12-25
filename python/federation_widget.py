@@ -1263,6 +1263,64 @@ class _ChildModelDialog(QDialog):
         return {"model": self.model.currentData() or ""}
 
 
+class _ChildCardDialog(QDialog):
+
+    _load_tools = _PermissionsDialog._load_tools
+
+    def __init__(self, parent, contact):
+        super().__init__(parent)
+        fam = contact.get("family") or {}
+        name = contact.get("handle", "")
+        self.setWindowTitle(t("child.card_title", name=name))
+        self.setMinimumWidth(560)
+        self.setStyleSheet("QDialog { background:#0e171a; } QLabel { color:#e6edf7; font-size:13px; } "
+                           "QCheckBox { color:#e6edf7; font-size:13px; } "
+                           "QPlainTextEdit { background:#0b1214; color:#e6edf7; border:1px solid #1d2f36; "
+                           "border-radius:8px; padding:8px; font-size:14px; }")
+        lay = QVBoxLayout(self)
+        lay.setSpacing(12)
+        intro = QLabel(t("child.card_intro"))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        self.card = QPlainTextEdit(fam.get("card") or "")
+        self.card.setPlaceholderText(t("child.card_ph"))
+        self.card.setTabChangesFocus(True)
+        self.card.setFixedHeight(104)
+        lay.addWidget(self.card)
+        listed = fam.get("tools")
+        self._tools_listed = listed if isinstance(listed, list) else None
+        self.only_tools = QCheckBox(t("child.card_tools"))
+        self.only_tools.setChecked(self._tools_listed is not None)
+        lay.addWidget(self.only_tools)
+        from tools_firewall import ToolPicker
+        self.tools = ToolPicker(compact=True)
+        lay.addWidget(self.tools, 1)
+        self._load_tools()
+        self.only_tools.toggled.connect(self._show_tools)
+        if fam.get("card"):
+            state = QLabel(t("child.card_known" if fam.get("known") else "child.card_unknown", name=name))
+            state.setWordWrap(True)
+            lay.addWidget(state)
+        bb = QDialogButtonBox()
+        bb.addButton(t("child.card_save"), QDialogButtonBox.ButtonRole.AcceptRole)
+        bb.addButton(QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self._show_tools(self.only_tools.isChecked())
+
+    def _show_tools(self, on):
+        self.tools.setVisible(on)
+        wide = max(self.width(), 640 if on else 560)
+        self.resize(wide, 700 if on else self.layout().totalHeightForWidth(wide))
+
+    def values(self):
+        tools = None
+        if self.only_tools.isChecked():
+            tools = sorted(self.tools.enabled()) if self.tools.has_catalog() else list(self._tools_listed or [])
+        return {"card": self.card.toPlainText().strip(), "tools": tools}
+
+
 class _CopyableResult(QDialog):
 
     def __init__(self, parent, title, text):
@@ -1374,6 +1432,10 @@ class _ContactDelegate(QStyledItemDelegate):
             if kind != "child":
                 sub += " · " + (t("fed.verified") if c.get("verified")
                                 else t("fed.not_verified"))
+            elif (c.get("family") or {}).get("card"):
+                sub += " · " + c["family"]["card"]
+                sub = painter.fontMetrics().elidedText(
+                    sub, Qt.TextElideMode.ElideRight, max(60, card.right() - 130 - tx))
         painter.drawText(tx, card.top() + 42, sub)
 
         perms = c.get("permissions") or {}
@@ -1609,7 +1671,8 @@ class FederationWidget(QWidget):
     _ACT_ICON = {"commits": "⎇", "note_add": "📝", "note_edit": "✎",
                  "note_del": "🗑", "task_add": "☑", "task_edit": "✎",
                  "task_del": "🗑", "board_add": "🧭", "board_edit": "✎",
-                 "board_del": "🗑", "child_task": "🧒"}
+                 "board_del": "🗑", "child_task": "🧒",
+                 "errand_asked": "→", "errand_answered": "✓", "errand_failed": "✕"}
 
     def _on_activity(self, data):
         if not hasattr(self, "activity"):
@@ -1798,6 +1861,9 @@ class FederationWidget(QWidget):
             act_lent.triggered.connect(lambda: self._browse_lent(c))
             menu.addAction(act_lent)
             if c.get("kind") == "child":
+                act_card = QAction("🪪 " + t("child.card_menu"), self)
+                act_card.triggered.connect(lambda: self._child_card(c))
+                menu.addAction(act_card)
                 act_model = QAction("🧩 " + t("child.model_menu"), self)
                 act_model.triggered.connect(lambda: self._child_model(c))
                 menu.addAction(act_model)
@@ -1831,6 +1897,16 @@ class FederationWidget(QWidget):
         menu.addAction(act_remove)
 
         menu.exec(self.list.mapToGlobal(pos))
+
+    def _child_card(self, c):
+        dlg = _ChildCardDialog(self, c)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._run("fed_child_card", {"handle": c.get("handle", ""), **dlg.values()}, self._on_child_card)
+
+    def _on_child_card(self, data):
+        if isinstance(data, dict) and data.get("error"):
+            QMessageBox.warning(self, t("child.card_menu"), data["error"])
+        self._run("fed_list_contacts", {}, self._on_contacts)
 
     def _child_model(self, c):
         handle = c.get("handle", "")

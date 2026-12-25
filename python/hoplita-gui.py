@@ -6782,6 +6782,7 @@ enabled = true
         self.tabs_overview.open_tab.connect(self._overview_open)
         self.tabs_overview.open_conv.connect(self._overview_open_conv)
         self.tabs_overview.neural_asked.connect(self._ovw_fetch_siblings)
+        self.tabs_overview.forget_case.connect(self._forget_case)
         self.tabs_overview.stop_turn.connect(self._overview_stop_turn)
         self.tabs_overview.stop_job.connect(self._overview_stop_job)
         self._overview_page_idx = self._chat_stack.addWidget(self.tabs_overview)
@@ -8118,7 +8119,14 @@ enabled = true
                 view.show_picture(pic)
         self._bg(work, done)
 
+    def _forget_case(self, case):
+        self._bg(lambda: requests.post(f"{self._mcp_url}/agent/siblings/forget", json={"case": case}, timeout=10),
+                 lambda _r: None)
+
     def _overview_open_conv(self, conv):
+        if conv.startswith("far:"):
+            self._open_chat_session(conv[4:])
+            return
         for tab in self._chat_tabs:
             c = self._chat_ctxs.get(tab["id"])
             if conv and conv in (tab["id"], getattr(c, "session_uuid", None), getattr(c, "sync_id", None)):

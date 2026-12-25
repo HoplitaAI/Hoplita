@@ -90,7 +90,7 @@ def _session_system_for(message, peer=""):
         me = ""
     own = bool(peer) and peer == me
     try:
-        return _session_system(message, own=own)
+        return _session_system(message, own=own, peer=peer)
     except TypeError:
         return None
     except Exception:
@@ -1025,8 +1025,10 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
                                        f"conversation. Stop that one first."})
             result = None
         else:
-            with turn_lock or contextlib.nullcontext():
-                result = _work(payload.get("history"), on_event)
+            import fed_family
+            with fed_family.errand(sender, session_id, message, payload) as asked, \
+                    turn_lock or contextlib.nullcontext():
+                result = asked.result = _work(payload.get("history"), on_event)
     finally:
         _unregister_cancel(session_id)
         hoplita_kill.release(session_id)
