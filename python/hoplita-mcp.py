@@ -1834,9 +1834,10 @@ def _save_exp_to_disk():
     try:
         sql = _get_sql()
         if sql is not None:
-            sql.replace_all("experience",
-                            [(str(i), {"doc": d, "meta": m, "ord": i})
-                             for i, (d, m) in enumerate(zip(_exp_docs, _exp_meta))])
+            sql.replace_all("experience", [
+                (m["id"], {"id": m["id"], "doc": d, "meta": m,
+                           "updated_at": m.get("updated") or m.get("date", "")})
+                for d, m in zip(_exp_docs, _exp_meta)])
             sql.meta_set("init:EXP", datetime.now().isoformat())
         else:
             os.makedirs(hoplita_base(), exist_ok=True)
@@ -1854,15 +1855,22 @@ def init_experience():
             _exp_docs, _exp_meta = [], []
             print("[MCP] Experience: new (empty)")
             return
-        rows = sorted(sql.load("experience"), key=lambda r: r.get("ord", 0))
-        _exp_docs = [r.get("doc", "") for r in rows]
-        _exp_meta = [r.get("meta", {}) for r in rows]
+        rows, one = sql.load("experience"), {}
+        for r in sorted(rows, key=lambda r: str(r.get("updated_at") or "")):
+            m = r.setdefault("meta", {})
+            m.setdefault("id", hashlib.md5(r.get("doc", "").encode()).hexdigest()[:16])
+            one[m["id"]] = r
+        kept = sorted(one.values(), key=lambda r: str(r["meta"].get("date") or ""))
+        _exp_docs = [r.get("doc", "") for r in kept]
+        _exp_meta = [r["meta"] for r in kept]
+        if len(kept) != len(rows) or any(not r.get("id") for r in kept):
+            _save_exp_to_disk()
         print(f"[MCP] Experience (SQLCipher): {len(_exp_docs)} exp")
     except Exception as e:
         print(f"[MCP] ⚠ Experience load: {e}", file=sys.stderr)
         _exp_docs, _exp_meta = [], []
 
-def save_experience(goal, steps, result, feedback, tags=None, duration_s=0):
+def save_experience(goal, steps, result, feedback, tags=None, duration_s=0, note=""):
     doc_id = hashlib.md5(f"{goal}_{datetime.now().isoformat()}".encode()).hexdigest()[:16]
     steps_text = "\n".join(
         f"  [{s.get('step', i + 1)}] {s.get('action', '?')}: {s.get('detail', '')}" +
@@ -1870,7 +1878,7 @@ def save_experience(goal, steps, result, feedback, tags=None, duration_s=0):
         for i, s in enumerate(steps))
     doc = (f"GOAL: {goal}\nFEEDBACK: {feedback}\nTAGS: {','.join(tags or [])}\n"
            f"DATE: {datetime.now().isoformat()}\nSTEPS:\n{steps_text}\n"
-           f"RESULT: {result[:500]}")
+           f"RESULT: {result[:500]}" + (f"\n\nUSER SAID: {note.strip()}" if note.strip() else ""))
     meta = {"goal": goal[:200], "feedback": feedback,
             "date": datetime.now().isoformat(),
             "tags": ",".join(tags or []), "id": doc_id}
@@ -21675,19 +21683,19 @@ def feedback(req: FeedbackReq):
     if (req.note or "").strip():
         result_text = f"{req.result}\n\nUSER SAID: {req.note.strip()}"
     if verdict == "fail":
-        result = save_experience(req.goal, req.steps, f"FAIL: {result_text}",
-                                  "fail", req.tags + ["failed"], req.duration_s)
+        result = save_experience(req.goal, req.steps, f"FAIL: {req.result}",
+                                 "fail", req.tags + ["failed"], req.duration_s, req.note or "")
         steps_for_lessons, fb_for_lessons = req.steps, "fail"
     elif verdict == "partial":
         good = [s for i, s in enumerate(req.steps) if i in req.partial_good_steps]
         if not good:
             return {"saved": False}
-        result = save_experience(req.goal, good, result_text, "partial",
-                                  req.tags, req.duration_s)
+        result = save_experience(req.goal, good, req.result, "partial",
+                                 req.tags, req.duration_s, req.note or "")
         steps_for_lessons, fb_for_lessons = good, "partial"
     else:
-        result = save_experience(req.goal, req.steps, result_text, "ok",
-                                  req.tags, req.duration_s)
+        result = save_experience(req.goal, req.steps, req.result, "ok",
+                                 req.tags, req.duration_s, req.note or "")
         steps_for_lessons, fb_for_lessons = req.steps, "ok"
 
     global _LAST_USER_ACTIVITY

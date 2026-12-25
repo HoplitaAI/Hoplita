@@ -7212,7 +7212,7 @@ def _sync_import_row(store, p):
 
 def _sync_row_key(p):
     return (p.get("uuid") or p.get("id") or str(p.get("site", "")).lower()
-            or p.get("key") or "")
+            or p.get("key") or (p.get("meta") or {}).get("id") or "")
 
 
 def _tied_copy_wins(store, incoming, current):
