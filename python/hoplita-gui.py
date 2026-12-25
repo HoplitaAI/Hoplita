@@ -6780,6 +6780,8 @@ enabled = true
         from tabs_overview import TabsOverview
         self.tabs_overview = TabsOverview()
         self.tabs_overview.open_tab.connect(self._overview_open)
+        self.tabs_overview.open_conv.connect(self._overview_open_conv)
+        self.tabs_overview.neural_asked.connect(self._ovw_fetch_siblings)
         self.tabs_overview.stop_turn.connect(self._overview_stop_turn)
         self.tabs_overview.stop_job.connect(self._overview_stop_job)
         self._overview_page_idx = self._chat_stack.addWidget(self.tabs_overview)
@@ -8097,6 +8099,31 @@ enabled = true
         if self._ovw_n % 15 == 0:
             self._ovw_fetch_jobs()
         self.tabs_overview.update_rows(self._tabs_overview_rows())
+        if self.tabs_overview.on_neural():
+            self._ovw_fetch_siblings()
+
+    def _ovw_fetch_siblings(self):
+        view = self.tabs_overview.neural
+        if getattr(self, "_ovw_sib_busy", False) or view is None:
+            return
+        self._ovw_sib_busy = True
+
+        def work():
+            r = requests.get(f"{self._mcp_url}/agent/siblings", params={"since": view.n}, timeout=5)
+            return r.json() if r.ok else None
+
+        def done(pic):
+            self._ovw_sib_busy = False
+            if isinstance(pic, dict):
+                view.show_picture(pic)
+        self._bg(work, done)
+
+    def _overview_open_conv(self, conv):
+        for tab in self._chat_tabs:
+            c = self._chat_ctxs.get(tab["id"])
+            if conv and conv in (tab["id"], getattr(c, "session_uuid", None), getattr(c, "sync_id", None)):
+                self._overview_open(tab["id"])
+                return
 
     def _ovw_fetch_jobs(self):
         def work():
@@ -20131,6 +20158,7 @@ enabled = true
             "pinned_skills": [dict(sk) for sk in self._pinned_skills],
             "code_project": getattr(self._turn_ctx(), "code_project", "") or "",
             "job_id": getattr(self._turn_ctx(), "job_id", "") or "",
+            "tab_title": getattr(self._turn_ctx(), "title", "") or "",
             "rag_docs": self._rag_docs_count(),
             "endpoint": endpoint,
         }, max_iterations=max_iterations, model=model, only_payload=only_payload)
@@ -20373,6 +20401,8 @@ enabled = true
                         if ev.get("kind") == "background":
                             self.thread_msg(t("chat.injected_bg", n=ev.get("n"),
                                               msg=_im.split("\n", 1)[0][:200]))
+                        elif ev.get("kind") == "agent":
+                            self.thread_msg(t("chat.injected_agent", msg=_im), "system")
                         else:
                             self.thread_msg(t("chat.injected", n=ev.get("n"),
                                               msg=_im))

@@ -52,6 +52,7 @@ paint as it happens.
 | `log` | `true` | Whether to record this turn in the searchable message log. `false` = an EPHEMERAL conversation: nothing is written, nothing is saved, nothing leaves the machine. |
 | `session` | `""` | Which conversation this turn belongs to, so the searchable message log can group it. Every turn is logged verbatim here in the MCP — not in the face — because the GUI, the CLI, cron and turns arriving from another machine all come through this door. Empty still logs, just ungrouped. |
 | `session_uuid` | `""` | The SAVED conversation this turn belongs to (a `chat_sessions` uuid). NOT the same as `session` above: that one only groups the log, this one is the row. It is what lets a tool point at «THIS conversation» — `add_cron(context_session="this")` — without the model having to know the tab's title, which a fresh tab does not have. Empty when the tab has never been saved, and then attaching it says so instead of guessing. |
+| `tab_title` | `""` | The tab's name, as the other agents at work see this one (`sibling_agents`). |
 | `job_id` | `""` | The cron job whose own tab this turn runs in, in a run and in what the person types there between runs. `update_cron` and the `*_current_cron_job` tools act on it when no job is named, so a worker told to change its task changes its own job. |
 | `mirror_tab` | `""` | The tab's `sync_id`, sent by the window when the tab is tied to THIS machine and the turn is typed here. Its events go by the live lane, sealed to your own key, to your other machines; one that has the tab open paints them as they happen and, when the tab is saved, reloads it from this machine. |
 | `conv` | `""` | A conversation this machine hosts and shares with contacts (`POST /agent/conv/invite`). Its events (`user_message`, `tool_call`, `reply`, `error`, `cancelled`) go to the guests by the live lane, sealed to each; the whole transcript follows by `POST /agent/conv/state` after the turn. |
@@ -371,6 +372,10 @@ the turn the same way.
 
 ## `POST /agent/hands`
 `{turn_id?, action, rect?}` — the person's control over the desktop hands from outside the turn: `pause` (every `hands_*` call waits), `resume`, `stop` (every further call refuses; the turn itself is stopped with `/agent/stop`, as always) `status`, or `hud` with `rect: [x, y, w, h]`: where on the desktop the face's own control is, so that its words are not read as part of the screen and no press lands on it. Empty `turn_id` addresses whoever holds the hands. Answers `{ok, turn_id, actions, paused, stopped}` or `{ok: false, error}` when nobody holds them.
+
+## The agents at work: `GET /agent/siblings`
+
+`GET /agent/siblings?since=` → `{agents, story, n}` (`siblings.py`): every turn alive and the last turn of each conversation (id, conv, title, parent for a plan's sub-agent, live, what it is doing, its intent list, the files its calls named), and what passed between them after `since`: `met` (two on one file), `told` (a message, `read_now` or waiting for the next turn), `changed` (a list that changed after a message). `n` is the `since` of the next poll. It lives in memory: a restart starts it again.
 
 ## Background jobs: `GET /agent/background` · `POST /agent/background/watch` · `POST /agent/background/stop` · `POST /agent/background/done` · `POST /agent/window/result`
 
@@ -762,7 +767,7 @@ offer the same screens.
 
 **The turn and its controls** — `POST /agent/turn` · `POST /agent/tool_result` ·
 `POST /agent/plan_ack` · `POST /agent/council_ack` · `POST /agent/stop` ·
-`POST /agent/inject` · `GET /agent/background` · `GET /agent/background/events` · `POST /agent/background/watch` · `POST /agent/background/stop` · `POST /agent/background/done` · `POST /agent/hands` · `POST /agent/memory_snapshot` ·
+`POST /agent/inject` · `GET /agent/siblings` · `GET /agent/background` · `GET /agent/background/events` · `POST /agent/background/watch` · `POST /agent/background/stop` · `POST /agent/background/done` · `POST /agent/hands` · `POST /agent/memory_snapshot` ·
 `POST /agent/qa` · `GET /agent/context_limit` · `GET /agent/prompt_budget` ·
 `POST /agent/context_map` · `POST /code/judge` · `POST /call` ·
 `GET /agent/engine/claude/status` (the SDK, the user's `claude`, whether Claude Code is signed in as `claude auth status` says, with its `account`, and a key by presence only; nothing secret is read) · `POST /agent/engine/claude/install` (pip installs the SDK into the MCP's Python, some 180 MB: `{ok, output}`) · `POST /agent/engine/claude/login` `{console?}` (starts Claude Code's own sign-in, `claude auth login`, on the MCP's machine, which opens no browser of its own: `{ok, url}` gives the address of Anthropic's page, which ends with a code to send below, from any browser) · `GET /agent/engine/claude/login` (`{waiting, done, output, signed_in, account}`) · `POST /agent/engine/claude/login/code` `{code}` (the code Anthropic's page gives, for the sign-in waiting for it) · `POST /agent/engine/claude/login/cancel`. A Claude Code turn refused for want of a sign-in ends in an `error` with `sign_in: true`.

@@ -7,6 +7,7 @@ _EXACT = {
     "fed_list_children": "agents", "fed_revoke_child": "agents",
     "fed_child_model": "agents",
     "fed_update_child": "agents",
+    "sibling_agents": "agents", "sibling_search": "agents", "sibling_tell": "agents",
     "search_web": "web", "browse_web": "web", "scrape_url": "web",
     "screenshot_web": "web", "call_api": "web",
     "run_command": "system", "exec_command": "system",

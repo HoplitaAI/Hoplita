@@ -6,9 +6,10 @@ from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqt
 from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QLinearGradient, QPainter,
                          QPainterPath, QPen, QRadialGradient, QRegion)
 from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QScrollArea,
-                             QSizePolicy, QSplitter, QToolTip, QVBoxLayout,
+                             QSizePolicy, QSplitter, QStackedWidget, QToolTip, QVBoxLayout,
                              QWidget)
 
+import kit
 import living
 from hoplita_i18n import t
 
@@ -737,6 +738,8 @@ class TabsOverview(QWidget):
     open_tab = pyqtSignal(str)
     stop_turn = pyqtSignal(str)
     stop_job = pyqtSignal(str, str)
+    open_conv = pyqtSignal(str)
+    neural_asked = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -749,7 +752,16 @@ class TabsOverview(QWidget):
         self.head.setObjectName("ovwHead")
         self.head.setStyleSheet(f"QLabel {{ color:{_INK}; font-size:16px; "
                                 "font-weight:600; background:transparent; }")
-        outer.addWidget(self.head)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        top.addWidget(self.head)
+        self.view = kit.Choice(["list", "neural"], {"list": t("ovw.view_list"),
+                                                    "neural": t("ovw.view_neural")})
+        self.view.setCurrentText("list")
+        self.view.currentTextChanged.connect(self._show_view)
+        top.addWidget(self.view)
+        top.addStretch(1)
+        outer.addLayout(top)
         self.sub = QLabel(t("ovw.sub"))
         self.sub.setWordWrap(True)
         self.sub.setStyleSheet(f"QLabel {{ color:{_INK}; font-size:12px; "
@@ -781,7 +793,10 @@ class TabsOverview(QWidget):
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         split.setSizes([260, 640])
-        outer.addWidget(split, 1)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(split)
+        outer.addWidget(self.pages, 1)
+        self.neural = None
         self._hold = QWidget(self)
         self._hold.hide()
         self.rows_w = {}
@@ -793,6 +808,20 @@ class TabsOverview(QWidget):
         self._pulse = QTimer(self)
         self._pulse.setInterval(_FRAME_MS)
         self._pulse.timeout.connect(self._frame)
+
+    def _show_view(self, which):
+        if which == "neural" and self.neural is None:
+            from neural_view import NeuralView
+            self.neural = NeuralView()
+            self.neural.open_conv.connect(self.open_conv.emit)
+            self.pages.addWidget(self.neural)
+        self.pages.setCurrentIndex(1 if which == "neural" else 0)
+        self.sub.setText(t("sib.sub" if which == "neural" else "ovw.sub"))
+        if which == "neural":
+            self.neural_asked.emit()
+
+    def on_neural(self):
+        return self.view.currentText() == "neural"
 
     def _on_stop(self, kind, tab_id, job_id):
         if kind == "turn":

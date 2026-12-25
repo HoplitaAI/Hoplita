@@ -32,6 +32,7 @@ import fed_tools
 import hoplita_background
 import hoplita_children
 import hoplita_kill
+import siblings
 from hoplita_search import (rank_by_words, _norm_words,
                             _SEARCH_STOPS)
 from hoplita_prompts import (_BROWSE_SYSTEM_HINTS, _CURATE_PROMPT,
@@ -12496,6 +12497,12 @@ def register_tools():
                                    "fn": lambda a: tool_search_working_memory(a.get("query", ""), a.get("title", ""), bool(a.get("regex")), a.get("context", 1), a.get("k", 5))},
         "search_conversation":    {"desc": "Search what was said in the conversation your task comes from, when you are a sub-agent of a plan: your brief is a summary, this is the original. Words, a name, a figure, a condition — it returns the passages of the conversation that mention them, with the paragraphs around them; regex=true is grep. Search before assuming what the person meant; where the brief and the conversation disagree, the conversation wins. From the turn itself there is nothing behind to search.",
                                    "fn": lambda a: tool_search_conversation(a.get("query", ""), bool(a.get("regex")), a.get("context", 1), a.get("k", 5))},
+        "sibling_agents":         {"desc": "The other agents working on this machine (the person's other tabs, a plan's sub-agents): who they are, what each is doing and the files it shares with you. With `agent`, one in detail: its list, last steps, files and last words.",
+                                   "fn": lambda a: tool_sibling_agents(a.get("agent", ""))},
+        "sibling_search":         {"desc": "Search what another agent has found: its conversation and the full texts it keeps. Before repeating work it already did.",
+                                   "fn": lambda a: tool_sibling_search(a.get("agent", ""), a.get("query", ""), bool(a.get("regex")))},
+        "sibling_tell":           {"desc": "Tell another agent something it needs for ITS work: a cause you found, a file you are changing. One message with the facts (file, line, what you saw), not a chat. It reads it now if it is working, or when its next turn starts.",
+                                   "fn": lambda a: tool_sibling_tell(a.get("agent", ""), a.get("text", ""))},
         "read_note":              {"desc": "One note, by title (forgiving: exact, then unique substring) or id — whole when it fits, else BY LINES like code_read_range: the first window plus 'next', the exact call for the following lines. search_notes previews 500 chars; this is the text itself. A miss answers with the titles that DO exist.",
                                    "fn": lambda a: tool_read_note(a["category"], a.get("title", ""), a.get("note_id", ""), a.get("start_line"), a.get("end_line"))},
         "code_lint":              {"desc": "Real diagnostics: type errors, unused imports, compile errors — from each language's own checker.",
@@ -13057,6 +13064,9 @@ def register_tool_params():
         "project_write":          {"properties": {"path": {"type": "string", "description": "The open project's directory (or its folder name)."}, "note": {"type": "string", "enum": ["spec", "future", "journal"]}, "text": {"type": "string", "description": "spec: one short truth (≤600 chars). future: one pending line per item (done=true: the line to close). journal: the entry."}, "replace": {"type": "boolean", "description": "Rewrite 'spec' or 'future' whole (default false)."}, "done": {"type": "boolean", "description": "note='future' only: close the pending line that says `text`."}}, "required": ["path", "note", "text"]},
         "search_working_memory":  {"properties": {"query": {"type": "string", "description": "Words to look for (ranked by how many of the rarer ones a passage covers), or a pattern with regex=true."}, "title": {"type": "string", "description": "One stored text (its title, or part of it); empty searches all of this conversation's."}, "regex": {"type": "boolean"}, "context": {"type": "integer", "description": "Paragraphs before and after each hit (0-5, default 1)."}, "k": {"type": "integer", "description": "How many passages (default 5)."}}, "required": ["query"]},
         "search_conversation":    {"properties": {"query": {"type": "string", "description": "Words to look for (ranked by how many of the rarer ones a passage covers), or a pattern with regex=true."}, "regex": {"type": "boolean"}, "context": {"type": "integer", "description": "Paragraphs before and after each hit (0-5, default 1)."}, "k": {"type": "integer", "description": "How many passages (default 5)."}}, "required": ["query"]},
+        "sibling_agents":         {"properties": {"agent": {"type": "string", "description": "Its id or title; empty lists them all."}}, "required": []},
+        "sibling_search":         {"properties": {"agent": {"type": "string", "description": "Its id or title."}, "query": {"type": "string", "description": "Words to look for, or a pattern with regex=true."}, "regex": {"type": "boolean"}}, "required": ["agent", "query"]},
+        "sibling_tell":           {"properties": {"agent": {"type": "string", "description": "Its id or title."}, "text": {"type": "string", "description": "What it needs to know, with the facts."}}, "required": ["agent", "text"]},
         "read_note":              {"properties": {"category": {"type": "string", "description": "The notes folder."},
                                                   "title": {"type": "string", "description": "The note's title (exact or unique substring)."},
                                                   "note_id": {"type": "string", "description": "Exact id, when you have it (wins over title)."},
@@ -14853,6 +14863,11 @@ def agent_background_events(conv: str = "", tab: str = ""):
             "live": hoplita_background.live_for_conv(conv, tab)}
 
 
+@app.get("/agent/siblings")
+def agent_siblings(since: int = 0):
+    return siblings.picture(since)
+
+
 @app.get("/agent/background")
 def agent_background_list(conv: str = "", tab: str = ""):
     return {"jobs": hoplita_background.list_jobs(conv=conv, tab=tab),
@@ -15827,6 +15842,98 @@ def tool_search_working_memory(query, title="", regex=False, context=1, k=5):
                if found["total"] > len(out) else {}),
             "read_more": "read_note(category='working-memory', title=<title>, "
                          "start_line, end_line) around a passage's lines"}
+
+
+def tool_sibling_agents(agent=""):
+    tid = _turn_id_here()
+    return siblings.look(tid, agent) if (agent or "").strip() else siblings.others(tid)
+
+
+def tool_sibling_tell(agent, text):
+    import fed_agent
+    return siblings.tell(_turn_id_here(), agent, text,
+                         lambda turn, msg: fed_agent.inject(turn, msg, kind="agent"))
+
+
+def tool_sibling_search(agent, query, regex=False):
+    if not (query or "").strip():
+        return {"error": "query is empty: say what to look for"}
+    who = siblings.behind(_turn_id_here(), agent)
+    if not who:
+        return {"error": "no single agent by that name; list them for their ids"}
+    docs = []
+    for i, m in enumerate(_turn_messages_of(who["id"])):
+        c = m.get("content") if isinstance(m, dict) and m.get("role") != "system" else None
+        if isinstance(c, list):
+            c = "\n".join(p.get("text", "") for p in c
+                          if isinstance(p, dict) and p.get("type") == "text")
+        if isinstance(c, str) and c.strip():
+            docs.append({"title": f"message {i + 1} ({m.get('role')})", "text": c})
+    if who["said"]:
+        docs.append({"title": "the last it said", "text": who["said"]})
+    if notes_mgr is not None and who["conv"]:
+        docs += [{"title": n_.get("title", ""), "text": _wm_text(n_)}
+                 for n_ in (notes_mgr.get_notes(WORKING_MEMORY) or [])
+                 if who["conv"] in (_wm_sessions_of(n_) or set())]
+    from hoplita_search import find_passages
+    found = find_passages(query, docs, regex=bool(regex), context=1, k=5,
+                          budget=_note_window_chars() - 400)
+    out = [{k_: v for k_, v in r_.items() if k_ != "category"}
+           for r_ in _passage_rows(found, lambda d: "agent")]
+    return {"agent": who["title"], "results": out, "count": len(out)}
+
+
+def _sibling_join(req, turn_id):
+    if (req.compact or req.council or req.conv or req.engine or not req.log
+            or _turn_local_only(req.local_only, req.code_project)):
+        return
+    said = req.orchestrate or req.message or _last_user_said(req.messages or []) or ""
+    siblings.join(turn_id, req.session_uuid or req.session or "",
+                  req.tab_title or said, cwd=req.code_project)
+
+
+def _sibling_ear(turn_id, emit):
+    def on_event(ev):
+        try:
+            siblings.hear(turn_id, ev)
+            if ev.get("event") == "turn_start":
+                import fed_agent
+                for msg in siblings.waiting(turn_id):
+                    fed_agent.inject(turn_id, msg, kind="agent")
+        except Exception as e:
+            print(f"[SIBLINGS] {e}", file=sys.stderr)
+        return emit(ev)
+    return on_event
+
+
+def _sibling_touch(turn_id, name, args, project="", blocked=()):
+    if not siblings.is_in(turn_id):
+        return ""
+    if project and _project_local_only(project):
+        siblings.drop(turn_id)
+        return ""
+    if name == "use_tool" and isinstance(args, dict):
+        name, args = str(args.get("name") or ""), args.get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                args = {}
+    met = siblings.touched(turn_id, name, args)
+    if not met or _is_off("sibling_agents", blocked or ()):
+        return ""
+    return "\n\n[HOPLITA] " + " ".join(
+        f"Another agent, '{title}' (agent {aid}), is working on {f} right now."
+        for aid, title, f in met) + (
+        " sibling_agents(agent=<its id>) says what it is doing and found; "
+        "sibling_tell(agent, text) tells it something it needs. Both through "
+        "use_tool if they are not in your list. Do not undo its changes.")
+
+
+def _sibling_leave(turn_id):
+    import fed_agent
+    unread = fed_agent.take_agent_mail(turn_id)
+    siblings.leave(turn_id, unread)
 
 
 def tool_search_conversation(query, regex=False, context=1, k=5):
@@ -17198,6 +17305,8 @@ _BACKGROUND_IN_PROFILE = {"background_run", "background_watch",
 
 _RETRIEVAL_IN_PROFILE = {"search_conversation", "search_working_memory"}
 
+_SIBLINGS_IN_PROFILE = {"sibling_agents", "sibling_search", "sibling_tell"}
+
 _SHELF_IN_PROFILE = {"load_tools", "use_tool"}
 
 _PROJECT_TOOLS = {"get_todo_context", "list_todo_projects", "add_task",
@@ -17220,7 +17329,7 @@ def _profile_tool_names(profile, terminal=False, may_orchestrate=False):
         names -= _SUBAGENT_SHARED_SURFACE_TOOLS
     names |= (_ALWAYS_IN_PROFILE & _all)
     if names - _ALWAYS_IN_PROFILE:
-        names |= ((_BACKGROUND_IN_PROFILE | _RETRIEVAL_IN_PROFILE
+        names |= ((_BACKGROUND_IN_PROFILE | _RETRIEVAL_IN_PROFILE | _SIBLINGS_IN_PROFILE
                    | _SHELF_IN_PROFILE) & _all)
     return names
 
@@ -17685,6 +17794,12 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
         _names.discard("search_conversation")
     _brief = bool(_has_conv and not messages)
     _code = (getattr(ctx, "code_project", "") or "").strip() if code_mode else ""
+    _me = f"{ctx.turn_id}~{sid}"
+    _plan_turn = str(ctx.turn_id or "").split("~", 1)[0]
+    if not seat and siblings.is_in(_plan_turn):
+        siblings.join(_me, _turn_conv(), prompt, parent=_plan_turn,
+                      cwd=project or getattr(ctx, "code_project", "") or "",
+                      remap=remap if isinstance(remap, tuple) else None)
     try:
         _sub_is_blocked, _sub_allowed = _sub_agent_wall(ctx, _names)
         res = fed_agent.run_agentic_turn(
@@ -17696,8 +17811,9 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
             plan_gate=(_plan_gate_for(_project_category(_code), _code)
                        if _code else None),
             given=given, max_iterations=max_iter,
-            on_event=on_event, cancel=ctx.cancel,
-            turn_id=f"{ctx.turn_id}~{sid}", llm_chat=chat,
+            on_event=_sibling_ear(_me, on_event), cancel=ctx.cancel,
+            after_tool=lambda n, a, _r: _sibling_touch(_me, n, a, blocked=ctx.blocked),
+            turn_id=_me, llm_chat=chat,
             delegate=delegate, delegate_names=_deleg_names,
             is_blocked=_sub_is_blocked,
             qa=qa_mode, qa_chat=qa_chat, qa_max_rounds=1,
@@ -17708,6 +17824,7 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
         return f"[sub-agent error: {e}]"
     finally:
         _sub = f"{ctx.turn_id}~{sid}"
+        _sibling_leave(_sub)
         _unread = fed_agent.forget_turn(_sub)
         if _unread and not (ctx.cancel and ctx.cancel()):
             try:
@@ -18320,6 +18437,7 @@ class AgentTurnReq(BaseModel):
     turn_id: Optional[str] = None
     session: Optional[str] = ""
     session_uuid: Optional[str] = ""
+    tab_title: Optional[str] = ""
     job_id: Optional[str] = ""
     mirror_tab: Optional[str] = ""
     conv: Optional[str] = ""
@@ -18430,6 +18548,7 @@ def _agent_turn_events(req):
             return getattr(self._q, n)
 
     events = _LoggedQueue(events)
+    _sibling_join(req, turn_id)
 
     if (req.engine or "").strip() == "claude_code":
         def _engine_scoped():
@@ -18657,11 +18776,13 @@ def _agent_turn_events(req):
                         ev = dict(ev, last_user_sent=_s)
                     _p(ev)
                 _sense = _ProjectSense(req.code_project, _put_with_sent)
+                _after = lambda n, a, r: (_sense(n, a, r) or "") + _sibling_touch(
+                    turn_id, n, a, _sense.root, req.blocked_tools)
                 _res = fed_agent.run_agentic_turn(
                     user_message=req.message, history=req.history,
                     system=req.system, max_iterations=req.max_iterations,
-                    on_event=_put_with_sent, cancel=cancel_ev.is_set,
-                    after_tool=_sense,
+                    on_event=_sibling_ear(turn_id, _put_with_sent),
+                    cancel=cancel_ev.is_set, after_tool=_after,
                     turn_id=turn_id, messages=_messages,
                     llm_chat=llm_override, given=_given,
                     is_blocked=_turn_is_blocked,
@@ -18756,6 +18877,7 @@ def _turn_stream(req, events, turn_id, cancel_ev, _said):
             with _AGENT_TURNS_LOCK:
                 _AGENT_TURNS.pop(turn_id, None)
                 _AGENT_TURN_FACTS.pop(turn_id, None)
+            _sibling_leave(turn_id)
             _unread = fed_agent.forget_turn(turn_id)
             if _unread and not _was_stopped:
                 try:
