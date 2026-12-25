@@ -175,6 +175,10 @@ def dress(dlg):
             kit.main(b)
     for cal in dlg.findChildren(QCalendarWidget):
         kit.calendar(cal)
+    if not isinstance(dlg, QMessageBox) and lay.hasHeightForWidth():
+        need = lay.totalHeightForWidth(dlg.width())
+        if dlg.height() < need <= dlg.maximumHeight():
+            dlg.resize(dlg.width(), need)
 
 
 class _Going(QWidget):

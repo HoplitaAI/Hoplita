@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 
 
+def place(s, end):
+    who = s.get("who" if end == "w" else "other") or ""
+    return who if who.startswith("far:") else s.get(end + "k") or who
+
+
 def gather(story):
     into = {s["case"]: s["into"] for s in story if s["kind"] == "joined"}
 
@@ -19,7 +24,7 @@ def gather(story):
         steps.sort(key=lambda s: (s.get("t") or 0, s["n"]))
         names, waiting = {}, {}
         for s in steps:
-            for k, n in ((s.get("wk") or s["who"], s.get("title")), (s.get("ok") or s.get("other"), s.get("other_title"))):
+            for k, n in ((place(s, "w"), s.get("title")), (place(s, "o"), s.get("other_title"))):
                 if k:
                     names.setdefault(k, n or "")
             if s["kind"] == "asked":

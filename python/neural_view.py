@@ -3,6 +3,7 @@
 import math
 import os
 import random
+import re
 import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
@@ -321,6 +322,10 @@ class Map(QWidget):
         p.drawText(QRectF(x - 96, y, 192, fm.height() + 2), int(Qt.AlignmentFlag.AlignHCenter), s)
 
 
+def _plain(text):
+    return re.sub(r"\*\*|`", "", re.sub(r"(?m)^[ \t]{0,3}(#{1,6}|>)[ \t]+|^[ \t]*-{3,}[ \t]*$", "", text))
+
+
 class _Row(QFrame):
     clicked = pyqtSignal(str)
 
@@ -377,7 +382,7 @@ class _Step(QWidget):
             return s.get("file") or ""
         if s["kind"] == "changed":
             return s.get("doing") or ""
-        return s.get("text") or ""
+        return _plain(s.get("text") or "")
 
     def open(self, on):
         self.on = on
@@ -609,14 +614,14 @@ class NeuralView(QWidget):
         if steps and steps[0].get("why"):
             rows.insert(0, dict(steps[0], kind="began", text=steps[0]["why"], other="", other_title=""))
         for i, s in enumerate(rows):
-            w = _Step(s, self.map.tint(s.get("wk") or s["who"]), i == 0, i == len(rows) - 1)
+            w = _Step(s, self.map.tint(agent_cases.place(s, "w")), i == 0, i == len(rows) - 1)
             w.clicked.connect(self._to)
             w.open(s["n"] == self.at and s["kind"] != "began")
             self.steps.insertWidget(i, w)
         if not here:
             bar.setValue(was)
-        keys = ({here.get("wk") or here["who"], here.get("ok") or here.get("other")} if here else set(case["keys"]))
+        keys = {agent_cases.place(s, end) for s in steps for end in "wo"}
         ids = {k: i for i, k in self.map.key.items()}
-        ends = [tuple(ids.get(s.get(k) or s.get(w)) for k, w in (("wk", "who"), ("ok", "other"))) for s in steps
+        ends = [tuple(ids.get(agent_cases.place(s, end)) for end in "wo") for s in steps
                 if s["kind"] in ("told", "asked", "answered")]
         self.map.light([ids[k] for k in keys if k in ids], dict.fromkeys(e for e in ends if all(e)))
