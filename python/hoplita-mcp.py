@@ -4187,6 +4187,11 @@ def reload_all_data():
     except Exception as e:
         print(f"[SYNC] reload whiteboards: {e}", file=sys.stderr)
 
+    def _google_arrived():
+        if _google_reconcile():
+            _google_load()
+    threading.Thread(target=_google_arrived, daemon=True).start()
+
 
 def init_managers(password):
     global CONFIG, todo_mgr, notes_mgr, cred_mgr, cron_mgr, fed_store
@@ -13636,8 +13641,10 @@ _EXT_START = {"t": 0.0}
 
 def _swap_in_external_tools(name, tools):
     global TOOLS, TOOL_PARAMS
+    pre = name + "."
     with _REGISTRY_LOCK:
-        new_t, new_p = dict(TOOLS), dict(TOOL_PARAMS)
+        new_t = {k: v for k, v in TOOLS.items() if not k.startswith(pre)}
+        new_p = {k: v for k, v in TOOL_PARAMS.items() if not k.startswith(pre)}
         _register_external_tools(name, tools, into=new_t, params_into=new_p)
         TOOL_PARAMS = new_p
         TOOLS = new_t
@@ -13844,16 +13851,40 @@ def _google_taken(product):
     return bool(CONFIG and CONFIG.has_option("MCP_SERVERS", product))
 
 
+def _google_set_products(want):
+    return tool_edit_my_config(changes=[{"section": "GOOGLE", "key": "products",
+                                         "value": ", ".join(want)}], by_person=True)
+
+
+def _google_reconcile():
+    import google_sync
+    sql = _get_sql()
+    if sql is None:
+        return False
+    try:
+        return google_sync.reconcile(sql, _google(), _google_products, _google_set_products)
+    except Exception as e:
+        print(f"[GOOGLE] sync: {e}", file=sys.stderr)
+        return False
+
+
+_GOOGLE_LOADING = threading.Lock()
+
+
 def _google_load():
+    with _GOOGLE_LOADING:
+        _google_reconcile()
+        _google_connect()
+
+
+def _google_connect():
     import hoplita_google
     g = _google()
+    prods = [p for p in _google_products() if not _google_taken(p)] \
+        if g.client() and g.accounts() else []
     for p in hoplita_google.PRODUCTS:
-        old = _ext_remote.get(p)
-        if isinstance(old, hoplita_google.Product):
+        if p not in prods and isinstance(_ext_remote.get(p), hoplita_google.Product):
             _detach_external_mcp(p)
-    if not g.client() or not g.accounts():
-        return
-    prods = [p for p in _google_products() if not _google_taken(p)]
     made = []
 
     def _one(p):
@@ -13866,9 +13897,16 @@ def _google_load():
     for th in ths:
         th.join(60)
     for p, prod, tools in made:
+        old = _ext_remote.get(p)
+        if not tools:
+            _detach_external_mcp(p)
         _ext_remote[p] = prod
         if tools:
             _swap_in_external_tools(p, tools)
+            if isinstance(old, hoplita_google.Product):
+                late = threading.Timer(30, old.close)
+                late.daemon = True
+                late.start()
             print(f"[GOOGLE] ✅ {p}: {len(tools)} tools, {len(prod.accounts)} account(s)")
         else:
             print(f"[GOOGLE] ❌ {p}: {prod.error[:200]}")
@@ -19093,8 +19131,7 @@ def agent_google_client(req: GoogleReq):
 def agent_google_products(req: GoogleReq):
     import hoplita_google
     want = [p for p in hoplita_google.PRODUCTS if p in [str(x).lower() for x in req.products]]
-    out = tool_edit_my_config(changes=[{"section": "GOOGLE", "key": "products",
-                                        "value": ", ".join(want)}], by_person=True)
+    out = _google_set_products(want)
     if out.get("error"):
         return {"ok": False, "error": out["error"]}
     _google_load()

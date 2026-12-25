@@ -107,6 +107,26 @@ class Google:
     def _put_account(self, email, rec):
         self._save(f"google:account:{email}", json.dumps(rec))
 
+    def portable(self, email):
+        rec = self._account(email)
+        return {"refresh_token": rec.get("refresh_token", ""), "scopes": rec.get("scopes") or [],
+                "client": rec.get("client") or self.client()}
+
+    def take(self, email, rec):
+        with self._lock:
+            self._put_account(email, dict(rec, access_token="", expires_at=0))
+        acc = self.accounts()
+        if email not in acc:
+            self._save("google:accounts", json.dumps(acc + [email]))
+
+    def set_order(self, order):
+        acc = self.accounts()
+        new = [e for e in order if e in acc] + [e for e in acc if e not in order]
+        if new == acc:
+            return False
+        self._save("google:accounts", json.dumps(new))
+        return True
+
     def set_default(self, email):
         acc = self.accounts()
         if email in acc:
@@ -180,7 +200,8 @@ class Google:
         rec = {"access_token": tok["access_token"],
                "refresh_token": tok.get("refresh_token") or old.get("refresh_token", ""),
                "expires_at": time.time() + float(tok.get("expires_in") or 3600),
-               "scopes": (tok.get("scope") or " ".join(scopes)).split()}
+               "scopes": (tok.get("scope") or " ".join(scopes)).split(),
+               "client": c}
         self._put_account(email, rec)
         acc = self.accounts()
         if email not in acc:
@@ -191,13 +212,13 @@ class Google:
         import httpx
         with self._lock:
             rec = self._account(email)
-            if not rec.get("access_token"):
+            if not rec.get("access_token") and not rec.get("refresh_token"):
                 raise RuntimeError(f"{email} is not signed in")
             if not force and rec.get("expires_at", 0) > time.time() + 60:
                 return rec["access_token"]
             if not rec.get("refresh_token"):
                 raise RuntimeError(f"{email} has to sign in again")
-            c, meta = self.client(), _as_meta()
+            c, meta = rec.get("client") or self.client(), _as_meta()
             r = httpx.post(meta["token_endpoint"], timeout=30, data={
                 "grant_type": "refresh_token", "refresh_token": rec["refresh_token"],
                 "client_id": c["client_id"], "client_secret": c.get("client_secret", "")})

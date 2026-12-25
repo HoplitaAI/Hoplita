@@ -3847,5 +3847,8 @@
   "mem.s_exp": "Tried",
   "mem.s_log": "Said",
   "mem.s_review": "Review",
-  "mem.s_graph": "Graph"
+  "mem.s_graph": "Graph",
+  "mem.exp_said": "What you said when you rated it",
+  "mem.exp_did": "What it did",
+  "mem.exp_ended": "What it answered"
 }

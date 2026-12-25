@@ -98,10 +98,25 @@ def of_lesson(x):
             "weight": 1 + 2 * float(x.get("confidence") or 0)}
 
 
+def told(e):
+    doc = str(e.get("doc") or "")
+    asked = str(e.get("goal") or "")
+    if "INTERNAL HARNESS MESSAGE" in asked:
+        asked = ""
+    body, _s, said = doc.partition("\n\nUSER SAID: ")
+    body, _s, ended = body.partition("\nRESULT: ")
+    steps = []
+    for name, detail in re.findall(r"^  \[\d+\] ([^:\n]+):[ ]?(.*)$", body.partition("\nSTEPS:\n")[2], re.M):
+        args = [m[1] for m in re.findall(r"""'\w+': (['"])(.*?)(?:\1(?=[,}])|$)""", detail)]
+        steps.append((name.strip(), " ".join((max(args, key=len) if args else detail).split())))
+    return {"asked": " ".join(asked.split()), "steps": steps, "said": said.strip(),
+            "ended": re.sub(r"\*\*|^FAIL: ", "", ended).strip()}
+
+
 def of_exp(e):
-    good = e.get("feedback", "")
+    good, say = e.get("feedback", ""), told(e)
     return {"key": f"e:{e.get('id')}", "kind": "exp", "raw": e,
-            "text": " ".join(str(e.get("goal") or e.get("doc") or "").split()), "at": day_of(e.get("date")),
+            "text": say["asked"] or say["said"] or " ".join(say["ended"].split())[:200], "at": day_of(e.get("date")),
             "tags": e.get("tags") or [], "frac": 1.0, "weight": 1,
             "meta": [t({"ok": "mem.exp_ok", "partial": "mem.exp_partial"}.get(good, "mem.exp_bad")), when(e.get("date"))],
             "colour": {"ok": kit.GREEN, "partial": kit.AMBER}.get(good, kit.RED)}
@@ -666,7 +681,15 @@ class Opened(QWidget):
         elif kind == "lessons":
             out.append((t("mem.lesson_story"), kit.INK2))
         elif kind == "exp":
-            out.append((str(raw.get("doc") or "")[:6000], kit.TEXT))
+            say = told(raw)
+            if say["said"] and say["asked"]:
+                out += [(t("mem.exp_said"), kit.INK2), ("“" + say["said"] + "”", kit.TEXT)]
+            if say["steps"]:
+                out += [(t("mem.exp_did"), kit.INK2), ("\n".join(
+                    f"{i}.  {name}" + (f"  —  {what[:220]}{'…' if len(what) > 220 else ''}" if what else "")
+                    for i, (name, what) in enumerate(say["steps"][:12], 1)), kit.TEXT)]
+            if say["ended"]:
+                out += [(t("mem.exp_ended"), kit.INK2), (say["ended"], kit.TEXT)]
         elif raw.get("messages"):
             for m in raw["messages"]:
                 mine = m.get("role") == "user"
@@ -796,17 +819,18 @@ class MemoryPage(QWidget):
         self.search = kit.SearchField(t("mem.search"))
         self.search.textChanged.connect(self._typed)
         self.search.down.connect(self._into_list)
-        v.addWidget(self.search)
         self.choice = kit.Choice(VIEWS, self._names())
         self.choice.setCurrentText("all")
         self.choice.currentTextChanged.connect(self.show_view)
         bar = QHBoxLayout()
+        bar.addStrut(32)
         bar.addWidget(self.choice)
         bar.addStretch(1)
         self.found_btn = kit.button(" ", "danger", px=30, slot=self._forget_found)
         self.found_btn.hide()
         bar.addWidget(self.found_btn)
         v.addLayout(bar)
+        v.addWidget(self.search)
         self.sure = Sure()
         v.addWidget(self.sure)
         self.outside = kit.label("", 13, kit.AMBER, 400, True)

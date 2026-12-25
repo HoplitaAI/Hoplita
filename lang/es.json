@@ -3847,5 +3847,8 @@
   "mem.s_exp": "Probado",
   "mem.s_log": "Dicho",
   "mem.s_review": "Repaso",
-  "mem.s_graph": "Grafo"
+  "mem.s_graph": "Grafo",
+  "mem.exp_said": "Lo que dijiste al valorarlo",
+  "mem.exp_did": "Lo que hizo",
+  "mem.exp_ended": "Lo que contestó"
 }

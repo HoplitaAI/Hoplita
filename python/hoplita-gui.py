@@ -4249,12 +4249,9 @@ class ChatAssistantWindow(QMainWindow):
         if not (reply or "").strip():
             return ""
         ctx = self._chat_ctxs.get(tab_id)
-        goal = ""
-        for m in reversed(getattr(ctx, "history", []) or []):
-            if m.get("role") == "user":
-                c = m.get("content")
-                goal = c if isinstance(c, str) else str(c)
-                break
+        from fed_agent import user_said
+        goal = next((w for w in (user_said(m) for m in reversed(getattr(ctx, "history", []) or [])
+                                 if m.get("role") == "user") if w), "")
         self._rate_seq = getattr(self, "_rate_seq", 0) + 1
         rid = self._rate_seq
         store = getattr(self, "_rate_pending", None)

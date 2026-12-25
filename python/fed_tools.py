@@ -7176,6 +7176,7 @@ _SYNC_STORES = ("notes", "tasks", "appointments", "todo_lines", "jobs", "credent
                 "facts", "lessons", "experience", "notes_index",
                 "chat_sessions", "canvases", "firewall",
                 "whiteboards",
+                "google_sign_ins",
                 _ACTIVITY_STORE,
                 hoplita_children.STORE,
                 hs.TOMBSTONE_STORE,
