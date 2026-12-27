@@ -15,6 +15,7 @@ ROSTER_TYPE, HAVE_TYPE, ERRAND_TYPE = "child.family", "child.family.ok", "child.
 _KEY = "my_family"
 MAX_CARD = 600
 TOLD_CHARS = 1500
+WHOLE_CHARS = 20_000
 LOOK_S, AGAIN_S = 60, 600
 
 _lock = threading.RLock()
@@ -26,6 +27,7 @@ _from = {}
 _words = {}
 _words_of = None
 _on_errand = None
+_log_said = None
 
 
 def _ft():
@@ -41,9 +43,34 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
-def configure(on_errand, words_of):
-    global _on_errand, _words_of
-    _on_errand, _words_of = on_errand, words_of
+def configure(on_errand, words_of, log_said):
+    global _on_errand, _words_of, _log_said
+    _on_errand, _words_of, _log_said = on_errand, words_of, log_said
+
+
+def is_mine(handle):
+    ft = _ft()
+    handle = str(handle or "").strip().lower()
+    if not handle:
+        return False
+    try:
+        data = ft._store().data
+        if handle in [str(data.get(k) or "").strip().lower() for k in ("handle", "owner")] \
+                or handle in siblings() or handle in cards():
+            return True
+        _st, server_url, token = ft._require_session()
+        return handle in _my_children(server_url, token)
+    except Exception as e:
+        _log(f"whose {handle} is could not be read: {e}")
+        return False
+
+
+def _record(there, who, to, state, words):
+    if words and _log_said is not None:
+        if state == "asked":
+            _log_said(there, "user", f"[{who} asks {to}] {words}")
+        else:
+            _log_said(there, "assistant", f"[{to} answers {who}] {words}")
 
 
 def _rows():
@@ -203,6 +230,8 @@ def collect_errands():
              "why": str(p.get("why") or "")[:TOLD_CHARS],
              "state": p.get("state") if p.get("state") in ("asked", "answered", "failed") else "failed",
              "text": str(p.get("text") or "")[:TOLD_CHARS], "t": float(p.get("t") or time.time())}
+        if e["id"] and e["state"] != "failed":
+            _record(e["id"], e["from"], who, e["state"], str(p.get("whole") or p.get("text") or "")[:WHOLE_CHARS])
         ft._activity_record(who, "errand_" + e["state"], e["from"], title=e["text"][:300])
         if _on_errand is not None:
             _on_errand(e)
@@ -340,13 +369,22 @@ def _origin(turn):
 
 
 def owner_asks(handle, turn, message, there):
+    import siblings as here
+    root = str(turn or "").split("~", 1)[0]
+    noted = here.is_in(root) and is_mine(handle)
+    me = str(_ft()._store().data.get("handle") or "")
+    if noted:
+        _record(there, me, handle, "asked", str(message or "")[:WHOLE_CHARS])
     if _on_errand is None or not turn or handle not in cards():
-        return lambda _end: None
+        return lambda end: _record(there, me, handle, "answered", str((end or {}).get("reply") or "")[:WHOLE_CHARS]
+                                   ) if noted else None
     e = {"id": there, "turn": turn.split("~", 1)[0], "from": "", "to": handle, "to_turn": there}
     _on_errand(dict(e, state="asked", text=str(message or "")[:TOLD_CHARS], t=time.time()))
 
     def end(terminal):
         said = (terminal or {}).get("reply")
+        if noted:
+            _record(there, me, handle, "answered", str(said or "")[:WHOLE_CHARS])
         _on_errand(dict(e, state="answered" if said else "failed", t=time.time(),
                         text=str(said or (terminal or {}).get("error") or "")[:TOLD_CHARS]))
     return end
@@ -361,6 +399,8 @@ class errand:
         self.via = [str(x) for x in said.get("via") or [] if isinstance(x, str)][:50]
         self.said = {k: str(said.get(k) or "")[:80 if k != "why" else TOLD_CHARS] for k in ("turn", "case", "why")}
         self.result = None
+        self.mine = self.on or is_mine(sender)
+        self.me = str(_ft()._store().data.get("handle") or "") if self.mine else ""
 
     def _tell(self, state, text):
         def go():
@@ -368,7 +408,8 @@ class errand:
                 _ft()._send_resource(_ft().my_owner(), ERRAND_TYPE, {
                     "id": self.turn, "from": self.sender, "state": state, "to_turn": self.turn,
                     "from_turn": self.said["turn"], "case": self.said["case"], "why": self.said["why"],
-                    "text": str(text or "")[:TOLD_CHARS], "t": time.time()})
+                    "text": str(text or "")[:TOLD_CHARS], "whole": str(text or "")[:WHOLE_CHARS],
+                    "t": time.time()})
             except Exception as e:
                 _log(f"my owner was not told: {e}")
         threading.Thread(target=go, daemon=True, name="family-tell").start()
@@ -376,6 +417,8 @@ class errand:
     def __enter__(self):
         if self.said["case"] and (self.on or self.sender == _ft().my_owner()):
             _from[self.turn] = self.said["case"]
+        if self.mine:
+            _record(self.turn, self.sender, self.me, "asked", str(self.message or "")[:WHOLE_CHARS])
         if self.on:
             _chains[self.turn] = self.via if self.sender in self.via else self.via + [self.sender]
             self._tell("asked", self.message)
@@ -383,9 +426,13 @@ class errand:
 
     def __exit__(self, kind, exc, _tb):
         _from.pop(self.turn, None)
+        r = self.result if isinstance(self.result, dict) else {}
+        if self.mine:
+            _record(self.turn, self.sender, self.me, "answered", str(r.get("reply") or "")[:WHOLE_CHARS])
+            if r.get("turn_record") and _log_said is not None:
+                _log_said(self.turn, "tool", str(r["turn_record"]))
         if self.on:
             _chains.pop(self.turn, None)
-            r = self.result if isinstance(self.result, dict) else {}
             said = r.get("reply")
             self._tell("answered" if said and not exc else "failed", said or exc or r.get("error") or "")
         return False

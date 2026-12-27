@@ -34,9 +34,9 @@ _bell = threading.Event()
 _loop = None
 
 
-def configure(get, put, run, stop_turn, withdraw, compact, owner, turn_lock, follower):
+def configure(get, put, run, stop_turn, withdraw, compact, owner, turn_lock, follower, log, unlog):
     _io.update(get=get, put=put, run=run, stop_turn=stop_turn, withdraw=withdraw, compact=compact,
-               owner=owner, turn_lock=turn_lock, follower=follower)
+               owner=owner, turn_lock=turn_lock, follower=follower, log=log, unlog=unlog)
 
 
 def _blank(conv):
@@ -175,7 +175,9 @@ def _turn(by, text, run, turn_id, said_to=""):
         _now.update(events=[], id=turn_id, told=[])
         history = list(_context)
         _save()
-    box = {"end": "", "said": "", "transcript": [], "tools": 0, "tokens": 0}
+    if by == "you":
+        _io["log"](tk["conv"], "user", text)
+    box = {"end": "", "said": "", "transcript": [], "tools": 0, "tokens": 0, "did": ""}
 
     def on_event(ev):
         et = ev.get("event")
@@ -190,6 +192,7 @@ def _turn(by, text, run, turn_id, said_to=""):
         elif et in ("reply", "error", "cancelled", "iteration_limit"):
             box["end"] = et
             box["said"] = str(ev.get("reply") or ev.get("error") or "")
+            box["did"] = str(ev.get("turn_record") or "")
             box["transcript"] = [m for m in ev.get("transcript") or [] if isinstance(m, dict) and m.get("role")]
             with _lock:
                 ev = dict(ev, talk={"conv": tk["conv"], "n": tk["n"]})
@@ -216,6 +219,9 @@ def _turn(by, text, run, turn_id, said_to=""):
         shown = list(msgs)
         if by == "self":
             shown[-1] = {"role": "assistant", "content": _LAST_LINE.sub("", said).rstrip()}
+        if end == "reply":
+            _io["log"](tk["conv"], "assistant", shown[-1]["content"])
+        _io["log"](tk["conv"], "tool", box["did"])
         entry.update(end=end, end_at=time.time(), said=shown[-1]["content"][:600], tools=box["tools"])
         _context = _context + msgs
         _write_turn(entry, _slim(shown))
@@ -287,6 +293,7 @@ def keep(text, hours=0, tokens=0):
                       "max_tokens": int(tokens or 0), "tokens": 0, "stretch": 0, "state": "on",
                       "next_at": 0, "why": "", "errors": 0, "idle": 0, "check": False, "cut": False}
         _save()
+        _io["log"](tk["conv"], "user", text)
     _wake_loop()
     _tell_state()
     return {"ok": True, "talk": view()}
@@ -313,12 +320,27 @@ def end():
         if not tk:
             return {"ok": True}
         if (tk.get("keep") or {}).get("state") in ("on", "asks"):
-            return {"ok": True, "still": True}
+            return {"ok": True, "still": True, "state": tk["keep"]["state"]}
         tk["closed"] = True
         _save()
         run = tk.get("running")
     if run:
         _io["stop_turn"](run["id"])
+    return {"ok": True}
+
+
+def forget(convs):
+    global _talk, _context
+    for conv in convs:
+        _io["unlog"](conv)
+    with _lock:
+        tk = _load()
+        if tk and tk["conv"] in convs and tk["closed"] and not tk.get("running"):
+            for e in tk["turns"]:
+                _io["put"](f"talk_turn:{e['n']}", "")
+            _talk, _context = None, []
+            _io["put"]("talk", "")
+            _io["put"]("talk_context", "")
     return {"ok": True}
 
 

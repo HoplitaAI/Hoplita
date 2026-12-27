@@ -4108,12 +4108,28 @@ def _session_pack_tools():
     return _pack_tool_names(pack, terminal=True, may_orchestrate=True)
 
 
+_OF_THE_TURN = {"intent", "search_rag", "search_working_memory", "search_conversation",
+                "working_memory_forget"}
+_TO_MY_AGENTS = {"fed_ask_agent", "sibling_agents", "sibling_search", "sibling_tell"}
+
+
+def _private_from(peer):
+    import fed_family
+    from tool_families import tool_category
+    if fed_family.is_mine(peer):
+        return frozenset()
+    listed = fed_tools.get_contact_tools(peer) or ()
+    return frozenset(n for n in TOOLS if n not in _OF_THE_TURN and n not in listed
+                     and (n in _TO_MY_AGENTS or tool_category(n) in ("memory", "chat")))
+
+
 def _session_tools(peer=""):
     names = _session_pack_tools()
     listed = fed_tools.get_contact_tools(peer) if peer else None
-    if listed is None:
-        return names
     allowed = set(_allowed_tools())
+    if listed is None:
+        kept = _private_from(peer) if peer else ()
+        return (allowed if names is None else set(names)) - kept if kept else names
     own = (set(listed) & allowed) - _SUBAGENT_BANNED_TOOLS
     own |= _ALWAYS_IN_PROFILE & allowed
     return own if names is None else set(names) & own
@@ -4205,6 +4221,7 @@ def reload_all_data():
         if _google_reconcile():
             _google_load()
     threading.Thread(target=_google_arrived, daemon=True).start()
+    _log_arrived_soon()
 
 
 def init_managers(password):
@@ -11658,6 +11675,65 @@ def _said_text(m):
         return c.strip()[:20000] if isinstance(c, str) else ""
 
 
+def _log_missing(sql, key, sess, known, when):
+    n = 0
+    if not getattr(sql, "fts", False):
+        return n
+    for m in sess.get("history") or []:
+        role, words = (m.get("role", ""), _said_text(m)) if isinstance(m, dict) else ("", "")
+        if role in sql.SAID_ROLES and words and (role, words) not in known:
+            known[(role, words)] = m.get("ts") or ""
+            n += bool(sql.log_message(key, role, words, ts=m.get("ts") or when))
+    return n
+
+
+_ARRIVED_LOCK = threading.Lock()
+
+
+def log_arrived_conversations():
+    sql = _get_sql()
+    if sql is None or not getattr(sql, "fts", False):
+        return 0
+    n = 0
+    with _ARRIVED_LOCK:
+        try:
+            seen = json.loads(sql.meta_get("msglog_arrived") or "{}")
+        except ValueError:
+            seen = {}
+        now = sql.revisions("chat_sessions")
+        for sid, rev in now.items():
+            was = seen.get(sid) or [None, ""]
+            if was[0] == rev:
+                continue
+            row = sql.one("chat_sessions", sid) or {}
+            key = str(row.get("sync_id") or "").strip() or sid
+            if row.get("deleted"):
+                others = {v[1] for s, v in seen.items() if s != sid}
+                for k in {sid, was[1]} - {""} - others:
+                    sql.forget_messages(session=k)
+                key = ""
+            else:
+                known = sql.said_in(key)
+                for k, ts in (sql.said_in(sid) if key != sid else {}).items():
+                    known.setdefault(k, ts)
+                n += _log_missing(sql, key, row, known, row.get("updated_at") or "")
+            seen[sid] = [rev, key]
+        seen = {s: v for s, v in seen.items() if s in now}
+        sql.meta_set("msglog_arrived", json.dumps(seen))
+    if n:
+        print(f"[LOG] {n} message(s) said on another machine can be searched here", file=sys.stderr)
+    return n
+
+
+def _log_arrived_soon():
+    def work():
+        try:
+            log_arrived_conversations()
+        except Exception as e:
+            print(f"[LOG] what arrived was not logged: {e}", file=sys.stderr)
+    threading.Thread(target=work, daemon=True, name="log-arrived").start()
+
+
 def tool_chat_session_save(args):
     sql = _get_sql()
     if sql is None:
@@ -11710,16 +11786,7 @@ def tool_chat_session_save(args):
             _m["ts"] = _ts
     sql.upsert("chat_sessions", sid, sess)
     try:
-        if getattr(sql, "fts", False):
-            for _m in (sess.get("history") or []):
-                if not isinstance(_m, dict):
-                    continue
-                _r, _w = _m.get("role", ""), _said_text(_m)
-                if _r in sql.SAID_ROLES and _w and (_r, _w) not in _known:
-                    _known[(_r, _w)] = _m.get("ts") or ""
-                    sql.log_message(_key, _r, _w,
-                                    ts=_m.get("ts") or (prev or {}).get("updated_at")
-                                    or sess["updated_at"])
+        _log_missing(sql, _key, sess, _known, (prev or {}).get("updated_at") or sess["updated_at"])
     except Exception as _e:
         print(f"[LOG] session save: {_e}", file=sys.stderr)
     try:
@@ -11818,6 +11885,7 @@ def _chat_session_drop(sql, sid, prev, conv_ids=(), rows=None):
                      for r in (rows if rows is not None else _chat_sessions_rows())):
         _sync = ""
     _ids = [i for i in ([sid, _sync] + list(conv_ids or [])) if i]
+    _was = prev or {}
     if prev is not None:
         prev = {"uuid": sid,
                 "deleted": True,
@@ -11833,6 +11901,11 @@ def _chat_session_drop(sql, sid, prev, conv_ids=(), rows=None):
             _msgs += sql.forget_messages(session=_sid)
         except Exception as e:
             print(f"[SESSION] could not purge the log of {_sid}: {e}")
+    _peer = _was.get("peer") or ""
+    if _peer:
+        import talk_owner
+        if talk_owner._mark(_peer).get("conv"):
+            talk_owner.forget(_peer, [sid])
     return {"ok": True, "working_memory_dropped": _wm,
             "messages_purged": _msgs}
 
@@ -14884,7 +14957,14 @@ class ForgetCaseReq(BaseModel):
 
 @app.post("/agent/siblings/forget")
 def agent_siblings_forget(req: ForgetCaseReq):
+    import talk_owner
+    there = {}
+    for who, turn in siblings.errands_of(req.case):
+        there.setdefault(who, []).append(turn)
+        _get_sql().forget_messages(session=turn)
     keys = siblings.forget(req.case)
+    for who, turns in there.items():
+        talk_owner.forget(who, turns)
     for k in keys:
         _get_sql().delete("agent_story", k)
     return {"ok": True, "forgotten": len(keys)}
@@ -16529,10 +16609,11 @@ def _sub_agent_wall(ctx, names):
     tab = ctx.blocked
     lock = bool(getattr(ctx, "local_only", False))
 
+    barred = getattr(ctx, "barred", ())
+
     def is_blocked(n):
-        return _is_off(n, tab) or (lock and n.startswith("fed_"))
-    allowed = {n for n in names if not _is_off(n, tab)
-               and not (lock and n.startswith("fed_"))}
+        return _is_off(n, tab) or n in barred or (lock and n.startswith("fed_"))
+    allowed = {n for n in names if not is_blocked(n)}
     return is_blocked, allowed
 
 
@@ -17533,9 +17614,10 @@ class OrchestrationCtx:
 
     def __init__(self, emit=None, cancel=None, delegate=None, delegate_names=(),
                  endpoint=None, ack_mode="", unattended=False, turn_id="",
-                 code_project="", blocked=(), local_only=False, remote=False):
+                 code_project="", blocked=(), local_only=False, remote=False, peer=""):
         self.emit = emit or (lambda ev: None)
         self.remote = bool(remote)
+        self.barred = _private_from(peer) if peer else frozenset()
         self.local_only = _turn_local_only(local_only, code_project)
         self.blocked = frozenset(str(n) for n in (blocked or ()) if n)
         self.cancel = cancel or (lambda: False)
@@ -21063,7 +21145,8 @@ def _talk_setup():
         get=lambda k: _get_sql().meta_get(k), put=lambda k, v: _get_sql().meta_set(k, v),
         run=fed_session.run_own_turn, stop_turn=_talk_stop_turn, withdraw=fed_agent.withdraw,
         compact=_talk_compact, owner=fed_tools.my_owner, turn_lock=fed_tools._turn_lock,
-        follower=fed_session.Follower)
+        follower=fed_session.Follower, log=log_turn_message,
+        unlog=lambda conv: _get_sql().forget_messages(session=conv))
 
     def ask(method, handle, path, body):
         r = requests.request(method, f"http://{_SERVE['host']}:{_SERVE['port']}/child/{handle}/{path}",
@@ -21074,7 +21157,8 @@ def _talk_setup():
             return {"error": f"HTTP {r.status_code}"}
     talk_owner.configure(ask)
     import fed_family
-    fed_family.configure(siblings.errand, lambda turn: _last_user_said(_turn_messages_of(turn)))
+    fed_family.configure(siblings.errand, lambda turn: _last_user_said(_turn_messages_of(turn)),
+                         log_turn_message)
     _story_prune()
     siblings.remember(lambda: _get_sql().load("agent_story"),
                       lambda row: _get_sql().upsert("agent_story", row["key"], row))
@@ -21114,6 +21198,16 @@ def talk_keep(req: TalkReq):
 def talk_stop(req: TalkReq):
     import talk_child
     return talk_child.stop()
+
+
+class TalkForgetReq(BaseModel):
+    convs: list[str]
+
+
+@app.post("/talk/forget")
+def talk_forget(req: TalkForgetReq):
+    import talk_child
+    return talk_child.forget([c for c in req.convs if re.fullmatch(r"[0-9a-fA-F-]{8,40}", c)])
 
 
 @app.post("/talk/end")
@@ -23139,7 +23233,10 @@ if __name__ == "__main__":
             except Exception as _e:
                 print(f"[AR] loops not resumed: {_e}", file=sys.stderr)
         threading.Thread(target=_ar_resume, daemon=True).start()
-        threading.Thread(target=backfill_message_log, daemon=True).start()
+        def _log_what_is_saved():
+            backfill_message_log()
+            _log_arrived_soon()
+        threading.Thread(target=_log_what_is_saved, daemon=True).start()
 
         try:
             import fed_tools

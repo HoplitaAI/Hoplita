@@ -159,6 +159,18 @@ class SqlStore:
                 "SELECT payload FROM items WHERE store = ?", (store,)).fetchall()
         return [json.loads(r[0]) for r in rows]
 
+    def revisions(self, store):
+        with self._lock:
+            return dict(self._conn.execute(
+                "SELECT key, rev FROM items WHERE store = ?", (store,)).fetchall())
+
+    def one(self, store, key):
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT payload FROM items WHERE store = ? AND key = ?",
+                (store, str(key))).fetchone()
+        return json.loads(row[0]) if row else None
+
     def upsert(self, store, key, payload):
         rev, editor, deleted, local_only, updated_at = _envelope_from(payload)
         with self._lock:

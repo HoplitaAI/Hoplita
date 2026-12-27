@@ -676,7 +676,8 @@ vault (identity and keys) lives there.
   its owner alone reaches through `/child/<handle>/talk/…`: `GET
   /talk/state?after=<n>&conv=<id>` → `{talk, turns, more, events}`, and `POST`
   `/talk/follow {sid}`, `/talk/keep {text, hours, tokens}`, `/talk/stop`,
-  `/talk/end`.
+  `/talk/end`, `/talk/forget {convs}` (what the owner deleted leaves the
+  child's record too).
 - `POST /agent/session-stop {peer}` cuts an outbound session and ends its
   conversation: the next message starts a new saved chat;
   `POST /agent/session-close-inbound {peer}` closes an inbound one (the

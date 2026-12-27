@@ -89,6 +89,14 @@ def opening(turn):
         return a["asked"] if a and turn not in _TOLD_IN else ""
 
 
+def errands_of(case):
+    with _LOCK:
+        case = _root(case)
+        return {(s[who][4:], s[turn]) for s in _STORY if _root(s.get("case") or "") == case
+                for who, turn in (("who", "wt"), ("other", "ot"))
+                if str(s.get(who) or "").startswith("far:") and s.get(turn)}
+
+
 def forget(case):
     with _LOCK:
         case = _root(case)

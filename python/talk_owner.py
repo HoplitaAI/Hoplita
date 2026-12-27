@@ -65,8 +65,11 @@ def sync(peer):
                 c = ft._session_chat(peer)
                 if c["uuid"] != talk["conv"]:
                     old = ft._SESSION_CHAT_IO["load"](talk["conv"]) if ft._SESSION_CHAT_IO["load"] else None
+                    if talk["closed"]:
+                        c = {}
+                    else:
+                        ft._code_meta(f"session_chat:{peer}", talk["conv"])
                     c.update(uuid=talk["conv"], history=list(old or []), pending=None)
-                    ft._code_meta(f"session_chat:{peer}", talk["conv"])
                 if mine.get("conv") != talk["conv"]:
                     mine = {"conv": talk["conv"], "n": 0}
                     mine["n"] = max([int(m.get("talk_n") or 0) for m in c["history"]] or [0])
@@ -154,11 +157,12 @@ def _open(peer, asked=False):
             if asked and "talk" in (_ask("GET", peer, "talk/state?after=0", None) or {}):
                 _ft()._push_session_event(peer, "out", {"event": "talk_ready"})
             return
-        mark = _mark(peer)
-        if not asked and mark.get("hidden") and mark["hidden"] == (talk.get("keep") or {}).get("state"):
-            return
-        if mark.pop("hidden", None):
-            _mark(peer, mark)
+        with _lock_of(peer):
+            mark = _mark(peer)
+            if not asked and mark.get("hidden") and mark["hidden"] == (talk.get("keep") or {}).get("state"):
+                return
+            if mark.pop("hidden", None):
+                _mark(peer, mark)
         _ft()._push_session_event(peer, "out", {
             "event": "talk_open", "talk": talk, "uuid": talk["conv"],
             "news": [{"n": e["n"], "by": e["by"], "at": e["at"], "end": e["end"], "end_at": e.get("end_at"),
@@ -168,10 +172,38 @@ def _open(peer, asked=False):
         print(f"[TALK] {peer}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+def forget(peer, convs):
+    with _guard:
+        left = _to_forget()
+        left += [[peer, c] for c in convs if c and [peer, c] not in left]
+        _ft()._code_meta("talk_forget", json.dumps(left))
+    if left:
+        threading.Thread(target=_forgetting, daemon=True, name="talk-forget").start()
+
+
+def _to_forget():
+    try:
+        return json.loads(_ft()._code_meta("talk_forget") or "[]")
+    except ValueError:
+        return []
+
+
+def _forgetting():
+    for peer in sorted({p for p, _c in _to_forget()}):
+        convs = [c for p, c in _to_forget() if p == peer]
+        r = _ask("POST", peer, "talk/forget", {"convs": convs})
+        if r.get("ok") or r.get("error") in (403, 404, 405):
+            with _guard:
+                _ft()._code_meta("talk_forget", json.dumps(
+                    [x for x in _to_forget() if x[0] != peer or x[1] not in convs]))
+
+
 def scan(only=""):
     peers = [only] if only else _children()
     for p in peers:
         threading.Thread(target=_open, args=(p, bool(only)), daemon=True, name=f"talk-scan-{p}").start()
+    if _to_forget():
+        threading.Thread(target=_forgetting, daemon=True, name="talk-forget").start()
     _renewing()
     return {"ok": True, "asked": peers}
 
@@ -187,6 +219,10 @@ def _renewing():
 def _renew():
     while True:
         time.sleep(RENEW_S)
+        try:
+            _forgetting()
+        except Exception as e:
+            print(f"[TALK] what was deleted is still there: {e}", file=sys.stderr)
         for peer in [p for p, v in list(_seen.items()) if v and not v.get("closed")]:
             try:
                 if _mark(peer).get("hidden"):
@@ -226,7 +262,8 @@ def close(peer):
     r = _ask("POST", peer, "talk/end", {})
     still = bool(isinstance(r, dict) and r.get("still"))
     if still:
-        _mark(peer, dict(_mark(peer), hidden=keep_ or "on"))
+        with _lock_of(peer):
+            _mark(peer, dict(_mark(peer), hidden=r.get("state") or keep_ or "on"))
     else:
         _seen.pop(peer, None)
     return still

@@ -996,7 +996,7 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
         with hoplita_kill.enter(session_id), \
                 _orchestrating(emit=sink, cancel=cancel_flag.is_set,
                             delegate=delegate, delegate_names=_delegated,
-                            unattended=True, turn_id=session_id):
+                            unattended=True, turn_id=session_id, peer=sender):
             return _run_turn(
                 user_message=message, max_iterations=max_iter,
                 history=history,

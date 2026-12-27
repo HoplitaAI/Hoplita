@@ -7642,6 +7642,9 @@ def _fed_sync_pull():
                         or not _sync_row_visible(store, p, _locked_now)):
                     continue
                 sql.delete_raw(store, k)
+                if store == "chat_sessions":
+                    for _id in {k, p.get("sync_id") or k}:
+                        sql.forget_messages(session=_id)
                 merged += 1
                 gone += 1
         if gone:

@@ -300,7 +300,10 @@ Appointments are refused until you set their row. When **Remote sessions** is
 not set, the contact's trust level decides.
 
 Below the rows, **Tools for their sessions** says what a turn of theirs may
-use on your machine. Unticked, it may use everything your firewall allows.
+use on your machine. Unticked, it may use everything your firewall allows,
+except what reads your memory and the record of your conversations, and what
+asks your other agents: that is for you and your own agents, and a contact has
+it only if you pick it in the list.
 Ticked, only the tools picked in the list under it: their agent is not offered
 the rest, and one of the rest asked for by name does not run. Your firewall
 still has the last word, and a list never lets their turn start a plan or a
@@ -948,6 +951,12 @@ What any other contact shares with a child waits too.
   that came of one request, however many machines it went through. A case opens
   as its route, and a step of it leaves only what led to it. Kept for 30 days,
   encrypted, on all your machines.
+- Each child keeps its own record of what it was asked and what it did, and
+  searches it when asked again days later. They do not read each other's: they
+  ask. You have all of it: what your children say to each other reaches the
+  machine of yours that hears it first, whole, and your own agent finds it as it
+  finds anything said to you. **Forget** on a case takes it from your record and
+  from theirs.
 - Both children need a version that knows of cards: the card's window says
   whether the child has confirmed it. If it does not, update it.
 
