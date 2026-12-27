@@ -345,10 +345,18 @@ class _Row(QFrame):
         if len(case["names"]) > 5:
             names += f"  ·  +{len(case['names']) - 5}"
         box.addWidget(_label(names, 13, "#c9d6d8"))
+        self.state = _label("", 12, HOT if case["open"] else SOFT)
+        box.addWidget(self.state)
+        self.when(case)
+
+    @staticmethod
+    def of(case):
+        return case["id"], case["title"], tuple(case["names"]), len(case["steps"]), case["open"]
+
+    def when(self, case):
         n = len(case["steps"])
         state = t("sib.case_open") if case["open"] else ago(time.time() - case["t"])
-        box.addWidget(_label(f"{state}  ·  " + (t("sib.steps", n=n) if n > 1 else t("sib.step_1")), 12,
-                             HOT if case["open"] else SOFT))
+        self.state.setText(f"{state}  ·  " + (t("sib.steps", n=n) if n > 1 else t("sib.step_1")))
 
     def mousePressEvent(self, ev):
         self.clicked.emit(self.cid)
@@ -449,12 +457,16 @@ def _column():
     return scroll, lay
 
 
-def _empty(lay):
+def _fill(lay, rows):
     while lay.count() > 1:
         w = lay.takeAt(0).widget()
         if w is not None:
             w.setParent(None)
             w.deleteLater()
+    for i, w in enumerate(rows):
+        lay.insertWidget(i, w)
+        w.show()
+    lay.activate()
 
 
 class NeuralView(QWidget):
@@ -558,17 +570,18 @@ class NeuralView(QWidget):
         self.head.setText(t("sib.cases_of", name=_short(name, 40)) if who else t("sib.cases"))
         words = self.find.text().strip()
         show = [c for c in self.cases if (not who or key in c["keys"]) and agent_cases.finds(c, words)]
-        drawn = (len(show), [(c["id"], len(c["steps"]), c["open"], ago(time.time() - c["t"])) for c in show[:MAX_CASES]])
+        drawn = (len(show), [_Row.of(c) for c in show[:MAX_CASES]])
         if drawn == self._drawn:
+            for i, c in enumerate(show[:MAX_CASES]):
+                self.rows.itemAt(i).widget().when(c)
             return
         self._drawn = drawn
-        _empty(self.rows)
-        for i, c in enumerate(show[:MAX_CASES]):
-            row = _Row(c)
+        rows = [_Row(c) for c in show[:MAX_CASES]]
+        for row in rows:
             row.clicked.connect(self.open_case)
-            self.rows.insertWidget(i, row)
         if len(show) > MAX_CASES:
-            self.rows.insertWidget(MAX_CASES, _label(t("sib.more_cases", n=len(show) - MAX_CASES), 13, SOFT))
+            rows.append(_label(t("sib.more_cases", n=len(show) - MAX_CASES), 13, SOFT))
+        _fill(self.rows, rows)
         self.none.setText(t("sib.find_none") if self.cases else t("sib.story_none"))
         self.none.setVisible(not show)
 
@@ -609,15 +622,16 @@ class NeuralView(QWidget):
         self.whole.setVisible(bool(here))
         bar = self.road.verticalScrollBar()
         was = bar.value()
-        _empty(self.steps)
         rows = list(steps)
         if steps and steps[0].get("why"):
             rows.insert(0, dict(steps[0], kind="began", text=steps[0]["why"], other="", other_title=""))
+        lines = []
         for i, s in enumerate(rows):
             w = _Step(s, self.map.tint(agent_cases.place(s, "w")), i == 0, i == len(rows) - 1)
             w.clicked.connect(self._to)
             w.open(s["n"] == self.at and s["kind"] != "began")
-            self.steps.insertWidget(i, w)
+            lines.append(w)
+        _fill(self.steps, lines)
         if not here:
             bar.setValue(was)
         keys = {agent_cases.place(s, end) for s in steps for end in "wo"}
