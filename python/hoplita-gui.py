@@ -17794,8 +17794,7 @@ enabled = true
         if not msg:
             self._read_now()
             return
-        if getattr(ctx, "turn_id", None) and self._inject_into_turn(ctx.turn_id, msg, now=True):
-            ctx.injected_pending.append(msg)
+        if getattr(ctx, "turn_id", None) and self._hand_over(ctx, msg, now=True):
             self.add_message(t("chat.injected_sent", msg=msg), "system")
             self.add_message(t("queue.reading_now"), "system")
         else:
@@ -18082,9 +18081,8 @@ enabled = true
                 and not _is_cmd:
             _ctx = self._view_ctx()
             if msg and not pending and getattr(_ctx, "turn_id", None):
-                if self._inject_into_turn(_ctx.turn_id, msg):
+                if self._hand_over(_ctx, msg):
                     self.add_message(t("chat.injected_sent", msg=msg), "system")
-                    _ctx.injected_pending.append(msg)
                     self._update_queue_label()
                     self.entry.clear(); self.entry.clear_pending()
                     return
@@ -18792,6 +18790,16 @@ enabled = true
         except Exception as e:
             print(f"[INJECT] {e}", file=sys.stderr)
             return False
+
+    def _hand_over(self, ctx, msg, now=False):
+        msg = msg.strip()
+        ctx.injected_pending.append(msg)
+        if self._inject_into_turn(ctx.turn_id, msg, now=now):
+            return True
+        if msg in ctx.injected_pending:
+            ctx.injected_pending.remove(msg)
+            return False
+        return True
 
     def _withdraw_from_turn(self, turn_id, msg):
         if not turn_id:
