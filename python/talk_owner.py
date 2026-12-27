@@ -89,6 +89,33 @@ def sync(peer):
         return _seen[peer], new
 
 
+def canvas(peer, conv):
+    ft = _ft()
+    with _lock_of(peer):
+        try:
+            mine = json.loads(ft._code_meta(f"talk_canvas:{peer}") or "{}")
+        except ValueError:
+            mine = {}
+        if mine.get("conv") != conv:
+            mine = {"conv": conv, "v": 0, "html": ""}
+        page, v = "", None
+        while ft.contact_online(peer, fresh=True):
+            r = _ask("GET", peer, f"talk/canvas?conv={conv}&start={len(page)}", None)
+            if not isinstance(r, dict) or r.get("error") or "v" not in r:
+                break
+            if v is not None and r["v"] != v:
+                page, v = "", None
+                continue
+            if r["v"] in (0, mine["v"]):
+                break
+            page, v = page + r["html"], r["v"]
+            if not r.get("more"):
+                mine = {"conv": conv, "v": v, "html": page}
+                ft._code_meta(f"talk_canvas:{peer}", json.dumps(mine, ensure_ascii=False))
+                break
+        return {"v": mine["v"], "html": mine["html"]}
+
+
 def heard(peer, ev):
     if ev.get("event") == "talk_state" and ev.get("talk"):
         _seen[peer] = ev["talk"]
@@ -166,7 +193,8 @@ def _open(peer, asked=False):
         _ft()._push_session_event(peer, "out", {
             "event": "talk_open", "talk": talk, "uuid": talk["conv"],
             "news": [{"n": e["n"], "by": e["by"], "at": e["at"], "end": e["end"], "end_at": e.get("end_at"),
-                      "text": e["text"][:300], "said": e.get("said") or ""} for e in new]})
+                      "text": e["text"][:300], "said": e.get("said") or "",
+                      "canvas": bool(e.get("canvas"))} for e in new]})
         _listen(peer)
     except Exception as e:
         print(f"[TALK] {peer}: {type(e).__name__}: {e}", file=sys.stderr)
@@ -177,6 +205,8 @@ def forget(peer, convs):
         left = _to_forget()
         left += [[peer, c] for c in convs if c and [peer, c] not in left]
         _ft()._code_meta("talk_forget", json.dumps(left))
+        if any(c and c in (_ft()._code_meta(f"talk_canvas:{peer}") or "")[:80] for c in convs):
+            _ft()._code_meta(f"talk_canvas:{peer}", "")
     if left:
         threading.Thread(target=_forgetting, daemon=True, name="talk-forget").start()
 

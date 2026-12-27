@@ -39,20 +39,23 @@ class _MediaHandler(QWebEngineUrlSchemeHandler):
     def requestStarted(self, job):
         from PyQt6.QtCore import QBuffer, QIODevice
         import mimetypes
-        path = _MEDIA_FILES.get(job.requestUrl().host())
-        if not path or not os.path.isfile(path):
-            job.fail(QWebEngineUrlRequestJob.Error.UrlNotFound)
-            return
-        try:
-            with open(path, "rb") as f:
-                data = f.read()
-        except OSError:
-            job.fail(QWebEngineUrlRequestJob.Error.RequestFailed)
-            return
+        token = job.requestUrl().host()
+        path = _MEDIA_FILES.get(token)
+        mime, data = _MEDIA_BYTES.get(token) or ("", b"")
+        if not data:
+            if not path or not os.path.isfile(path):
+                job.fail(QWebEngineUrlRequestJob.Error.UrlNotFound)
+                return
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError:
+                job.fail(QWebEngineUrlRequestJob.Error.RequestFailed)
+                return
         buf = QBuffer(job)
         buf.setData(data)
         buf.open(QIODevice.OpenModeFlag.ReadOnly)
-        mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        mime = mime or mimetypes.guess_type(path)[0] or "application/octet-stream"
         job.reply(mime.encode(), buf)
 
 
@@ -71,6 +74,30 @@ def media_url(path):
     token = hashlib.sha1(p.encode("utf-8")).hexdigest()[:20]
     _MEDIA_FILES[token] = p
     return f"{MEDIA_SCHEME}://{token}/{quote(os.path.basename(p))}"
+
+
+_MEDIA_BYTES = {}
+_MEDIA_BYTES_MAX = 200_000_000
+_INSIDE = 60_000
+
+
+def _media_from_data(uri):
+    import base64
+    import hashlib
+    head, _, body = uri.partition(",")
+    mime = head[5:].split(";")[0].strip().lower()
+    if not mime.startswith("image/") or not head.lower().endswith(";base64"):
+        return uri
+    try:
+        raw = base64.b64decode(body)
+    except ValueError:
+        return uri
+    token = hashlib.sha1(raw).hexdigest()[:20]
+    _MEDIA_BYTES.pop(token, None)
+    _MEDIA_BYTES[token] = (mime, raw)
+    while len(_MEDIA_BYTES) > 1 and sum(len(b) for _m, b in _MEDIA_BYTES.values()) > _MEDIA_BYTES_MAX:
+        _MEDIA_BYTES.pop(next(iter(_MEDIA_BYTES)))
+    return f"{MEDIA_SCHEME}://{token}/picture"
 
 
 def media_path(url):
@@ -95,7 +122,9 @@ def serve_local_images(html):
 
     def _one(m):
         src = m.group(3).strip()
-        low = src.lower()
+        low = src[:40].lower()
+        if low.startswith("data:") and len(src) > _INSIDE:
+            return f"{m.group(1)}{m.group(2)}{_media_from_data(src)}{m.group(2)}"
         if low.startswith(("http://", "https://", "data:", "blob:", "//",
                            MEDIA_SCHEME + "://")):
             return m.group(0)
@@ -134,6 +163,8 @@ _WRAPPER_HEAD = """<!DOCTYPE html>
   th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #1d2f36; }
   th { color: #a9b6b5; font-weight: 600; }
   canvas { max-width: 100%; }
+  img { max-width: 100%; height: auto; }
+  figure { margin: 0 0 16px; }
 </style>
 </head><body>
 """

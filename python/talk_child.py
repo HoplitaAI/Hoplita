@@ -22,7 +22,8 @@ IDLE_ASKS = 3
 _LAST_LINE = re.compile(
     r"\s*\[\s*(DONE|CONTINUE|ASK|WAIT)(?:\s+(\d+(?:[.,]\d+)?)\s*([smhd])[a-z]*)?\s*\]\s*$", re.I)
 _UNIT = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-_JOURNAL = ("turn_start", "tool_call", "user_message", "canvas")
+CANVAS_CHARS = 8_000_000
+_JOURNAL = ("turn_start", "tool_call", "user_message")
 
 _io = {}
 _lock = threading.RLock()
@@ -41,7 +42,16 @@ def configure(get, put, run, stop_turn, withdraw, compact, owner, turn_lock, fol
 
 def _blank(conv):
     return {"conv": conv, "n": 0, "first": 1, "closed": False, "running": None, "keep": None,
-            "turns": [], "at": time.time()}
+            "turns": [], "at": time.time(), "canvas": 0}
+
+
+def _begin(conv, context):
+    global _talk, _context
+    for e in (_talk or {}).get("turns") or []:
+        _io["put"](f"talk_turn:{e['n']}", "")
+    _io["put"]("talk_canvas", "")
+    _talk, _context = _blank(conv), context
+    return _talk
 
 
 def _load():
@@ -104,8 +114,8 @@ def view():
         run, k = tk.get("running"), tk.get("keep")
         last = tk["turns"][-1] if tk["turns"] else {}
         return {"conv": tk["conv"], "n": tk["n"], "closed": tk["closed"], "at": tk["at"],
-                "running": dict(run) if run else None, "keep": dict(k) if k else None,
-                "last": {x: last.get(x) for x in ("n", "by", "at", "end_at", "end", "said")} if last else None}
+                "canvas": tk.get("canvas", 0), "running": dict(run) if run else None, "keep": dict(k) if k else None,
+                "last": {x: last.get(x) for x in ("n", "by", "at", "end_at", "end", "said", "canvas")} if last else None}
 
 
 def read(after=0, conv=""):
@@ -125,6 +135,30 @@ def read(after=0, conv=""):
             size += e["size"]
             out.append(dict(e, messages=json.loads(_io["get"](f"talk_turn:{e['n']}") or "[]")))
         return {"talk": v, "turns": out, "more": more, "events": [] if more else list(_now["events"])}
+
+
+def _painted(ev):
+    with _lock:
+        page = str(ev.get("html") or "")
+        if ev.get("append"):
+            page = (_io["get"]("talk_canvas") or "") + page
+        if len(page) > CANVAS_CHARS:
+            print(f"[TALK] a canvas of {len(page)} characters is not kept", file=sys.stderr)
+            return ev
+        _io["put"]("talk_canvas", page)
+        _talk["canvas"] = _talk.get("canvas", 0) + 1
+        _save()
+        return dict(ev, conv=_talk["conv"], v=_talk["canvas"])
+
+
+def canvas(conv, start=0):
+    with _lock:
+        tk = _load()
+        if not tk or tk["conv"] != conv or not tk.get("canvas"):
+            return {"v": 0, "html": "", "more": False}
+        page = _io["get"]("talk_canvas") or ""
+        end = start + PAGE_CHARS
+        return {"v": tk["canvas"], "html": page[start:end], "more": end < len(page)}
 
 
 def follow(sid):
@@ -185,7 +219,10 @@ def _turn(by, text, run, turn_id, said_to=""):
             with _lock:
                 _now["events"].append(dict(ev, t_exec=time.time()))
                 del _now["events"][:-400]
-        if et == "tool_call":
+        if et == "canvas":
+            ev = _painted(ev)
+            entry["canvas"] = True
+        elif et == "tool_call":
             box["tools"] += 1
         elif et == "tokens":
             box["tokens"] += _spent(ev)
@@ -241,16 +278,12 @@ def _turn(by, text, run, turn_id, said_to=""):
 
 
 def owner_turn(conv, message, history, run, turn_id):
-    global _talk, _context
     with _lock:
         tk = _load()
         if not tk or tk["conv"] != conv:
             if tk and (tk.get("keep") or {}).get("state") in ("on", "asks"):
                 return False
-            for e in (tk or {}).get("turns") or []:
-                _io["put"](f"talk_turn:{e['n']}", "")
-            _talk, _context = _blank(conv), [m for m in history or [] if isinstance(m, dict)]
-            tk = _talk
+            tk = _begin(conv, [m for m in history or [] if isinstance(m, dict)])
         tk["closed"] = False
     _turn("you", message, run, turn_id, said_to=turn_id)
     with _lock:
@@ -281,12 +314,10 @@ def keep(text, hours=0, tokens=0):
     text = (text or "").strip()
     if not text:
         return {"error": "it needs an objective"}
-    global _talk, _context
     with _lock:
         tk = _load()
         if tk is None:
-            _talk, _context = _blank(uuid.uuid4().hex), []
-            tk = _talk
+            tk = _begin(uuid.uuid4().hex, [])
         now = time.time()
         tk["closed"] = False
         tk["keep"] = {"text": text, "since": now, "until": now + hours * 3600 if hours else 0,
@@ -341,6 +372,7 @@ def forget(convs):
             _talk, _context = None, []
             _io["put"]("talk", "")
             _io["put"]("talk_context", "")
+            _io["put"]("talk_canvas", "")
     return {"ok": True}
 
 

@@ -672,11 +672,14 @@ vault (identity and keys) lives there.
   still open on your children (or on that one) and announces each as a
   `talk_open` session event; `POST /agent/talk/keep {peer, text, hours, tokens}`
   has the child work on that objective by itself (0, no limit); `POST
-  /agent/talk/stop {peer}` stops it and what it is running. On the child, which
+  /agent/talk/stop {peer}` stops it and what it is running; `POST
+  /agent/talk/canvas {peer, conv}` → `{v, html}`, what it has on its canvas, or
+  the last of it that reached this machine when the child is not there. On the child, which
   its owner alone reaches through `/child/<handle>/talk/…`: `GET
   /talk/state?after=<n>&conv=<id>` → `{talk, turns, more, events}`, and `POST`
   `/talk/follow {sid}`, `/talk/keep {text, hours, tokens}`, `/talk/stop`,
-  `/talk/end`, `/talk/forget {convs}` (what the owner deleted leaves the
+  `/talk/end`, `GET /talk/canvas?conv=<id>&start=<n>` → `{v, html, more}` (the
+  page on its canvas, in pieces), `/talk/forget {convs}` (what the owner deleted leaves the
   child's record too).
 - `POST /agent/session-stop {peer}` cuts an outbound session and ends its
   conversation: the next message starts a new saved chat;

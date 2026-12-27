@@ -9,6 +9,7 @@ import uuid
 
 import fed_inbound as inbound
 import hoplita_federation as fed
+import canvas_carry
 import hoplita_kill
 
 
@@ -920,16 +921,13 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
             pass
 
     _CANVAS_TOOLS = ("render_html", "dashboard_render")
+    _out = {"to": on_event}
+    _may = _session_tools_for(sender)
+    _files = _may is None or "read_file" in _may
 
     def delegate(call_id, name, args):
         if name in _CANVAS_TOOLS:
-            _a = args or {}
-            html = _a.get("html", "")
-            on_event({"event": "canvas", "html": html, "tool": name,
-                      "append": bool(_a.get("append"))})
-            return json.dumps({"rendered": True, "chars": len(html),
-                               "appended": bool(_a.get("append"))},
-                              ensure_ascii=False)
+            return canvas_carry.paint(_out["to"], name, args, _files)
         if name == "alert":
             a = args or {}
             on_event({"event": "alert", "title": a.get("title", "🔔"),
@@ -993,6 +991,8 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
     _delegated = tuple(CLIENT_TOOLS)
 
     def _work(history, sink):
+        _out["to"] = sink
+        sink = canvas_carry.showing(sink, _files)
         with hoplita_kill.enter(session_id), \
                 _orchestrating(emit=sink, cancel=cancel_flag.is_set,
                             delegate=delegate, delegate_names=_delegated,
@@ -1001,7 +1001,7 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
                 user_message=message, max_iterations=max_iter,
                 history=history,
                 system=_session_system_for(message, sender),
-                allowed_tools=_session_tools_for(sender),
+                allowed_tools=_may,
                 on_event=sink, cancel=cancel_flag.is_set,
                 turn_id=session_id,
                 qa=_incoming_qa_mode(),
@@ -1144,15 +1144,14 @@ def run_own_turn(message, history, on_event, cancel, turn_id, steps=None, goal="
         if name == "alert":
             on_event({"event": "alert", "title": a.get("title", "🔔"), "message": a.get("message", "")})
             return json.dumps({"alerted": True})
-        html = a.get("html", "")
-        on_event({"event": "canvas", "html": html, "tool": name, "append": bool(a.get("append"))})
-        return json.dumps({"rendered": True, "chars": len(html), "appended": bool(a.get("append"))})
+        return canvas_carry.paint(on_event, name, args)
 
-    with _orchestrating(emit=on_event, cancel=cancel.is_set, delegate=delegate, delegate_names=names,
+    on_all = canvas_carry.showing(on_event)
+    with _orchestrating(emit=on_all, cancel=cancel.is_set, delegate=delegate, delegate_names=names,
                         unattended=True, turn_id=turn_id):
         return _run_turn(user_message=message, history=history, max_iterations=steps,
                          system=_session_system_for(message, owner), allowed_tools=_session_tools_for(owner),
-                         on_event=on_event, cancel=cancel.is_set, turn_id=turn_id,
+                         on_event=on_all, cancel=cancel.is_set, turn_id=turn_id,
                          qa=_incoming_qa_mode() if goal else "off", goal=goal or None,
                          delegate=delegate, delegate_names=names)
 
@@ -1193,13 +1192,7 @@ def inject_local_turn(peer, message, local_sink=None):
 
     def delegate(call_id, name, args):
         if name in _CANVAS_TOOLS:
-            _a = args or {}
-            html = _a.get("html", "")
-            on_event({"event": "canvas", "html": html, "tool": name,
-                      "append": bool(_a.get("append"))})
-            return json.dumps({"rendered": True, "chars": len(html),
-                               "appended": bool(_a.get("append"))},
-                              ensure_ascii=False)
+            return canvas_carry.paint(on_event, name, args)
         if name == "alert":
             a = args or {}
             on_event({"event": "alert", "title": a.get("title", "🔔"),

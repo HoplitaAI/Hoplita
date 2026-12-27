@@ -191,6 +191,7 @@ class Talks(QObject):
     def __init__(self, win):
         super().__init__(win)
         self.win, self.views, self._online = win, {}, None
+        self._page = {}
         self.bar = TalkBar(self)
 
     def _post(self, what, body, done=None):
@@ -222,6 +223,8 @@ class Talks(QObject):
             win._sessions_closed.discard(tid)
             win._ensure_green_tab(peer)
             ns = {n["n"] for n in ev.get("news") or []}
+            if fresh:
+                self._page.pop(peer, None)
             if fresh or ns:
                 self._bring(peer, tid, ev.get("uuid") or "", None if fresh else ns)
             win.away.add([self._row(tid, peer, n) for n in ev.get("news") or []][-1:])
@@ -229,12 +232,34 @@ class Talks(QObject):
         if st != was and st in ("asks", "done", "spent") and ev["event"] == "talk_state":
             last = v.get("last") or {}
             win.away.add([self._row(tid, peer, dict(last, end_at=time.time()), waits=st == "asks")])
+        if v.get("canvas") and win._tab_by_id(tid) is not None \
+                and self._page.get(peer, ("", 0)) != (v.get("conv"), v["canvas"]):
+            self.canvas(peer, tid, v.get("conv") or "")
         self.refresh()
+
+    def may_paint(self, peer, tid, ev):
+        conv, v = self._page.get(peer, ("", 0))
+        if conv == ev["conv"] and v >= ev["v"]:
+            return False
+        if ev.get("append") and ev["v"] != (v if conv == ev["conv"] else 0) + 1:
+            self.canvas(peer, tid, ev["conv"])
+            return False
+        self._page[peer] = (ev["conv"], ev["v"])
+        return True
+
+    def canvas(self, peer, tid, conv):
+        def done(r):
+            now = self._page.get(peer, ("", 0))
+            if r.get("html") and self.win._tab_by_id(tid) is not None and (now[0] != conv or now[1] < r["v"]):
+                self._page[peer] = (conv, r["v"])
+                self.win._render_canvas_html(r["html"], origin=tid)
+        if conv:
+            self._post("canvas", {"peer": peer, "conv": conv}, done)
 
     @staticmethod
     def _row(tid, peer, n, waits=False):
         return {"kind": "waits" if waits else "done" if n.get("end") == "reply" else "failed",
-                "title": f"🟢 {peer}", "said": " ".join(str(n.get("said") or "").split())[:400],
+                "title": f"🟢 {peer}", "said": (t("talk.on_canvas") + " " if n.get("canvas") else "") + " ".join(str(n.get("said") or "").split())[:400],
                 "at": n.get("end_at") or time.time(), "go": ("tab", tid)}
 
     def _bring(self, peer, tid, uuid, only):

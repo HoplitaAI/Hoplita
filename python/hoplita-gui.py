@@ -3152,6 +3152,8 @@ class ChatAssistantWindow(QMainWindow):
                 self._append_html_to_tab(tid, self._chat_frag(
                     t("fed.session_thinking") + self._fed_lag_tag(ev),
                     "#a9b6b5", agent_label))
+            elif et == "canvas" and ev.get("v") and not self.talks.may_paint(peer, tid, ev):
+                pass
             elif et == "canvas":
                 _canvas_html = ev.get("html", "")
                 if ev.get("append") and self._canvas(tid)["html"]:
@@ -9790,6 +9792,7 @@ enabled = true
         self._switch_chat_tab(tid)
         if fresh:
             self.talks.paint_history(peer, tid, sess.get("history") or [])
+            self.talks.canvas(peer, tid, sess.get("uuid") or "")
 
         def work():
             try:

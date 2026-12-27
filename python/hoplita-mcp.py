@@ -7806,6 +7806,7 @@ def tool_scrape_url(url, max_chars=10000, escalate=True, depth=None):
 
 
 def tool_screenshot_web(url, headless=None, output_path=None):
+    picture = str(output_path or "").lower().endswith((".png", ".jpg", ".jpeg"))
     if headless is None:
         headless = CONFIG.getboolean("BROWSER", "headless", fallback=False)
     try:
@@ -7822,7 +7823,9 @@ def tool_screenshot_web(url, headless=None, output_path=None):
                 full_url = url if url.startswith("http") else "https://" + url
                 await page.goto(full_url, wait_until="domcontentloaded", timeout=30_000)
                 await page.wait_for_timeout(2000)
-                pdf_bytes = await page.pdf(format="A4", print_background=True)
+                pdf_bytes = (await page.screenshot(
+                    full_page=True, type="png" if output_path.lower().endswith(".png") else "jpeg")
+                    if picture else await page.pdf(format="A4", print_background=True))
                 title = await page.title()
                 text = await page.evaluate("document.body ? document.body.innerText.substring(0, 5000) : ''")
                 return title, text, pdf_bytes
@@ -7845,8 +7848,10 @@ def tool_screenshot_web(url, headless=None, output_path=None):
         with open(out, "wb") as f:
             f.write(pdf_bytes)
     except Exception as e:
-        return {"error": f"Could not save PDF: {e}"}
+        return {"error": f"Could not save it: {e}"}
 
+    if picture:
+        return {"title": title, "text": text, "path": out, "size": len(pdf_bytes)}
     return {"title": title, "text": text, "pdf_path": out, "pdf_size": len(pdf_bytes)}
 
 
@@ -12183,7 +12188,7 @@ def register_tools():
                                    "fn": lambda a: tool_background_stop(a["job_id"])},
         "background_list":        {"desc": "Your background jobs: live runs and watches (id, label, tool, state, age, rounds, last probe) and the recently ended ones.",
                                    "fn": lambda a: tool_background_list(bool(a.get("all")))},
-        "render_html":            {"desc": "Render HTML/CSS/JS/SVG on this conversation's CANVAS (a Chromium page of its own beside the transcript; every chat tab has one, and nothing of it reaches another tab). To explain CODE — a flow, a call path, a data shape, a change — use the whiteboard (wb_*: diagrams anchored to the code) instead. It is a FREE canvas, not just for dashboards: use it for ANY other visual content — charts (Chart.js 4 already available, or D3/Plotly via CDN), SVG (diagrams, illustrations, icons, schematics), CSS/JS animations, canvas/WebGL (three.js via CDN), maps, UI mockups, tables, timelines, trees, graphs, or complete HTML pages. You can send just the <body> (it gets wrapped in a dark theme) or a complete HTML document (rendered as-is). If you need data, fetch it first (run_command, search_web...) and build the HTML with it. For a LONG document, split it across 2-4 calls with append=true — one giant call gets cut off by the output token limit.",
+        "render_html":            {"desc": "Render HTML/CSS/JS/SVG on this conversation's CANVAS (a Chromium page of its own beside the transcript; every chat tab has one, and nothing of it reaches another tab). To explain CODE — a flow, a call path, a data shape, a change — use the whiteboard (wb_*: diagrams anchored to the code) instead. It is a FREE canvas, not just for dashboards: use it for ANY other visual content — charts (Chart.js 4 already available, or D3/Plotly via CDN), SVG, CSS/JS animations, WebGL (three.js via CDN), maps, UI mockups, tables, timelines, or complete HTML pages. A picture file of this machine is shown by its whole path in <img src>, also when the person looks from another machine: show work done with pictures of it. You can send just the <body> (it gets wrapped in a dark theme) or a complete HTML document (rendered as-is). If you need data, fetch it first (run_command, search_web...) and build the HTML with it. For a LONG document, split it across 2-4 calls with append=true — one giant call gets cut off by the output token limit.",
                                    "fn": lambda a: tool_dashboard_render(a.get("html", ""))},
         "dashboard_render":       {"desc": "[ALIAS of render_html] Render a dashboard/visualization in the GUI canvas. Same as render_html: accepts HTML/CSS/JS/SVG. Kept for compatibility; prefer render_html.",
                                    "fn": lambda a: tool_dashboard_render(a.get("html", ""))},
@@ -12471,7 +12476,7 @@ def register_tools():
                                    "fn": lambda a: tool_edit_my_config(a.get("section"), a.get("key"), a.get("value"), a.get("delete", False), a.get("changes"))},
         "read_my_docs":           {"desc": "Your own manual — the one this install shipped with, so it describes the version that is running. No arguments: the outline (files and section titles). `query`: the sections where those words appear, with the matching lines. `section` (+ optional `file`): that one section's full text. Use it to know how a feature works or what a config key does instead of guessing; read one section, not the whole manual.",
                                    "fn": lambda a: tool_read_my_docs(a.get("query"), a.get("section"), a.get("file"))},
-        "screenshot_web":         {"desc": "Capture a webpage as a PDF on disk.",
+        "screenshot_web":         {"desc": "Capture a webpage to a file: PDF, or a picture if output_path ends in .png.",
                                    "fn": lambda a: tool_screenshot_web(a["url"], a.get("headless"), a.get("output_path"))},
         "browse_web":             {"desc": ("EXPENSIVE — drives a real browser, step by step, with a model "
                                             "deciding every click. That is one page load and one model call PER "
@@ -15093,6 +15098,17 @@ class SessionStopReq(BaseModel):
 def agent_session_stop(req: SessionStopReq):
     import fed_tools
     return fed_tools.stop_outbound_session(req.peer)
+
+
+class ChildCanvasReq(BaseModel):
+    peer: str
+    conv: str
+
+
+@app.post("/agent/talk/canvas")
+def agent_talk_canvas(req: ChildCanvasReq):
+    import talk_owner
+    return talk_owner.canvas(req.peer, req.conv) if re.fullmatch(r"[0-9a-fA-F-]{8,40}", req.conv) else {"v": 0, "html": ""}
 
 
 class ChildTalkReq(BaseModel):
@@ -21170,6 +21186,12 @@ def _talk_setup():
 def talk_state(after: int = 0, conv: str = ""):
     import talk_child
     return talk_child.read(after, conv)
+
+
+@app.get("/talk/canvas")
+def talk_canvas(conv: str, start: int = 0):
+    import talk_child
+    return talk_child.canvas(conv, max(0, start))
 
 
 class TalkReq(BaseModel):

@@ -1044,6 +1044,10 @@ child**, and the tab in your window is a view of it.
 - What finished while you were away has its row in *While you were away*.
 - The same conversation is on every machine where you use your identity, with
   what the others asked as it happens.
+- What it draws on its canvas is on yours, and waits for you: draw it with
+  HOPLITA closed here, and it is in the child's tab when you come back. Pictures
+  go with it (a screenshot it took, one it generated), made smaller if they are
+  large.
 - Closing the tab ends the conversation, and the next message starts another.
   Quitting HOPLITA does not end it. **Stop** stops what is running.
 
