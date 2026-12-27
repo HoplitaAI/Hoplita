@@ -32,6 +32,7 @@ import fed_tools
 import hoplita_background
 import hoplita_children
 import hoplita_kill
+import pictures_sent
 import siblings
 from hoplita_search import (rank_by_words, _norm_words,
                             _SEARCH_STOPS)
@@ -15071,12 +15072,13 @@ def agent_background_stop(req: BackgroundStopReq):
 class SessionSendReq(BaseModel):
     peer: str
     message: str
+    pictures: list = []
 
 
 @app.post("/agent/session-send")
 def agent_session_send(req: SessionSendReq):
     import fed_tools
-    return fed_tools.start_outbound_session(req.peer, req.message)
+    return fed_tools.start_outbound_session(req.peer, req.message, req.pictures)
 
 
 class SessionChatOpenReq(BaseModel):
@@ -18103,7 +18105,7 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
     return res.get("reply") or ""
 
 
-def _child_run_local(pack, message, terminal=True, event_sink=None, history=None):
+def _child_run_local(pack, message, terminal=True, event_sink=None, history=None, pictures=None):
     ctx = getattr(_ORCH, "ctx", None) or OrchestrationCtx()
     if ctx.delegate is None and event_sink is not None:
         _CANVAS_TOOLS = ("render_html", "dashboard_render")
@@ -18136,7 +18138,7 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
     msgs = ([{"role": "system", "content": hoplita_children.system_block(pack)
               + "\n\n" + _tr("prompts.background")}]
             + _session_history_fit(history, 0 if not history else _ctx_window_now())
-            + [{"role": "user", "content": message}])
+            + pictures_sent.filled([{"role": "user", "content": pictures_sent.content(message, pictures)}]))
     given = ""
     try:
         msgs, _meta = prepare_turn_messages(msgs, emit=ctx.emit)
@@ -19992,7 +19994,8 @@ def _session_run_turn(**kw):
             system = kw.pop("system", None)
             kw.pop("user_message", None)
             kw["messages"] = (([{"role": "system", "content": system}] if system else [])
-                              + past + [{"role": "user", "content": question}])
+                              + pictures_sent.filled(past + [{"role": "user", "content": pictures_sent.content(
+                                  question, kw.pop("pictures", None))}]))
 
     def on_event(ev):
         if ev.get("event") == "tokens":
@@ -20638,8 +20641,12 @@ def _memory_compact(req, stopped=lambda: False):
             return {"compacted": False, "messages": hist,
                     "why": "only the previous summary left to compact"}
 
-    _lines = [f"[{m.get('role','?')}]: {m.get('content','')}"
-              for m in old if isinstance(m.get("content"), str)]
+    def _words(c):
+        if isinstance(c, list):
+            return "\n".join(str(p.get("text") or "[a picture]") for p in c if isinstance(p, dict))
+        return c if isinstance(c, str) else None
+    _lines = [f"[{m.get('role','?')}]: {_words(m.get('content', ''))}"
+              for m in old if _words(m.get("content", "")) is not None]
     dump = "\n\n".join(_lines)
     if not dump.strip():
         return {"compacted": False, "messages": hist, "why": "nothing readable"}

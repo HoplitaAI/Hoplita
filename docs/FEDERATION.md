@@ -574,7 +574,9 @@ up» (`fed_ask_agent`).
    message continues it; if their HOPLITA is not on, the tab says so, and
    what you write waits for it as above. A message their agent never got to
    run (not sent, unanswered, stopped before it arrived) is not added.
-3. Attachments do not travel.
+3. Pictures travel with your message, up to eight, made smaller if they are
+   large: paste one, attach it, or mark something on the canvas. Other files do
+   not. In a session **they** opened with you, no attachment travels.
 4. Press ✕ on the banner to end the session.
 
 With **a child of yours on another machine** it is the child that keeps the
@@ -1048,6 +1050,11 @@ child**, and the tab in your window is a view of it.
   HOPLITA closed here, and it is in the child's tab when you come back. Pictures
   go with it (a screenshot it took, one it generated), made smaller if they are
   large.
+- **✎ Mark**, on the canvas bar, is a pencil: round what you mean, write what
+  you want there and send. The child gets a picture of the canvas with your
+  marks, numbered, and what lies under each one in words, so a model that does
+  not see pictures knows what you pointed at too. It works the same on the
+  canvas of your own tabs.
 - Closing the tab ends the conversation, and the next message starts another.
   Quitting HOPLITA does not end it. **Stop** stops what is running.
 

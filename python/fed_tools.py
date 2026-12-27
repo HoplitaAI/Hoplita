@@ -2978,13 +2978,13 @@ def tool_device_regenerate(args=None):
 
 
 def tool_fed_ask_agent(handle, message, max_iterations=None, device="", tab="",
-                       terminal=True, event_sink=None, history=None):
+                       terminal=True, event_sink=None, history=None, pictures=None):
     import fed_session
     pack = hoplita_children.find(handle)
     if pack is not None and pack.get("node"):
         handle, pack = pack["node"], None
     if pack is not None:
-        reply = hoplita_children.run(pack, message, terminal, event_sink, history)
+        reply = hoplita_children.run(pack, message, terminal, event_sink, history, pictures)
         _activity_record(pack["name"], "child_task", "",
                          title=(message or "")[:80])
         return {"ok": True, "from": pack["name"], "local": True, "reply": reply,
@@ -5543,17 +5543,23 @@ def _unregister_outbound_originator(peer):
         _OUTBOUND_ORIGINATORS.pop(peer, None)
 
 
-def start_outbound_session(peer, message):
+def start_outbound_session(peer, message, pictures=None):
     import fed_session
+    import pictures_sent
+    pictures, left_out = pictures_sent.fit(pictures)
+    if left_out:
+        return {"error": f"a picture could not go: {', '.join(left_out)}"}
     hist = session_chat_to_send(peer)
-    _session_chat_sent(peer, message)
+    _session_chat_sent(peer, message + (f"\n[{len(pictures)} picture(s) sent]" if pictures else ""))
     pack = hoplita_children.find(peer)
     if pack is not None:
         def _local_worker():
+            if pictures:
+                _push_outbound_session_event(peer, {"event": "pictures_in", "n": len(pictures)})
             res = tool_fed_ask_agent(
                 pack["name"], message,
                 event_sink=lambda ev, _p=peer: _push_outbound_session_event(_p, ev),
-                history=hist)
+                history=hist, pictures=pictures_sent.keep(pictures))
             if isinstance(res, dict) and res.get("error"):
                 _push_outbound_session_event(peer, {"event": "error",
                                                     "error": res["error"]})
@@ -5567,7 +5573,7 @@ def start_outbound_session(peer, message):
     if orig is not None and orig.is_alive():
         try:
             orig.extra["conv"] = conv
-            orig.send_turn(message, history=hist)
+            orig.send_turn(message, history=hist, pictures=pictures)
             return {"ok": True}
         except Exception as e:
             print(f"[SESSION-OUT] resend ERROR with {peer!r}: {e}",
@@ -5581,7 +5587,7 @@ def start_outbound_session(peer, message):
 
     def worker():
         try:
-            o.start(message, persistent=True, history=hist)
+            o.start(message, persistent=True, history=hist, pictures=pictures)
             print(f"[SESSION-OUT] {peer!r} listener ended", file=_sys.stderr)
         except Exception as e:
             print(f"[SESSION-OUT] ERROR with {peer!r}: {e}", file=_sys.stderr)

@@ -296,20 +296,33 @@ class DashboardWidget(QWidget):
         self._blank = _CanvasPage("", self.view)
         self._blank.setHtml(_PLACEHOLDER, QUrl(CANVAS_BASE_URL))
         self.view.setPage(self._blank)
+        from canvas_marks import Marks
+        self.marks = Marks(self)
         self._render_requested.connect(self._do_render)
         self._bridge_requested.connect(self._do_bridge)
+
+    @staticmethod
+    def button_css(on=""):
+        return (f"QPushButton {{ background:transparent; color:{on or '#d3dcdb'}; border:1px solid {on or '#1d2f36'}; "
+                "border-radius:8px; padding:3px 10px; font-size:12px; } "
+                "QPushButton:hover { background:#0e171a; color:" + (on or "#e6edf7") + "; }")
 
     def add_action(self, label, tip, slot):
         b = QPushButton(label)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip(tip)
-        b.setStyleSheet(
-            "QPushButton { background:transparent; color:#d3dcdb; border:1px solid #1d2f36; "
-            "border-radius:8px; padding:3px 10px; font-size:12px; } "
-            "QPushButton:hover { background:#0e171a; color:#e6edf7; }")
+        b.setStyleSheet(self.button_css())
         b.clicked.connect(slot)
         self._bar.addWidget(b)
         return b
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.layout().activate()
+        self.marks.follow()
+
+    def canvas_png(self, key):
+        return self._canvas_dataurl(self._key(key), 0)
 
     def _key(self, key):
         if key is None:
@@ -361,6 +374,8 @@ class DashboardWidget(QWidget):
 
     def show_tab(self, key):
         key = self._key(key)
+        if self.marks.key not in (None, key):
+            self.marks.end()
         self._shown = key
         pg = self._pages.get(key)
         if pg is None and key in self._frozen:
@@ -387,6 +402,8 @@ class DashboardWidget(QWidget):
 
     def drop(self, key):
         key = self._key(key)
+        if self.marks.key == key:
+            self.marks.end()
         pg = self._pages.pop(key, None)
         if pg is not None:
             if self.view.page() is pg:
@@ -440,6 +457,8 @@ class DashboardWidget(QWidget):
         pg.rebuilt = False
         pg.console.clear()
         pg.setHtml(full_html, QUrl(CANVAS_BASE_URL))
+        if self.marks.key == key:
+            self.marks.end()
         if self._shown is None:
             self._shown = key
         if key == self._shown and self.view.page() is not pg:

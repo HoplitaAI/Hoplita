@@ -33,6 +33,13 @@ def _picture(path, room):
     try:
         with open(path, "rb") as f:
             raw = f.read()
+    except OSError as e:
+        return "", f"it could not be read ({type(e).__name__})"
+    return smaller(raw, ext, room)
+
+
+def smaller(raw, ext, room):
+    try:
         if len(raw) * 4 // 3 + 40 <= room and (len(raw) <= SMALL or ext in (".svg", ".gif")):
             return _uri(_MIME.get(ext, "image/png"), raw), ""
         if ext == ".svg":

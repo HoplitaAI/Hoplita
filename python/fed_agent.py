@@ -6,6 +6,7 @@ import threading
 import time
 
 import hoplita_kill
+import pictures_sent
 from hoplita_prompts import _JUDGE_GROUP_SYSTEM, _JUDGE_SYSTEM, _QA_SYSTEM, _QA_SYSTEM_FULL
 
 
@@ -2212,6 +2213,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                      expanded_extra=None,
                      goal=None, verify_goal=None, escalate=None,
                      model_label="", is_blocked=None,
+                     pictures=None,
                      plan_gate=None,
                      given="",
                      council=False,
@@ -2324,7 +2326,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 content = h.get("content", "")
                 if role in ("user", "assistant") and content:
                     messages.append({"role": role, "content": content})
-        messages.append({"role": "user", "content": user_message})
+        messages.append(pictures_sent.filled([{
+            "role": "user", "content": pictures_sent.content(user_message, pictures)}])[0])
 
     expanded = None
     if _hot_tools is not None and _tool_catalogue is not None:

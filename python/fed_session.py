@@ -10,6 +10,7 @@ import uuid
 import fed_inbound as inbound
 import hoplita_federation as fed
 import canvas_carry
+import pictures_sent
 import hoplita_kill
 
 
@@ -231,7 +232,7 @@ class SessionOriginator:
     def is_alive(self):
         return not self._done.is_set() and not self._stop.is_set()
 
-    def send_turn(self, message, max_iterations=None, history=None):
+    def send_turn(self, message, max_iterations=None, history=None, pictures=None):
         store, server_url, token, my_priv, my_pub = _session_ctx()
         peer_pub = _peer_pubkey(server_url, token, self.peer)
         turn_payload = {"message": message, "max_iterations": max_iterations,
@@ -241,6 +242,8 @@ class SessionOriginator:
             turn_payload["tab"] = self.tab
         if history:
             turn_payload["history"] = history
+        if pictures:
+            turn_payload["pictures"] = pictures
         if self.extra:
             turn_payload.update(self.extra)
         _send(server_url, token, my_priv, self.peer, peer_pub, T_TURN,
@@ -266,7 +269,7 @@ class SessionOriginator:
             pass
 
     def start(self, message, max_iterations=None, persistent=False,
-              should_stop=None, history=None):
+              should_stop=None, history=None, pictures=None):
         store, server_url, token, my_priv, my_pub = _session_ctx()
         peer_pub = _peer_pubkey(server_url, token, self.peer)
         self._peer_pub = peer_pub
@@ -280,7 +283,7 @@ class SessionOriginator:
                                  daemon=True,
                                  name=f"session-stop-{self.session_id}").start()
             return self._listen(message, max_iterations, persistent,
-                                server_url, token, my_priv, peer_pub, history)
+                                server_url, token, my_priv, peer_pub, history, pictures)
         finally:
             with _LIVE_LOCK:
                 if _LIVE.get(self.session_id) is self:
@@ -323,9 +326,9 @@ class SessionOriginator:
                 return out
 
     def _listen(self, message, max_iterations, persistent,
-                server_url, token, my_priv, peer_pub, history=None):
+                server_url, token, my_priv, peer_pub, history=None, pictures=None):
         if message is not None:
-            self.send_turn(message, max_iterations, history)
+            self.send_turn(message, max_iterations, history, pictures)
 
         deadline = time.time() + self.overall_timeout
         terminal = {"event": "error", "error": "session with no response (timeout)"}
@@ -909,6 +912,10 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
                 pass
         live.route(live.stamp(dict(ev, t_exec=time.time())), outbox)
 
+    pics = pictures_sent.keep((payload or {}).get("pictures"))
+    if pics:
+        on_event({"event": "pictures_in", "n": len(pics)})
+
     if local_sink and _paint:
         def _sink(ev):
             local_sink(dict(ev, tab=_tab) if _tab else ev)
@@ -999,7 +1006,7 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
                             unattended=True, turn_id=session_id, peer=sender):
             return _run_turn(
                 user_message=message, max_iterations=max_iter,
-                history=history,
+                history=history, pictures=pics,
                 system=_session_system_for(message, sender),
                 allowed_tools=_may,
                 on_event=sink, cancel=cancel_flag.is_set,
@@ -1011,7 +1018,7 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
     try:
         if conv and _from_my_owner(store, sender):
             import talk_child
-            if talk_child.say(message, session_id):
+            if talk_child.say(message, session_id, pics):
                 on_event({"event": "talk_read"})
                 return {"ok": True, "session_id": session_id, "result": None}
             with turn_lock or contextlib.nullcontext():
@@ -1019,7 +1026,7 @@ def handle_incoming_turn(env, get_trust, approver=None, local_sink=None, turn_lo
                     on_event({"event": "cancelled", "iterations": 0})
                 elif not talk_child.owner_turn(
                         conv, message, payload.get("history"),
-                        lambda hist, note: _work(hist, lambda ev: on_event(note(ev))), session_id):
+                        lambda hist, note: _work(hist, lambda ev: on_event(note(ev))), session_id, pics):
                     on_event({"event": "error", "code": "busy", "retryable": False,
                               "error": f"'{store.data['handle']}' is working on its own in another "
                                        f"conversation. Stop that one first."})

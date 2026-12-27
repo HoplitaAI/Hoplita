@@ -2319,6 +2319,7 @@ class ChatAssistantWindow(QMainWindow):
         self._tls = threading.local()
         self._enchant_t0 = {}
         self._session_waiting = set()
+        self._session_pics = set()
         self._session_acked = set()
         self._session_models = {}
         self._session_asked = {}
@@ -3026,18 +3027,20 @@ class ChatAssistantWindow(QMainWindow):
         self._append_html_to_tab(tid, self._chat_frag(
             t("fed.session_no_ack", peer=peer), "#f59e0b", t("label.system")))
 
-    def _on_session_send(self, peer, message):
+    def _on_session_send(self, peer, message, pictures=()):
         self._session_asked[f"green:{peer}"] = str(message)
+        (self._session_pics.add if pictures else self._session_pics.discard)(f"green:{peer}")
 
         def worker():
             try:
                 r = requests.post(f"{self._mcp_url}/agent/session-send",
-                                  json={"peer": peer, "message": message},
-                                  timeout=10)
-                if r.status_code != 200:
+                                  json={"peer": peer, "message": message,
+                                        "pictures": [f"data:{f[2]};base64,{f[1]}" for f in pictures or ()]},
+                                  timeout=60 if pictures else 10)
+                why = (f"MCP HTTP {r.status_code}" if r.status_code != 200 else r.json().get("error"))
+                if why:
                     self.signals.session_event.emit(
-                        peer, "out",
-                        {"event": "error", "error": f"MCP HTTP {r.status_code}"})
+                        peer, "out", {"event": "error", "error": why})
             except Exception as e:
                 self.signals.session_event.emit(
                     peer, "out", {"event": "error", "error": str(e)})
@@ -3103,6 +3106,13 @@ class ChatAssistantWindow(QMainWindow):
         if ev.get("event") == "alert":
             self.signals.show_alert.emit(ev.get("title", "🔔"),
                                          ev.get("message", ""))
+        if ev.get("event") == "pictures_in":
+            self._session_pics.discard(tid)
+            return
+        if ev.get("event") == "reply" and tid in self._session_pics:
+            self._session_pics.discard(tid)
+            self._append_html_to_tab(tid, self._chat_frag(
+                t("fed.session_pictures_lost", peer=peer), "#fbbf24", t("label.system")))
         if direction == "out" and ev.get("event") != "session_open":
             self._session_acked.add(tid)
         if direction == "out" and ev.get("event") == "llm_call" and ev.get("model"):
@@ -5156,6 +5166,7 @@ class ChatAssistantWindow(QMainWindow):
         if state != Qt.ApplicationState.ApplicationActive or self.isVisible() \
                 or getattr(self, "_hands_tab", None) is not None:
             return
+        from PyQt6.QtGui import QCursor
         card = getattr(self, "_alarm", None)
         if card is not None and card.isVisible() and card.geometry().contains(QCursor.pos()):
             return
@@ -5712,6 +5723,9 @@ enabled = true
             from dashboard_widget import DashboardWidget
             self.dashboard = DashboardWidget()
             self.dashboard.title_label.setText(t("tabs.dashboard"))
+            self._canvas_mark_btn = self.dashboard.add_action(
+                t("canvas.mark_btn"), t("canvas.mark_tip"), self._canvas_mark_toggle)
+            self.dashboard.marks.changed.connect(self._canvas_marked)
             for _label, _tip, _slot in (
                     (t("canvas.save_btn"), t("canvas.save_tip"), self._save_current_canvas),
                     (t("canvas.open_btn"), t("canvas.open_tip"), self._open_canvases_dialog),
@@ -7737,7 +7751,29 @@ enabled = true
         for n in names:
             self._participants_remove(n)
 
+    def _canvas_mark_toggle(self):
+        marks = self.dashboard.marks
+        if marks.isVisible():
+            marks.end()
+        elif self.dashboard.has(None):
+            marks.begin()
+
+    def _canvas_marked(self, n):
+        import kit
+        on = self.dashboard.marks.isVisible()
+        self._canvas_mark_btn.setStyleSheet(self.dashboard.button_css(kit.AMBER if on else ""))
+        if hasattr(self, "entry"):
+            self._sync_input_placeholder()
+            if n:
+                self.entry.setFocus()
+
+    def _marks_waiting(self):
+        marks = getattr(getattr(self, "dashboard", None), "marks", None)
+        return marks.count() if marks is not None and marks.key == self._active_tab_id else 0
+
     def _placeholder_text(self):
+        if self._marks_waiting():
+            return t("canvas.mark_ph", n=self._marks_waiting())
         stack = getattr(self, "_chat_stack", None)
         idx = stack.currentIndex() if stack is not None else 0
         if idx == getattr(self, "_code_page_idx", None) and idx is not None:
@@ -8304,6 +8340,7 @@ enabled = true
             w.set_readonly()
             w.load(evs)
         except Exception:
+            from PyQt6.QtWidgets import QTextBrowser
             w = QTextBrowser()
             w.setStyleSheet("QTextBrowser{background:#0b1214; color:#e6edf7; padding:12px;}")
             w.setMarkdown("\n\n".join(
@@ -17686,10 +17723,11 @@ enabled = true
         if tab_id == self._active_tab_id:
             self._set_enchanting(True)
         self._tabs_working_check()
+        msg, pending = msg
         self._append_html_to_tab(tab_id, self._chat_frag(
             msg, "#38bdf8", "👤 " + t("label.user")))
         if direction == "out":
-            self._on_session_send(peer, msg)
+            self._on_session_send(peer, msg, pending)
         else:
             self._on_session_inject(peer, msg)
 
@@ -17699,7 +17737,7 @@ enabled = true
         if lbl is None:
             return
         _sq = self._session_queue.get(self._active_tab_id)
-        q = ([(m, None) for m in _sq] if _sq is not None
+        q = (list(_sq) if _sq is not None
              and self._active_tab_id not in self._chat_ctxs else self._msg_queue)
         _c = self._chat_ctxs.get(self._active_tab_id)
         sent = list(getattr(_c, "injected_pending", None) or [])
@@ -17788,7 +17826,7 @@ enabled = true
         msg = self.entry.toPlainText().strip()
         ctx = self._chat_ctxs.get(self._active_tab_id)
         if ctx is None or not self._task_running or msg.startswith("/") \
-                or getattr(self.entry, "pending_files", None):
+                or getattr(self.entry, "pending_files", None) or self._marks_waiting():
             self.send_message()
             return
         if not msg:
@@ -18015,9 +18053,21 @@ enabled = true
             _queued = None
             msg = self.entry.text().strip()
             pending = list(self.entry.pending_files)
-        if not msg and not pending: return
+        if not msg and not pending and (_queued is not None or not self._marks_waiting()):
+            return
         if _queued is None and msg:
             self.entry.remember(msg)
+        _to = self._tab_by_id(self._active_tab_id) or {}
+        if _to.get("kind") in ("green", "red") and pending and not msg.startswith("/") \
+                and (_to["kind"] == "red" or any(not str(f[2]).startswith("image/") for f in pending)):
+            self.add_message(t("fed.session_no_files" if _to["kind"] == "red" else "fed.session_only_pictures"), "error")
+            return
+        if _queued is None and self._marks_waiting() and not msg.startswith("/"):
+            _pics, _words = self.dashboard.marks.message()
+            self.dashboard.marks.end()
+            msg = f"{msg}\n\n{_words}".strip()
+            if _to.get("kind") != "red":
+                pending += _pics
         self._sent_at = time.monotonic()
 
         _idx = getattr(self, "_code_page_idx", None)
@@ -18092,11 +18142,6 @@ enabled = true
             if not self._task_running:
                 self._drain_tab_queue(self._active_tab_id)
             return
-        if _in_session and pending:
-            self.add_message(t("fed.session_no_files"), "error")
-            self.entry.clear(); self.entry.clear_pending()
-            return
-
         display_msg = msg or ""
         if pending:
             names = ", ".join(f[0] for f in pending)
@@ -18117,7 +18162,7 @@ enabled = true
             return
         if _in_session:
             if active["id"] in self._session_waiting:
-                self._session_queue.setdefault(active["id"], []).append(msg)
+                self._session_queue.setdefault(active["id"], []).append((msg, pending))
                 self._update_queue_label()
                 self.add_message(t("queue.session_queued",
                                    n=len(self._session_queue[active["id"]])), "system")
@@ -18128,7 +18173,7 @@ enabled = true
                 self._set_enchanting(True)
             self._tabs_working_check()
             if active.get("kind") == "green":
-                self._on_session_send(active["peer"], msg)
+                self._on_session_send(active["peer"], msg, pending)
             else:
                 self._on_session_inject(active["peer"], msg)
             return

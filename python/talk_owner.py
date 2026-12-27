@@ -133,6 +133,8 @@ def _after_turn(peer, n):
                 break
         if talk:
             _ft()._push_session_event(peer, "out", {"event": "talk_state", "talk": talk})
+            if talk.get("canvas"):
+                canvas(peer, talk["conv"])
         _listen(peer)
     except Exception as e:
         print(f"[TALK] {peer}: {e}", file=sys.stderr)

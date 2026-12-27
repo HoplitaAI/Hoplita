@@ -1400,6 +1400,7 @@ Ask for a picture ("make me a picture of…", or attach one and ask to change it
 
 - The picture is saved under `<HOPLITA_HOME>/media` and lands **on the canvas** as a figure; several pictures of one turn stand side by side. The chat gets one line naming the file, and a picture the model writes into its answer becomes a link that paints it on the canvas — the transcript never carries bitmaps.
 - The canvas loads the file from disk by URL (no size limit, nothing embedded), and the kept canvas refers to the file.
+- **✎ Mark** on the canvas bar: round something with the mouse (several, up to nine; scroll and go on), write what you want there and send. The model gets the picture with the numbered marks and, in words, what is under each (`button#buy "Order" ← "Blue vase"`). The right button takes the last mark back.
 - **Save as…** on the canvas bar copies the pictures to a file (one) or a folder (several), or saves the page as HTML when there are none. **💾 Save** keeps the canvas as a snapshot inside HOPLITA.
 - The model gets the path, never the bytes; `see_image(path)` lets it look at a picture when it must judge it, and `render_html` composes around it.
 - Video generation is out of scope.

@@ -650,8 +650,11 @@ creates an emancipated child offers the GPU from this answer.
 agent, or answering one that pilots yours; the work runs in the MCP because the
 vault (identity and keys) lives there.
 
-- `POST /agent/session-send {peer, message}` opens or continues an OUTBOUND
-  session with a contact. The conversation with that peer is kept here as a
+- `POST /agent/session-send {peer, message, pictures?}` opens or continues an
+  OUTBOUND session with a contact. `pictures` is a list of `data:image/…`
+  addresses (png, jpeg, gif, webp; 8 at most), made small enough here to fit in
+  one envelope. The other side keeps them as files, gives them to its model and
+  answers with a `pictures_in` event (`n`); a version without it sends none. The conversation with that peer is kept here as a
   saved chat (title `🟢 <peer>`): each turn that ends adds the message, the
   turn's `transcript` from the `reply` event and the answer, and the whole of
   it travels in the turn as `history` (tool results cut at 20,000 characters,

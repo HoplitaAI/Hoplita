@@ -7,6 +7,7 @@ import time
 import uuid
 
 import hoplita_kill
+import pictures_sent
 from hoplita_i18n import t
 
 FOLLOW_S = 600
@@ -198,7 +199,7 @@ def _spent(ev):
     return max(0, fresh) + int(ev.get("completion_tokens") or 0)
 
 
-def _turn(by, text, run, turn_id, said_to=""):
+def _turn(by, text, run, turn_id, said_to="", pictures=()):
     global _context
     with _lock:
         tk = _load()
@@ -251,9 +252,9 @@ def _turn(by, text, run, turn_id, said_to=""):
     said = {"reply": box["said"], "cancelled": "[Turn stopped]",
             "iteration_limit": "[The steps of this turn ran out before it was finished]"}.get(
                 end, f"[Turn FAILED: {box['said'][:300]}]")
-    msgs = [{"role": "user", "content": text}] + box["transcript"] + [{"role": "assistant", "content": said}]
+    msgs = [{"role": "user", "content": pictures_sent.content(text, pictures)}] + box["transcript"] + [{"role": "assistant", "content": said}]
     with _lock:
-        shown = list(msgs)
+        shown = [{"role": "user", "content": text}] + msgs[1:]
         if by == "self":
             shown[-1] = {"role": "assistant", "content": _LAST_LINE.sub("", said).rstrip()}
         if end == "reply":
@@ -277,7 +278,7 @@ def _turn(by, text, run, turn_id, said_to=""):
     return dict(box, end=end, unread=[m for m in told if _io["withdraw"](turn_id, m)])
 
 
-def owner_turn(conv, message, history, run, turn_id):
+def owner_turn(conv, message, history, run, turn_id, pictures=()):
     with _lock:
         tk = _load()
         if not tk or tk["conv"] != conv:
@@ -285,7 +286,7 @@ def owner_turn(conv, message, history, run, turn_id):
                 return False
             tk = _begin(conv, [m for m in history or [] if isinstance(m, dict)])
         tk["closed"] = False
-    _turn("you", message, run, turn_id, said_to=turn_id)
+    _turn("you", message, run, turn_id, said_to=turn_id, pictures=pictures)
     with _lock:
         k = tk.get("keep")
         if k and k["state"] == "asks":
@@ -296,14 +297,14 @@ def owner_turn(conv, message, history, run, turn_id):
     return True
 
 
-def say(message, said_from=""):
+def say(message, said_from="", pictures=()):
     import fed_agent
     with _lock:
         tk = _load()
         run = (tk or {}).get("running")
-        if not run or run["by"] != "self" or not fed_agent.inject(run["id"], message):
+        if not run or run["by"] != "self" or not fed_agent.inject(run["id"], pictures_sent.named(message, pictures)):
             return False
-        _now["told"].append(message)
+        _now["told"].append(pictures_sent.named(message, pictures))
         ev = {"event": "user_message", "from": _io["owner"](), "text": message, "t_exec": time.time()}
         _now["events"].append(ev)
     _tell(ev, but=said_from)
