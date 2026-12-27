@@ -556,11 +556,15 @@ The window's side of the research cards (see TOOLS.md, 🧪). Errors come back a
 - `POST /ar/sync` reads the federation's feed now instead of at the next tick (every 30 s): new standards are verified and applied (by the loop's own thread while it runs), a finished card stops its loop, the owner's decision on this node is taken in. `POST /ar/verify {key}` says this node is working on the card, and reproduces one claim the server gave it now and sends the signed check → `{result}` (`null` when none is given); a claim whose evaluator fails here is handed back for another node. Refused while that card's loop runs, which verifies between its attempts and tells the server it is working on the card at every read of the feed.
 
 ## Review and improve: `/review/…`
-The window's side of the review queue (see CONFIG.md, `[REVIEW]`). An item is `{uuid, kind: conversation | turn, session, title, note, state: queued | reviewing | done | failed, created, reviewed_at, error, findings}`; `moments` how many moments of friction the review found; a finding is `{id, kind: lesson | skill | bug | model | none, at, request, what, quote, cause, fix, check, state: pending | applied | dismissed | dropped}` (a `none` finding, nothing worth fixing or no usable diagnosis, is always `dropped`), `fix` being `{text}` for a lesson, `{title, content}` for a skill, `{report}` otherwise, and `check` `{state: better | no_change | worse | unverified | not_applicable, standard, candidate, why, standard_attempt, candidate_attempt}`, each attempt `{reply, ran, would, error}` (`ran` the reads it made, `would` what it would have done and was not run).
+The window's side of the review queue (see CONFIG.md, `[REVIEW]`). An item is `{uuid, kind: conversation | turn, session, title, note, state: asks | queued | reviewing | done | failed, created, reviewed_at, error, findings}`; `moments` how many moments of friction the review found; a finding is `{id, kind: lesson | skill | bug | model | none, at, request, what, quote, cause, fix, check, state: pending | applied | dismissed | dropped}` (a `none` finding, nothing worth fixing or no usable diagnosis, is always `dropped`), `fix` being `{text}` for a lesson, `{title, content}` for a skill, `{report}` otherwise, and `check` `{state: better | no_change | worse | unverified | not_applicable, standard, candidate, why, standard_attempt, candidate_attempt}`, each attempt `{reply, ran, would, error}` (`ran` the reads it made, `would` what it would have done and was not run).
 - `POST /review/mark {uuid, on: true, note?}` a saved conversation into the queue (`on: false` takes a queued or failed one out) → `{ok, id, state}`. `POST /review/conversation {messages, note?, title?}` one that is not saved, with a copy of what was said. `POST /review/turn {messages, note?, title?, session?}` a thumbs-down: the conversation up to the rated reply; the turn reviewed is its last. `POST /review/save_chain {kind: "skill"|"lesson", request, chain, answer?, title?, session?}` keeps a turn's route that worked: the model writes it up from the request and `chain` (as the `reply` event gives it) and it waits among the proposals, pending, with `saved_route` (the tools in order) → `{ok, id, fix}`.
 - `GET /review/items` → `{items}` (without the copies of the conversations) · `GET /review/proposals` → `{proposals}`: the pending findings, each with its `item`, `title` and `session` · `GET /review/status` → `{counts, pending, busy: {id, stage, since} | null, enabled, quiet_minutes}`.
 - `POST /review/decide {item, finding, action: apply | dismiss}` → `{ok, state}` · `POST /review/remove {item}` · `POST /review/now {item?}` → `{started}`: review the next queued item, or the one named, now, in the background.
+- `POST /review/approve {item}` the person's yes to review a turn whose state is `asks` (its quality review called the work improvable) → `{ok, state}`.
 - `chat_session_list` carries each conversation's `review` state (empty when it was never queued).
+
+## What waits for the person: `GET /attention`
+→ `{memory, review, queued, asks, total, latest}`: the memory pass's pending proposals, those of Review and improve, the items queued, the ones that wait for a yes to be reviewed, `total` of what waits (`memory + review + asks`) and `latest`, when the newest arrived (epoch), so a face shows it has news until it has been looked at.
 
 ## Messages the loop writes to the model, and how they are marked
 Everything the harness itself tells the model — a nudge, a gate, the final-answer pass, the date block — is a `user`-role message (chat templates such as llama.cpp's and MLX's accept one system message only), so it opens with a tag that says who is speaking: `<INTERNAL HARNESS MESSAGE — no human wrote this; …>`, and the QA reviewer's verdicts with `<AUTONOMOUS QA REVIEWER, NOT THE USER>`. `fed_agent.harness_msg(text)` builds one, `is_harness(message)` recognises one, and `user_said(message)` is the single reader that returns only the words a person typed in a message (no memory catalogue, no date block, no attachments' text). A third face that injects its own blocks should mark them the same way; the date rides as a bracketed `[TODAY]` block in front of the question.
@@ -694,6 +698,8 @@ vault (identity and keys) lives there.
   incoming requests waiting for your yes, and the ids of those that ran out
   of time (so a dialog still open can say so); `POST /agent/resolve-approval
   {peer, approved, id?}` answers one (`id` names which request; without it, that peer's oldest).
+- `GET /fed/contact-key-change?handle=` → `{handle, changed, old_fp, new_fp}`: whether the key the server gives for a contact differs from the one the person signed (they reinstalled, or somebody else is answering), with both fingerprints to compare.
+- `POST /fed/contact-accept-key {handle, new_fp}` signs the contact's new key, keeping the trust it had → `{ok, handle, fingerprint}`. `new_fp` is the fingerprint the person was shown: another key by then is refused. No tool does this, so a model cannot vouch for a key.
 - `POST /fed/contact-verified {handle, verified}` marks a contact as checked
   (or not) after the person compared the safety code with them
   (`fed_safety_code`). For the window only: it is not a tool, so no model can
@@ -864,6 +870,7 @@ above lists the calls of this machine's own lent models in flight
 | `POST /memory/curate` · `POST /memory/review` | See above. |
 | `GET /memory/proposals` · `POST /memory/proposals/{pid}` | See above. `GET` → `{proposals[], pending}`. |
 | `GET /memory/autolog` · `POST /memory/autolog/{id}/undo` | See above. |
+| `GET /attention` | See above. |
 
 **Conversation log and notes**
 
@@ -890,7 +897,7 @@ above lists the calls of this machine's own lent models in flight
 `POST /agent/session-stop` · `POST /agent/session-close-inbound` ·
 `POST /agent/talk/scan` · `POST /agent/talk/keep` · `POST /agent/talk/stop` ·
 `GET /agent/session-events` · `GET /agent/pending-approvals` ·
-`POST /agent/resolve-approval` · `POST /fed/contact-verified` (see above).
+`POST /agent/resolve-approval` · `GET /fed/contact-key-change` · `POST /fed/contact-accept-key` · `POST /fed/contact-verified` (see above).
 
 **Whiteboard** — `GET /wb/app` · `GET /wb/host/{action}` · `GET /wb/static/{name}` ·
 `GET /wb/api/strings` · `GET /wb/api/list` · `GET /wb/api/find` · `GET /wb/api/months` ·

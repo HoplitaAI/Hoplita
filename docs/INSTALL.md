@@ -15,6 +15,11 @@ search key HOPLITA needs before it can do anything useful.
 - [Windows](#windows)
 - [Optional parts](#optional-parts)
 - [Updating](#updating)
+- [Starting it](#starting-it)
+- [Every flag of `install.py`](#every-flag-of-installpy)
+- [By hand, with no installer](#by-hand-with-no-installer)
+- [Uninstalling](#uninstalling)
+- [Building the CLI by hand](#building-the-cli-by-hand)
 
 ## One line
 
@@ -222,7 +227,7 @@ one can also be added later.
 |---|---|---|
 | `--browser` | The browsing agent and the scraper (Playwright with its Chromium, browser-use, crawl4ai) | A large download |
 | `--cli` | The command-line client | [Go](https://go.dev/dl/) |
-| `--desktop` | The desktop hands on Linux and Windows: the model sees and uses your screen (a Mac has them from the plain install) | See the [guide](GUIDE.md) |
+| `--desktop` | The desktop hands on Linux and Windows: the model sees and uses your screen (a Mac has them from the plain install) | See [Hands on the desktop](HANDS.md) |
 | `--lsp` | Diagnostics and navigation in the code editor | — |
 | `--diffr` | The structural diff in the whiteboard: Linux x86_64, macOS Apple Silicon, Windows x86_64 | — |
 | `--system-libs` | Linux system libraries for the canvas and the tray; together with `--desktop`, also the hands' accessibility binding and input helper | `sudo` |
@@ -257,3 +262,94 @@ for that package, run with HOPLITA's own Python.
 
 To remove HOPLITA, `python3 install.py --uninstall` deletes the program and
 keeps your data; `--uninstall --purge` deletes the data too.
+
+## Starting it
+
+The installer creates one desktop shortcut, **HOPLITA** (`HOPLITA.desktop` on
+Linux, `HOPLITA.app` on macOS, `HOPLITA.lnk` on Windows). It runs
+`hoplita_launch.py` with no terminal, which starts the MCP (the vault password is
+asked in a dialog) and then the GUI; an MCP that already answers is used as it is,
+and only the GUI opens. On Linux the same entry also goes to
+`~/.local/share/applications`, so desktops that draw no icons on the desktop (GNOME)
+list it in the activities search, the app grid and the run dialog. The MCP's log is `mcp.log` in the install folder on Linux and `hoplita-mcp.log` on macOS and Windows; an error in the window goes to `hoplita-gui.log` beside it,
+and an update replaces the two shortcuts an earlier install made (MCP and GUI). On macOS the app goes to
+`~/Applications` — Spotlight (⌘ Space → HOPLITA) and Launchpad find it — with a link on
+the desktop; drag it to the Dock to keep it there. An older install's `.command` files
+are replaced by it.
+
+### From a terminal, piece by piece
+
+```bash
+# Terminal 1: the MCP server (it asks for the vault password)
+python hoplita-mcp.py --port 9077
+
+# Terminal 2: the GUI
+python hoplita-gui.py
+
+# Or the CLI: interactive, or one-shot with the request as arguments
+./cli/dist/hoplita-cli "find information about X"
+```
+
+Run them from the install folder (or as `python/hoplita-mcp.py` from the source tree).
+The MCP listens on port 9077 by default; the faces find it through `[MCP] url`.
+
+## Every flag of `install.py`
+
+```bash
+python install.py                    # core: venv, requirements.txt, files, config.ini, shortcuts
+python install.py --browser          # + web browsing stack (requirements-browser.txt + Playwright's Chromium)
+python install.py --cli              # + build the Go CLI (needs Go)
+python install.py --lsp              # + Python language server (diagnostics and navigation in the code editor)
+python install.py --desktop          # + desktop hands (requirements-desktop.txt) and a report of what they have
+python install.py --diffr            # + diffr, the structural diff behind the whiteboard's Diff view
+python install.py --system-libs      # + system libraries (QtWebEngine/tray, the hands' packages) — asks for sudo
+python install.py --full             # core + browser + desktop + diffr + lsp: every part that needs neither Go nor root
+python install.py --all              # core + browser + cli + desktop + diffr + lsp + system-libs
+python install.py --child            # a child: no window, no shortcuts, runs as a service of this user (the line its owner is handed)
+python install.py --prefix /path     # install somewhere else
+python install.py --no-shortcuts     # skip the desktop shortcuts
+python install.py --update           # refresh code, languages, assets and CLI of an existing install
+```
+
+The default install folder is `~/hoplita` on Linux/macOS and `%APPDATA%\hoplita` on Windows: a folder of your own, so installing needs no root. The installer creates a venv inside it, installs `requirements.txt`, copies `python/*.py` (flat), `lang/`, `icons/` and `cli/`, and creates `config.ini` from `config.ini.example` only when there is none (an existing `config.ini` is never overwritten). With `--prefix`, HOPLITA finds its own folder (the one with `lang/` next to the code), or you can set `HOPLITA_HOME`.
+
+`--update` does not touch the venv, the dependencies or `config.ini`; on Linux and macOS it re-creates the HOPLITA shortcut (`--no-shortcuts` skips that); it rebuilds the CLI when the install already has one, and also installs the parts you name: `--browser`, `--lsp`, `--desktop`, `--diffr`, or `--full` for all four.
+
+## By hand, with no installer
+
+```bash
+python -m venv venv && . venv/bin/activate
+pip install -r requirements.txt
+pip install -r requirements-browser.txt   # optional: web browsing, /includeurl
+python -m playwright install chromium     # with the browsing stack: browse_web and screenshot_web
+pip install -r requirements-desktop.txt   # optional: desktop hands' pixel layer
+pip install uv                            # optional: external MCPs launched with uvx
+pip install pyright ruff                  # optional: richer diagnostics for code_lint
+cp config.ini.example config.ini
+```
+
+The code finds `lang/` and `config.ini` in the parent of `python/`, so it runs in place.
+
+## Uninstalling
+
+```bash
+python install.py --uninstall           # program, venv and shortcuts; your data stays
+python install.py --uninstall --purge   # your data too (type DELETE to confirm)
+```
+
+Your data is `config.ini`, the vault (`hoplita.db`, with memory, notes and
+the whiteboards inside) and logs in the install folder, and the GUI's own
+settings. `--uninstall` lists all of it before touching anything, and refuses a folder
+that is not a HOPLITA install. Add `--prefix` when you installed somewhere else.
+
+## Building the CLI by hand
+
+```bash
+cd cli
+./compile.sh            # Linux and Windows binaries: dist/hoplita-cli and dist/hoplita.exe
+./compile.sh linux      # only one of them
+# or plainly:
+go build -o dist/hoplita-cli .
+```
+
+`install.py --cli` does the same for the current OS and leaves the binary in `<install>/cli/dist/`.

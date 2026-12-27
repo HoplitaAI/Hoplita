@@ -1,0 +1,92 @@
+# What it may do
+
+What the model is allowed to use, what its commands may touch, and where your
+passwords are.
+
+- [Tool firewall](#tool-firewall)
+- [The fence of a tab's commands](#the-fence-of-a-tabs-commands)
+- [Encrypted vault](#encrypted-vault)
+- What each of your contacts may do: [FEDERATION.md, 4](FEDERATION.md#4-contacts)
+- What leaves for the server, and what it cannot read: [FEDERATION.md, 9](FEDERATION.md#9-how-it-works)
+
+## Tool firewall
+
+- Visual panel in the 🛡 Tools tab: the general policy, by families (one tick
+  takes a whole family), with search on top
+- State persisted in the encrypted SQLCipher store (`firewall`)
+- Blocked tools are neither exposed to the LLM nor executed
+- A tool that opens the same door as another under a different name is blocked
+  with it: blocking `run_command` also blocks `exec_command` (the shell without
+  the terminal) and the shell probe of the watchers
+- It applies everywhere: chat, CRON, CLI
+- **Per tab**: right-click a chat tab → «This tab's firewall…». The same picker,
+  but what you untick is blocked in that conversation only, sub-agents included,
+  on top of the general list. The tab wears 🛡, the policy travels with the saved
+  session. Mind the shell: blocking the web family does not stop `run_command`
+  from reaching the internet with `curl` — block «System» too when the web must
+  really be off
+- Tools from external MCPs appear automatically, in a family of their own per
+  server
+- Two badges, nothing else painted: «system» for what can run commands or write
+  files, «external» for what comes from an MCP server you configured
+
+### The fence of a tab's commands
+
+The firewall says which tools a conversation may use; the fence says what its
+commands may touch. Right-click a chat tab → *Fence this tab's commands…*:
+
+- **Folders it may write in**: *Add folder…* adds them. Always writable as
+  well: the project open in the tab, the temporary folders, your caches
+  (`~/.cache`, `~/.local`, `~/.npm`, `~/.cargo`, `~/go`…) and the terminal.
+  Everything else can be read, not written.
+- **Allow the network**: unticked, its commands open no TCP connection.
+
+From then on `run_command`, `exec_command`, the command of a background job
+and the shells of the tab's terminals are sealed by the kernel before they
+start (Landlock on Linux 5.13 or later, the network from 6.7; Seatbelt on
+macOS, where opening an app, Apple events and launchd jobs, which would run
+outside the seal, are refused too): a write outside
+the folders, or a connection with the network off, is refused by the system
+itself, and the result tells the model it was the fence. A sealed process
+cannot be unsealed, so changing the fence gives the tab's terminals a new
+shell, and the chat says how many. On a machine that cannot fence, a fenced
+tab's commands are refused, never run unfenced (`GET /fence/state` says what
+this machine can do).
+
+HOPLITA's own tools that write files (writing or patching a file, office
+documents, PDFs, downloads, moving, deleting) run inside the MCP, not as
+processes, so the kernel cannot seal them per tab. While a fenced tab works
+they are held to the same folders by a check of HOPLITA's own, an audit hook
+every file write of the MCP passes through. That one is not the kernel's: a
+library writing from C does not pass it.
+
+The fence is saved with the conversation and travels with each turn. The tab's
+menu reads *🔒 This tab's commands are fenced…* while it holds; the same entry
+changes it or takes it off. Details in [CONFIG.md](CONFIG.md), «The fence of a tab's
+commands».
+
+## Encrypted vault
+
+- **SQLCipher**: one encrypted database, `hoplita.db` in the HOPLITA data folder,
+  with row-level writes and a key derived from the master password
+  (PBKDF2-SHA256, 600,000 iterations, derived once per start)
+- It stores: TODOs (appointments + tasks), notes, credentials (site + user +
+  password + URL + OTP secret), CRON jobs, facts/lessons/experience, the
+  firewall, saved sessions and canvases
+- The only separately encrypted file is `fed_identity.json.encrypted`: the
+  federated identity, portable on purpose
+- The password is requested when the MCP starts (every manager shares the same one)
+- It can be changed with the server running, from **Configuration → App →
+  Vault** or `python/hoplita_passwd.py` (`POST /vault/password`, this machine
+  only, never a tool), all or nothing: the identity file sealed under the
+  new password is written beside the old one and read back, the database is
+  re-keyed in one transaction with its note bodies, and the file takes its
+  new seal in one rename; a copy of both that opens with the old password
+  goes to `backups/` first. It is this machine's password: another machine
+  carrying the same identity keeps its own
+- Adding and deleting credentials is yours alone, in the credentials dialog
+  (`/creds`): no tool does it
+- One implementation for every store: the `EncryptedStorageManager` base class
+- The database keeps rolling backups (the newest 30)
+- Note bodies carry a second, content-level encryption layer inside the
+  database

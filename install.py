@@ -1307,7 +1307,7 @@ def install_system_libs():
             sudo = ["sudo"]
         else:
             warn("Not root and no sudo: cannot install system libraries.")
-            warn("Install the QtWebEngine/tray libraries by hand — see README.md.")
+            warn("Install the QtWebEngine/tray libraries by hand — see docs/TROUBLESHOOTING.md.")
             warn("(The password dialog does NOT need them: it uses Qt.)")
             return
     if shutil.which("apt-get"):
@@ -1335,7 +1335,7 @@ def install_system_libs():
         r = run(sudo + ["pacman", "-S", "--noconfirm", "--needed"] + pkgs, check=False)
     else:
         warn("Unrecognised package manager. Install the libraries by hand;")
-        warn("QtWebEngine/tray (see README.md).")
+        warn("QtWebEngine/tray (see docs/TROUBLESHOOTING.md).")
         return
     if r.returncode == 0:
         ok("System libraries installed (WebEngine + tray)")
@@ -1647,7 +1647,7 @@ def main():
     elif IS_LINUX:
         print(_c("34", "\n(System libraries NOT touched — no sudo asked. If the canvas "
                  "or the tray fail because of missing\n libraries, re-run with "
-                 "--system-libs, or install them by hand; see README.md.)"))
+                 "--system-libs, or install them by hand; see docs/TROUBLESHOOTING.md.)"))
 
     venv_dir = os.path.join(prefix, "venv")
     if IS_MAC and os.path.isdir(venv_dir):
@@ -1754,7 +1754,7 @@ def main():
         warn("Some modules are missing/broken:")
         print(r.stdout)
         if IS_LINUX or IS_MAC:
-            warn("If it is QtWebEngine (system libraries), install the ones in the README.")
+            warn("If it is QtWebEngine (system libraries), install the ones in docs/TROUBLESHOOTING.md.")
 
     if args.child:
         name, port, how, logs = install_child(prefix, py, spawn)

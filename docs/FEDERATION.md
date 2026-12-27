@@ -10,14 +10,11 @@ you get an identity on a federation server, and with that identity you can:
 - run headless agents of your own (children) on other machines.
 
 The server is a relay: what you sync or share is sealed end to end with your
-keys, and the server only stores and forwards blobs it cannot read. The
-concepts are in the user guide
-([Federation](GUIDE.md#federation-optional),
-[Children](GUIDE.md#children-local-packs-and-remote-nodes),
-[Co-work](GUIDE.md#the-co-work-page--sharing-a-repo-and-leaving),
-[Activity](GUIDE.md#what-your-contacts-did-to-what-you-share),
-[Sharing code](GUIDE.md#sharing-code-asks-before-it-builds)). This page
-covers the procedures.
+keys, and the server only stores and forwards blobs it cannot read. What happens
+behind the steps is at the end ([How it works](#9-how-it-works)). A child can
+also run on this machine, with no server at all
+([Local children](TEAM.md#children-local-packs-and-remote-nodes)); the Code
+tab's page to share a repository is [Co-work](CODE.md#the-co-work-page--sharing-a-repo-and-leaving).
 
 **How to read the steps.** «Chat:» means you type the request in a chat tab and
 the agent calls the tool named in brackets. The same request works from the
@@ -57,7 +54,7 @@ There is no registration form in the GUI. You register from the chat. The
 the chat…*
 
 1. Install HOPLITA and start the MCP and the GUI, or the CLI
-   ([Installation](GUIDE.md#installation), [Starting it up](GUIDE.md#starting-it-up)).
+   ([Installing](INSTALL.md), [Starting it](INSTALL.md#starting-it)).
 2. Register. Chat: «register me in the federation as `alice`, email
    `alice@example.com`, server `https://hoplita.net`, invitation code
    `ABC123`» (`fed_register`). Leave the code out if the server is open.
@@ -174,7 +171,7 @@ experience, sessions, canvases, whiteboards, local children's packs, the
 activity log, your **Tools** firewall settings, and the record of what was
 deleted, so a deletion made on one machine wins over a stale copy on another.
 The snapshot is sealed to your own key. The guide explains how
-deletions and long absences are handled ([Federation](GUIDE.md#federation-optional)).
+deletions and long absences are handled ([How it works](#9-how-it-works)).
 
 What does **not** travel:
 
@@ -715,7 +712,7 @@ the answer is complete. A model lent to you is never lent on by you.
 ## 7. Children
 
 There are two kinds of child. The guide explains the difference
-([Children](GUIDE.md#children-local-packs-and-remote-nodes)):
+([Local children](TEAM.md#children-local-packs-and-remote-nodes)):
 
 - An **unemancipated child** is a pack that runs here as a sub-agent. It needs
   no server.
@@ -1238,3 +1235,89 @@ refuses on such a server, because the container would have no model.
 | *This instance already has a federated identity…* | A child must enroll into a clean vault | Use a fresh install or data folder for the child |
 | *the tied machine could not be reached* or *… did not answer within 15 minutes* on a tied tab | The tied machine is off or not logged in | Start it and log it in, or `/pin off` |
 | A federation request does nothing, and the agent says the tool is blocked | The **Tools** firewall blocks the *Federation: …* families | Unblock them in the **Tools** tab |
+
+## 9. How it works
+
+What happens behind the steps above.
+
+A portable identity (`fed_identity.json.encrypted`), contacts, and sharing by
+folder: notes, code projects, appointments, skills — with explicit acceptance on
+the other side. What is public can be **clicked**: «🌍 Make PUBLIC» in the sharing
+submenu and «🌍 Public folders…» in the contact's menu, with one-click
+subscription. Presence 🟢 is a flag **and** a heartbeat (TTL 180 s): a contact
+that is off stops showing green.
+
+**A contact's model in your pool.** A model marked as lendable (`lend = true`
+on its `[MODEL:…]` line) can be added by a contact you gave the «Models»
+permission: a pool line of theirs with `via = your handle`, no URL and no key.
+Their requests reach your machine sealed inside the federation, your HOPLITA
+asks the model, the answer goes back the same way. Nobody opens a port,
+nothing is handed to a VPN or over SSH, your key never leaves. You see every
+use (the federation line, a notice in the chat, a row on the meter) and take
+it back in one click; their side leaves the model out while you are offline
+and never sends a local-only conversation to it. On their side it is a model
+like any other: `/model` pins it, the router may pick it, a council may seat
+it ([Use a contact's model](#use-a-contacts-model-and-lend-yours)).
+
+**A conversation, sent or shared.** Right-click a chat tab: *Send a copy to a
+contact* hands them the conversation (what was said, the transcript, the
+canvas; what the tools returned only if you tick it) to go on with their own
+model. *Invite a contact* shares it live: it stays on your machine and runs
+with your model, memory, skills and firewall, they watch each turn in a tab of
+theirs, and when invited to write, what they type runs here as a turn signed
+with their name ([5.9](#59-a-conversation-a-copy-or-shared-live)).
+
+**How shared things stay in sync, and what it costs the server.** Your edits
+to a shared note or task leave on their own two seconds after you make them,
+and each member receives only what changed since the last time it received
+anything. Arrivals come the other way by push: the server rings your client
+through its WebSocket the moment something lands, and the client collects it
+at once — typically two to three seconds end to end. A full sweep still runs,
+as a safety net, every five minutes. When the socket is down the client falls
+back to asking the server itself: one look at the mailbox's headers every few
+seconds, each step only if its kind of mail is there, bodies downloaded once.
+An idle client costs a server about one request a minute with the socket up
+(about a dozen with it down).
+
+**Your own machines.** Everything that is yours (notes, tasks, appointments, crons,
+credentials, facts, lessons, experience, sessions, canvases, whiteboards) travels between your
+machines as one encrypted snapshot of the whole state, sealed to your own key:
+the server stores it and cannot read it. On a pull, each row keeps the newest
+version, by its date of change. A deletion leaves a dated **tombstone** that
+travels too, so the other machines delete their copy instead of sending it back.
+Tombstones are dropped after 60 days, and a laptop can sleep in a drawer for
+longer — so each machine also remembers which rows the server held at its last
+sync, and how each looked. Back from the drawer, a row the server had and no
+longer has, untouched here since, was deleted elsewhere: it goes, with no
+tombstone needed. What the laptop wrote while away is kept and pushed, and an
+edit made while away beats the deletion. Nothing is dropped on the word of a
+snapshot from an older client that does not sync that kind of row, of a folder
+locked on the other machine, or of a server restored to an older snapshot.
+
+**What the server cannot do.** It holds everybody's public keys, so nothing it
+says about a sender is taken on its word. Who your contacts are, their keys and
+what each may do (trust level and permissions) are signed by you into each
+contact's attestation; a contact planted in the server's database, or one
+raised there to «auto», is a stranger. Everything that travels — folder and
+project content, a folder's dissolution, code, notes, skills, a child's pack,
+appointments, session turns, your own snapshot — is sealed by its sender,
+says inside who wrote it, to whom, about what, when and with a one-time
+number, and comes in by one door: opened only with the key you signed for
+that sender (your own, for your machines), taken only if its sender has the
+right to that very folder, project or session, and never twice. A snapshot
+you did not seal, or an older one than you already have, is not merged. A
+HOPLITA from before this scheme (federation protocol 4) cannot share with
+this one, and a server set to require it tells such a client in words to
+update.
+
+### What your contacts DID to what you share
+
+A per-contact timeline: «alice · spreadsheet · 4 commits», «added 4 notes».
+Atomic events on write, grouped on read, painted in the contacts tab
+(`fed_activity`, `fed_activity_clear`).
+
+It costs the federation nothing new: every fact it needs already crosses the
+wire, and the pulls record WHAT they applied as they apply it. No new envelope
+type, no new privacy surface. It rides in
+the device snapshot because an event is born on whichever machine collected the
+envelope, so without that each machine would hold a different HALF of it.

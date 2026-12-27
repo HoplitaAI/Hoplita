@@ -358,3 +358,92 @@ These may appear in an older file and do nothing: `[BROWSER] num_ctx`, `[MCP] en
 |---|---|
 | CRON scheduler interval (30 s) | `CronScheduler.CHECK_INTERVAL_S` |
 | Per-note encryption salt | cryptographic constant, **never** changed |
+
+## A complete example
+
+```ini
+[APP]
+language = en
+
+; The literal base: used while no pool model is elected with [MODELS] base
+[API]
+base_url = http://localhost:8080/v1
+api_key =
+model = my-model
+
+; Multi-model pool: one line per model, `alias = true|false`
+[MODELS]
+base = general
+general = true
+coder = true
+
+[MODEL:general]
+base_url = http://localhost:8080/v1
+api_key =
+model = my-model
+vision = true
+profile = Generalist with vision: chat, image analysis, web browsing.
+
+[MODEL:coder]
+base_url = http://localhost:8081/v1
+api_key =
+model = my-coder-model
+profile = Heavy coding, refactoring, advanced tooling, long and precise
+  code generation. Prefers technical programming work over chat or browsing.
+
+[CHAT]
+;context_length = 128000  ; only if the server does not say its own
+timeout = 1000
+agentic_max_iterations = 20
+auto_route_models = true
+planner_model =          ; pool alias; empty = the conversation's model
+escalate_model = auto    ; who takes over when a turn is stuck
+
+[BROWSER]
+model =                  ; pool alias; empty = the conversation's model
+headless = false
+viewport_width = 1024
+viewport_height = 768
+locale = en-US
+use_vision = auto
+wait_between_actions = 1.2
+wait_network_idle = 3.0
+max_steps_default = 30
+max_actions_per_step = 3
+
+[IMAGE]
+base_url = http://localhost:8090/v1
+api_key =
+model = my-image-model
+
+[MEMORY]
+model =                  ; empty = the base model
+
+[MCP]
+url = http://127.0.0.1:9077
+enabled = true
+
+[RAG]
+chunk_size = 25
+chunk_overlap = 5
+search_k = 5
+
+[SEARCH]
+provider = perplexity    ; perplexity | firecrawl | exa | tavily
+
+[PERPLEXITY]
+api_key = your-perplexity-key
+model = sonar-pro
+url = https://api.perplexity.ai
+
+[CRAWL4AI]
+timeout = 60
+max_pages = 10
+
+[MCP_SERVERS]
+files = stdio:uvx my-mcp-server
+files_key = your-key
+```
+
+`config.ini.example` carries every key with its comment; [CONFIG.md](CONFIG.md)
+documents them one by one.

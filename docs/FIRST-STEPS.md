@@ -100,5 +100,5 @@ With a model and a search key, write in the chat. Some things to try:
 | Federation: contacts, shared notes and projects | An account on a HOPLITA server | See [Federation](FEDERATION.md) |
 | The command-line client | Go, then `install.py --cli` | — |
 
-The full manual is the **[user guide](GUIDE.md)**; every setting is in
+The full manual is the **[guide](GUIDE.md)**; every setting is in
 **[CONFIG.md](CONFIG.md)**.
