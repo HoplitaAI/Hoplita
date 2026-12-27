@@ -37,6 +37,7 @@
 - **Each agent keeps its own record.** A child remembers what it was asked and what it did, and looks in it when asked again days later. Agents ask each other instead of reading each other; you have all of it.
 - **What you say while it works is answered once.** A message sent with Ctrl+Enter, or with Enter during a turn, could be answered twice.
 - **A light piece of page on the canvas is read.** Titles and text on it took the canvas's own light colour.
+- **Agents are looked up, not listed.** The chat finds which of your agents is for something by words, as it does with its memory. Every card used to go with every message; now a hundred agents weigh what three do. Children have to be updated.
 - **The guide is a set of short pages**, one for each thing you want to do, with an index in `docs/GUIDE.md`.
 - **What was tried reaches your other machines.** Experiences were kept by position, so a second machine received one of them; each has its own identity now, and a deletion travels too. What you say when rating an answer is kept whole, however long the answer was.
 - **Memory is one page.** Five tabs of tables became one list of sentences with one search, which also finds what was said in any conversation. Each memory is a point in a strip along time, sits under what is to become of it (always, in progress, passing), and opens where it is to see where it came from, correct it, pin it or forget it. Forgetting can be undone while its notice lasts; several go at once; no box jumps out.

@@ -23,7 +23,7 @@ TERMINAL_EVENTS = ("reply", "cancelled", "iteration_limit", "error",
 
 NEVER_DELEGATE = ("plan_and_orchestrate", "intent", "call_council",
                   "edit_my_config",
-                  "sibling_agents", "sibling_search", "sibling_tell")
+                  "agents_lookup", "sibling_agents", "sibling_search", "sibling_tell")
 HARNESS_TAG = ("<INTERNAL HARNESS MESSAGE — no human wrote this; act on it, "
                "never reply to it>")
 QA_TAG = "<AUTONOMOUS QA REVIEWER, NOT THE USER>"

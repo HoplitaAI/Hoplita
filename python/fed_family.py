@@ -438,18 +438,29 @@ class errand:
         return False
 
 
+def others():
+    return siblings() if _ft().my_owner() else cards()
+
+
 def block():
     try:
+        if not others():
+            return ""
         if _ft().my_owner():
-            others, head = siblings(), t("prompts.family_child", card=_family().get("me") or "")
-        else:
-            others, head = cards(), t("prompts.family_owner")
+            return t("prompts.family_child", card=_family().get("me") or "")
+        return t("prompts.family_owner")
     except Exception as e:
-        _log(f"the cards are left out of this turn: {e}")
+        _log(f"the agents are left out of this turn: {e}")
         return ""
-    if not others:
-        return ""
-    return head + "\n" + "\n".join(f"- {h}: {c}" for h, c in sorted(others.items()))
+
+
+def passed_with(handle, query, k=5):
+    sql = _ft()._sql()
+    if sql is None:
+        return []
+    named = (f"asks {handle}] ", f"[{handle} asks ", f"[{handle} answers ", f"answers {handle}] ")
+    return [{"when": h["ts"], "text": h["text"]} for h in sql.search_messages(query, limit=200)
+            if h["text"].startswith("[") and any(n in h["text"][:200] for n in named)][:k]
 
 
 def asked_by(sender):

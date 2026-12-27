@@ -4111,7 +4111,7 @@ def _session_pack_tools():
 
 _OF_THE_TURN = {"intent", "search_rag", "search_working_memory", "search_conversation",
                 "working_memory_forget"}
-_TO_MY_AGENTS = {"fed_ask_agent", "sibling_agents", "sibling_search", "sibling_tell"}
+_TO_MY_AGENTS = {"fed_ask_agent", "agents_lookup", "sibling_agents", "sibling_search", "sibling_tell"}
 
 
 def _private_from(peer):
@@ -4133,6 +4133,8 @@ def _session_tools(peer=""):
         return (allowed if names is None else set(names)) - kept if kept else names
     own = (set(listed) & allowed) - _SUBAGENT_BANNED_TOOLS
     own |= _ALWAYS_IN_PROFILE & allowed
+    if "fed_ask_agent" in own:
+        own |= {"agents_lookup"} & allowed
     return own if names is None else set(names) & own
 
 
@@ -12581,9 +12583,11 @@ def register_tools():
                                    "fn": lambda a: tool_search_working_memory(a.get("query", ""), a.get("title", ""), bool(a.get("regex")), a.get("context", 1), a.get("k", 5))},
         "search_conversation":    {"desc": "Search what was said in the conversation your task comes from, when you are a sub-agent of a plan: your brief is a summary, this is the original. Words, a name, a figure, a condition — it returns the passages of the conversation that mention them, with the paragraphs around them; regex=true is grep. Search before assuming what the person meant; where the brief and the conversation disagree, the conversation wins. From the turn itself there is nothing behind to search.",
                                    "fn": lambda a: tool_search_conversation(a.get("query", ""), bool(a.get("regex")), a.get("context", 1), a.get("k", 5))},
+        "agents_lookup":          {"desc": "Which of the person's agents is for something: look by words («vpn», «database, db, postgres»), several ways of saying it at once. Finds the agents on other machines, the local children and the tabs at work, by what each is for, and says how to reach each. If no word matches, it names those there are.",
+                                   "fn": lambda a: tool_agents_lookup(a.get("query", ""))},
         "sibling_agents":         {"desc": "The other agents working on this machine (the person's other tabs, a plan's sub-agents): who they are, what each is doing and the files it shares with you. With `agent`, one in detail: its list, last steps, files and last words.",
                                    "fn": lambda a: tool_sibling_agents(a.get("agent", ""))},
-        "sibling_search":         {"desc": "Search what another agent has found: its conversation and the full texts it keeps. Before repeating work it already did.",
+        "sibling_search":         {"desc": "Search what another agent has found: its conversation and the full texts it keeps; of one on another machine, what was asked of it and what it answered. Before repeating work it already did.",
                                    "fn": lambda a: tool_sibling_search(a.get("agent", ""), a.get("query", ""), bool(a.get("regex")))},
         "sibling_tell":           {"desc": "Tell another agent something it needs for ITS work: a cause you found, a file you are changing. One message with the facts (file, line, what you saw), not a chat. It reads it now if it is working, or when its next turn starts.",
                                    "fn": lambda a: tool_sibling_tell(a.get("agent", ""), a.get("text", ""))},
@@ -13148,6 +13152,7 @@ def register_tool_params():
         "project_write":          {"properties": {"path": {"type": "string", "description": "The open project's directory (or its folder name)."}, "note": {"type": "string", "enum": ["spec", "future", "journal"]}, "text": {"type": "string", "description": "spec: one short truth (≤600 chars). future: one pending line per item (done=true: the line to close). journal: the entry."}, "replace": {"type": "boolean", "description": "Rewrite 'spec' or 'future' whole (default false)."}, "done": {"type": "boolean", "description": "note='future' only: close the pending line that says `text`."}}, "required": ["path", "note", "text"]},
         "search_working_memory":  {"properties": {"query": {"type": "string", "description": "Words to look for (ranked by how many of the rarer ones a passage covers), or a pattern with regex=true."}, "title": {"type": "string", "description": "One stored text (its title, or part of it); empty searches all of this conversation's."}, "regex": {"type": "boolean"}, "context": {"type": "integer", "description": "Paragraphs before and after each hit (0-5, default 1)."}, "k": {"type": "integer", "description": "How many passages (default 5)."}}, "required": ["query"]},
         "search_conversation":    {"properties": {"query": {"type": "string", "description": "Words to look for (ranked by how many of the rarer ones a passage covers), or a pattern with regex=true."}, "regex": {"type": "boolean"}, "context": {"type": "integer", "description": "Paragraphs before and after each hit (0-5, default 1)."}, "k": {"type": "integer", "description": "How many passages (default 5)."}}, "required": ["query"]},
+        "agents_lookup":          {"properties": {"query": {"type": "string", "description": "What it would be for, in a few words and their synonyms."}}, "required": ["query"]},
         "sibling_agents":         {"properties": {"agent": {"type": "string", "description": "Its id or title; empty lists them all."}}, "required": []},
         "sibling_search":         {"properties": {"agent": {"type": "string", "description": "Its id or title."}, "query": {"type": "string", "description": "Words to look for, or a pattern with regex=true."}, "regex": {"type": "boolean"}}, "required": ["agent", "query"]},
         "sibling_tell":           {"properties": {"agent": {"type": "string", "description": "Its id or title."}, "text": {"type": "string", "description": "What it needs to know, with the facts."}}, "required": ["agent", "text"]},
@@ -15320,8 +15325,16 @@ _STARTER_HOT = ("run_command", "read_file", "list_dir", "search_web",
 _HOT_FROZEN = {}
 
 
+def _has_far_agents():
+    import fed_family
+    try:
+        return bool(fed_family.others())
+    except Exception:
+        return False
+
+
 def hot_tools(n=None):
-    _key = (n, bool(_turn_project()), bool(_turn_rag()), frozenset(_blocked_tools))
+    _key = (n, bool(_turn_project()), bool(_turn_rag()), _has_far_agents(), frozenset(_blocked_tools))
     if _key in _HOT_FROZEN:
         return list(_HOT_FROZEN[_key])
     _out = _hot_tools_compute(n)
@@ -15349,6 +15362,8 @@ def _hot_tools_compute(n=None):
     base = [k for k in _ALWAYS_HOT if k in allowed]
     if _turn_rag() and "search_rag" in allowed and "search_rag" not in base:
         base.append("search_rag")
+    if _has_far_agents():
+        base += [k for k in ("agents_lookup", "fed_ask_agent") if k in allowed and k not in base]
     _proj = []
     if _turn_project():
         _proj = sorted(k for k in allowed
@@ -15362,7 +15377,7 @@ def _hot_tools_compute(n=None):
                                     "project_journal_search"))
                        and k not in _ALWAYS_HOT)
     ranked = sorted(((v, k) for k, v in _TOOL_USES.items()
-                     if k in allowed and k not in _ALWAYS_HOT
+                     if k in allowed and k not in base
                      and k not in set(_proj)),
                     reverse=True)
     used = [k for _v, k in ranked[:max(0, n - len(base))]]
@@ -15995,8 +16010,60 @@ def tool_sibling_agents(agent="", turn=""):
     return siblings.look(tid, agent) if (agent or "").strip() else siblings.others(tid)
 
 
+_LOOKUP_NAMES = 6000
+
+
+def tool_agents_lookup(query, turn=""):
+    import fed_family
+    from hoplita_search import rank_by_words
+    if not (query or "").strip():
+        return {"error": "query is empty: say what the agent would be for"}
+    far = fed_family.others()
+    rows = [{"agent": h, "for": c, "where": "another machine",
+             "reach": f"fed_ask_agent(handle='{h}', message=…)"} for h, c in far.items()]
+    try:
+        rows += [{"agent": p["name"], "for": p.get("role") or "", "where": "here, a local child",
+                  "reach": f"fed_ask_agent(handle='{p['name']}', message=…)"}
+                 for p in hoplita_children.load_all() if p.get("node") not in far]
+    except Exception as e:
+        print(f"[AGENTS] the local children were not looked at: {e}", file=sys.stderr)
+    rows += [{"agent": a["title"], "for": a.get("doing") or "", "where": f"here, a tab ({a['state']})",
+              "reach": f"sibling_search or sibling_tell(agent='{a['id']}')"}
+             for a in siblings.others(turn or _turn_id_here()).get("agents") or []]
+    if not rows:
+        return {"agents": [], "note": "there is no other agent"}
+    hits = rank_by_words(query, rows, lambda r: f"{r['agent']} {r['for']}", k=8)
+    if hits:
+        found = [{k: (v[:600] if k == "for" else v) for k, v in r.items() if k not in ("score", "by", "why")}
+                 for r in hits]
+        if any(r["agent"] in far for r in found) and not fed_tools.my_owner():
+            try:
+                on = {k.get("handle"): k.get("online")
+                      for k in fed_tools.tool_fed_list_children().get("children") or [] if isinstance(k, dict)}
+                for r in found:
+                    if r["agent"] in far and r["agent"] in on:
+                        r["online"] = bool(on[r["agent"]])
+            except Exception as e:
+                print(f"[AGENTS] who is on is not known: {e}", file=sys.stderr)
+        return {"agents": found, "of": len(rows)}
+    names, left = [], _LOOKUP_NAMES
+    for r in rows:
+        line = f"{r['agent']}: {' '.join(r['for'].split())[:80]}"
+        left -= len(line)
+        if left < 0:
+            break
+        names.append(line)
+    out = {"agents": [], "note": "no word matches; these are the ones there are, look again by name", "all": names}
+    if len(names) < len(rows):
+        out["more"] = f"{len(rows) - len(names)} more: try other words"
+    return out
+
+
 def tool_sibling_tell(agent, text, turn=""):
     import fed_agent
+    import fed_family
+    if agent in fed_family.others():
+        return {"error": f"'{agent}' is on another machine: ask it with fed_ask_agent(handle='{agent}', message=…)"}
     return siblings.tell(turn or _turn_id_here(), agent, text,
                          lambda turn, msg: fed_agent.inject(turn, msg, kind="agent"))
 
@@ -16004,6 +16071,11 @@ def tool_sibling_tell(agent, text, turn=""):
 def tool_sibling_search(agent, query, regex=False, turn=""):
     if not (query or "").strip():
         return {"error": "query is empty: say what to look for"}
+    import fed_family
+    if agent in fed_family.others():
+        got = fed_family.passed_with(agent, query)
+        return {"agent": agent, "results": got, "count": len(got),
+                "note": "what passed between it and your agents; what else it knows, ask it with fed_ask_agent"}
     who = siblings.behind(turn or _turn_id_here(), agent)
     if not who:
         return {"error": "no single agent by that name; list them for their ids"}
@@ -17548,7 +17620,7 @@ _BACKGROUND_IN_PROFILE = {"background_run", "background_watch",
 
 _RETRIEVAL_IN_PROFILE = {"search_conversation", "search_working_memory"}
 
-_SIBLINGS_IN_PROFILE = {"sibling_agents", "sibling_search", "sibling_tell"}
+_SIBLINGS_IN_PROFILE = {"agents_lookup", "sibling_agents", "sibling_search", "sibling_tell"}
 
 _SHELF_IN_PROFILE = {"load_tools", "use_tool"}
 

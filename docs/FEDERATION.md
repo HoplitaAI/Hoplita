@@ -931,8 +931,8 @@ What any other contact shares with a child waits too.
 «The network is yours: routes, rules and traffic analysis». Or from the chat:
 «my child alice-server-1 is for the network» (`fed_child_card`).
 
-- Your children **with a card** know each other. Each reads the cards of the
-  others and, when something is what one of them is for, asks it and gets the
+- Your children **with a card** know each other. Each looks up the cards of the
+  others by words and, when something is what one of them is for, asks it and gets the
   answer, by itself and with nobody watching. It needs no plan. A child without
   a card knows only you, as before.
 - They become contacts of each other with the keys you signed, nothing else is
@@ -945,7 +945,8 @@ What any other contact shares with a child waits too.
   harm. That limit is not judgement: a tool left out does not run.
 - Two children never wait for each other: whoever is waiting for an answer
   cannot be asked in the course of it.
-- Your own agent reads the cards too, in the chat and when it plans.
+- Your own agent looks the cards up too, in the chat, and reads them when it
+  plans. Begin a card with the words you would use to ask for it: «VPN: …».
 - What they ask each other is in **Tabs** → **Neural**, one case for everything
   that came of one request, however many machines it went through. A case opens
   as its route, and a step of it leaves only what led to it. Kept for 30 days,
