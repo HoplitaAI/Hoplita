@@ -34,6 +34,7 @@ Pick what you want to do. Each page stands on its own.
 - **[Definition of done](DEFINITION-OF-DONE.md)**: How a job is decided to be finished
 - **[How it is built](ARCHITECTURE.md)**: The pieces, the files, the logs
 - **[Troubleshooting](TROUBLESHOOTING.md)**: A blank canvas, no tray icon, missing libraries
+- **[What changed](../CHANGELOG.md)**: Month by month, and how to come from an old version
 
 You can also ask HOPLITA itself: it reads this guide (`read_my_docs`), always
 the one of the version you are running.

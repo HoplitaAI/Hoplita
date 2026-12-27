@@ -22925,7 +22925,7 @@ class FactUpdateReq(BaseModel):
 def facts_update(fact_id: str, req: FactUpdateReq):
     fact = _update_fact_told(fact_id, text=req.text, tags=req.tags, hits=req.hits)
     if fact is None:
-        return {"updated": False, "error": "fact no encontrado"}
+        return {"updated": False, "error": "no such fact"}
     return {"updated": True, "fact": fact}
 
 

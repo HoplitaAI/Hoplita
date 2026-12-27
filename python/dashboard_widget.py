@@ -138,6 +138,7 @@ def serve_local_images(html):
 
 _WRAPPER_HEAD = """<!DOCTYPE html>
 <html><head><meta charset="utf-8">
+<meta name="hoplita-canvas" content="1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
@@ -153,15 +154,15 @@ _WRAPPER_HEAD = """<!DOCTYPE html>
     font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
-  h1, h2, h3 { color: #f1f5f9; }
   .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
   .card {
     background: #0e171a; border-radius: 12px; padding: 16px;
     border: 1px solid #1d2f36;
   }
+  :where(.card) { color: #e9efee; }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #1d2f36; }
-  th { color: #a9b6b5; font-weight: 600; }
+  th { color: color-mix(in srgb, currentColor 72%, transparent); font-weight: 600; }
   canvas { max-width: 100%; }
   img { max-width: 100%; height: auto; }
   figure { margin: 0 0 16px; }
@@ -195,6 +196,26 @@ _GROUND_JS = r"""(() => {
   if (!root || !body) return;
   const own = e => { const c = getComputedStyle(e);
     return c.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor); };
+  const texts = [...body.querySelectorAll("*")].slice(0, 2000);
+  // Text that only inherits the canvas's colour follows the ground it stands
+  // on. The rules weigh nothing, so any colour the page gives wins.
+  const follow = () => {
+    const LIGHT = "rgb(233, 239, 238)", DARK = "rgb(23, 32, 38)";
+    const rule = document.createElement("style");
+    rule.textContent = `:where([data-ground=light]){color:${DARK}}:where([data-ground=dark]){color:${LIGHT}}`;
+    (document.head || root).append(rule);
+    const lum = s => { const all = [...s.matchAll(/rgba?\(([^)]+)\)/g)].map(m => m[1].split(",").map(Number))
+        .filter(c => (c[3] ?? 1) > 0.6);
+      return all.length ? all.reduce((n, c) => n + 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2], 0) / all.length : null; };
+    for (const e of texts) {
+      if (e instanceof SVGElement) continue;
+      const c = getComputedStyle(e), l = lum(c.backgroundImage) ?? lum(c.backgroundColor);
+      if (l === null) continue;
+      if (l > 140 && c.color === LIGHT) e.dataset.ground = "light";
+      else if (l < 110 && c.color === DARK) e.dataset.ground = "dark";
+    }
+  };
+  if (document.querySelector("meta[name=hoplita-canvas]")) { follow(); return; }
   if (own(root) || own(body)) return;
   const st = document.createElement("style");
   st.textContent = ":where(html){color-scheme:dark;color:#e9efee}";
@@ -203,10 +224,11 @@ _GROUND_JS = r"""(() => {
     return m.length > 2 && (m[3] ?? 1) > 0.3 && 0.2126*m[0] + 0.7152*m[1] + 0.0722*m[2] < 90; };
   const bare = e => { for (; e && e !== body; e = e.parentElement) if (own(e)) return false; return true; };
   const said = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim());
-  for (const e of [...body.querySelectorAll("*")].slice(0, 2000))
+  for (const e of texts)
     if (!/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(e.tagName) && !(e instanceof SVGElement)
         && said(e) && dark(e) && bare(e)) {
       st.textContent = ":where(html){background:#fff}"; return; }
+  follow();
 })()"""
 
 
