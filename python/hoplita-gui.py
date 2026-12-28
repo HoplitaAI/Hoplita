@@ -3795,7 +3795,36 @@ class ChatAssistantWindow(QMainWindow):
                                 set(getattr(ctx, "opened_tools", ()) or ()))
         if not dlg.exec():
             return
+        had = set(getattr(ctx, "opened_tools", ()) or ())
         self._set_tab_firewall(tab_id, dlg.blocked(), dlg.opened())
+        if (ctx.opened_tools - had) & self._SHELL_TOOLS and not had & self._SHELL_TOOLS \
+                and not getattr(ctx, "fence", None):
+            self._fence_opened_shell(tab_id)
+
+    _SHELL_TOOLS = frozenset(("run_command", "exec_command", "terminal_type", "terminal_open"))
+
+    def _fence_opened_shell(self, tab_id):
+        ctx = self._chat_ctxs[tab_id]
+        try:
+            st = requests.get(f"{self._tab_url(ctx)}/fence/state", timeout=10).json()
+        except Exception as e:
+            st = {"ok": False, "why": str(e)}
+        if not st.get("ok"):
+            self.add_message(t("fence.not_auto", why=st.get("why") or "?"), "error")
+            return
+        term = getattr(self, "terminal", None)
+        busy = []
+        for e in (term.terminals(tab_id) if term is not None else ()):
+            try:
+                if not e["w"].at_prompt():
+                    busy.append(term.label(e))
+            except Exception:
+                busy.append(term.label(e))
+        if busy:
+            self.add_message(t("fence.not_auto_busy", names=", ".join(busy)), "error")
+            return
+        self._set_tab_fence(tab_id, {"write": [], "net": True})
+        self.add_message(t("fence.auto"), "system")
 
     def _edit_tab_fence(self, tab_id):
         ctx = self._chat_ctxs.get(tab_id)

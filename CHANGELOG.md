@@ -7,6 +7,7 @@
 
 **Closed everywhere, open in one tab**
 - **New**: a tab's firewall opens too. Close the shell in general, tick it in the one conversation that needs it (right-click the tab, *This tab's firewall…*) and no other tab, job or contact has it. The tab wears 🔑. See [SAFETY.md](docs/SAFETY.md#tool-firewall).
+- **New**: the shell opened in one tab starts fenced, to the tab's project and with the network on; the tab's menu takes the fence off. Linux and macOS.
 - **A watch follows its tab**: one that runs a command stops when the shell is closed, and it runs inside the tab's fence; one armed through `exec_command` ran outside it.
 
 **The camp**

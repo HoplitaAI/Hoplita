@@ -25,6 +25,12 @@ passwords are.
     general*), ticked here, is open in this conversation and in no other. Keep
     `run_command` closed in general and open it in the one tab that needs it.
     The tab wears 🔑
+  - **The shell opened this way starts fenced**: if the tab had no fence, its
+    commands may write only in its project, the temporary folders and your
+    caches, with the network on ([the fence](#the-fence-of-a-tabs-commands)).
+    Take it off from the tab's menu and it stays off. The chat says so when it
+    was not done: on Windows, which cannot fence, or with something running in
+    one of the tab's terminals, which fencing would end
   - **Blocked only here**: unticked, this conversation does without it. The tab
     wears 🛡
   - What is open or blocked only in the tab is written above the list, by name,
