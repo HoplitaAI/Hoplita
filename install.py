@@ -796,7 +796,7 @@ def install_child(prefix, py, spawn):
 
 _OURS_DIRS = ("venv", "lang", "icons", "cli", "docs", "bin", "wb_canvas",
               "wb_instructions", "council_view", "calendar_view", "machine_panel", "memgraph",
-              "cascade_view", "__pycache__",
+              "cascade_view", "camp_view", "__pycache__",
               "python")
 _OURS_FILES = ("config.ini.example", "README.md", "requirements.txt", MANIFEST,
                CHILD_MARK, ".requirements-child.txt", "hoplita-child.pid", SPAWN_FILE)
@@ -1248,7 +1248,7 @@ def copy_payload(prefix):
             shutil.copy(os.path.join(SRC_DIR, "python", f), prefix)
             shipped.append(f)
     for d in ("wb_canvas", "wb_instructions", "council_view", "calendar_view",
-              "machine_panel", "cascade_view", "memgraph"):
+              "machine_panel", "cascade_view", "camp_view", "memgraph"):
         src = os.path.join(SRC_DIR, "python", d)
         if os.path.isdir(src):
             shutil.copytree(src, os.path.join(prefix, d), dirs_exist_ok=True)

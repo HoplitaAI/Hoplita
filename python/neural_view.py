@@ -50,6 +50,7 @@ class Map(QWidget):
         self.route = ()
         self.pick = ""
         self.flights = []
+        self.mute = set()
         self._dust = {}
         self._clock = QTimer(self)
         self._clock.setInterval(FRAME_MS)
@@ -112,7 +113,7 @@ class Map(QWidget):
                 p[k] = [sum(q[0] for q in near) / len(near) + r.uniform(-60, 60),
                         sum(q[1] for q in near) / len(near) + r.uniform(-60, 60)]
             else:
-                ang = 2 * math.pi * i / n + 0.5
+                ang = 2 * math.pi * i / n + 0.5 + r.uniform(-.2, .2)
                 p[k] = [w / 2 + math.cos(ang) * w * .3, h / 2 + math.sin(ang) * h * .28]
         link = set(self.links)
         for step in range(220):
@@ -136,9 +137,47 @@ class Map(QWidget):
             for k in nodes:
                 p[k][0] = min(w - 100, max(100, p[k][0]))
                 p[k][1] = min(h - 66, max(44, p[k][1]))
+        self.mute = self._apart(nodes, p, w, h)
         self.goal = {k: tuple(v) for k, v in p.items()}
         for k in nodes:
             self.pos.setdefault(k, self.goal[k])
+
+    def _apart(self, nodes, p, w, h, mute=()):
+        small = {self.key[i] for i, a in self.agents.items() if a.get("parent")}
+        fm = QFontMetricsF(_font(12, True))
+
+        def room(k):
+            if k[2:] in mute and k[:2] == "f:":
+                return 6, 6, 6
+            if k[:2] == "f:":
+                return min(184, fm.horizontalAdvance(os.path.basename(k[2:]))) / 2 + 5, 7, 27
+            return 97, 24, 64 if k in small else 71
+        box = {k: room(k) for k in nodes}
+
+        def over(a, b):
+            (wa, ua, da), (wb, ub, db) = box[a], box[b]
+            return (wa + wb - abs(p[a][0] - p[b][0]),
+                    (da + ub if p[a][1] <= p[b][1] else db + ua) - abs(p[a][1] - p[b][1]))
+        for _step in range(160):
+            moved = False
+            for i, a in enumerate(nodes):
+                for b in nodes[i + 1:]:
+                    x, y = over(a, b)
+                    if x <= 0 or y <= 0:
+                        continue
+                    moved = True
+                    axis, by = (0, x) if x < y * 1.6 else (1, y)
+                    way = 1 if p[a][axis] > p[b][axis] else -1
+                    for k, s in ((a, way), (b, -way)):
+                        p[k][axis] += s * (by / 2 + .5)
+                        p[k][0] = min(w - box[k][0], max(box[k][0], p[k][0]))
+                        p[k][1] = min(h - box[k][2], max(box[k][1], p[k][1]))
+            if not moved:
+                return set(mute)
+        if mute:
+            return set(mute)
+        alone = {f for f, users in self.files.items() if len(users) < 2}
+        return self._apart(nodes, p, w, h, alone) if alone else set()
 
     def fly(self, a, b):
         if a in self.agents and b in self.agents and living.ENABLED:
@@ -251,7 +290,8 @@ class Map(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_tint("#ffd9c2" if shared else "#8fa3a6", .25 if dim else 1))
             p.drawEllipse(QPointF(x, y), 4.5 if shared else 3.2, 4.5 if shared else 3.2)
-            self._words(p, x, y + 9, os.path.basename(f), 12, "#ffd9c2" if shared else SOFT, dim, shared)
+            if f not in self.mute:
+                self._words(p, x, y + 9, os.path.basename(f), 12, "#ffd9c2" if shared else SOFT, dim, shared)
         for i, a in self.agents.items():
             self._agent(p, i, a, now)
         for a, b, t0 in self.flights:
@@ -314,10 +354,10 @@ class Map(QWidget):
         live = a["live"]
         if a.get("kind") == "council":
             return t("sib.deliberating" if live else "sib.concluded")
+        if a.get("kind") == "far":
+            return t("sib.far_works" if live else "sib.far_ready" if a.get("online") else "fed.offline")
         if live:
             return a["doing"] or t("ovw.state_working")
-        if a.get("kind") == "far":
-            return a.get("card") if a.get("online") else t("fed.offline")
         return t("ovw.state_idle")
 
     def _words(self, p, x, y, text, px, colour, dim, bold):
@@ -485,7 +525,10 @@ class NeuralView(QWidget):
         self.map = Map()
         self.map.picked.connect(self._pick)
         self.map.opened.connect(self.open_conv.emit)
-        self.split.addWidget(self.map)
+        self.camp = None
+        self.drawing = QStackedWidget()
+        self.drawing.addWidget(self.map)
+        self.split.addWidget(self.drawing)
         self.side = QStackedWidget()
         self.side.setMinimumWidth(320)
         self.split.addWidget(self.side)
@@ -537,12 +580,39 @@ class NeuralView(QWidget):
         box.addWidget(self.road, 1)
         self.side.addWidget(page)
 
-        self.story, self.n, self._first = [], 0, True
+        self.story, self.n, self._first, self._agents = [], 0, True, []
         self.cases, self.case, self.at = [], "", None
         self._drawn = None
 
     def set_camera(self, take):
         self.card.camera = self.end.camera = take
+
+    def show_camp(self, on):
+        if on and self.camp is None:
+            from camp_view import CampView
+            self.camp = CampView()
+            self.camp.picked.connect(self._camp_picked)
+            self.camp.opened.connect(self.map.opened.emit)
+            self.drawing.addWidget(self.camp)
+            self._to_camp()
+        self.drawing.setCurrentWidget(self.camp if on else self.map)
+        if on:
+            self.camp.pick(self.map.pick)
+            if self.case:
+                self._route()
+
+    def on_camp(self):
+        return self.camp is not None and self.drawing.currentWidget() is self.camp
+
+    def _camp_picked(self, i):
+        self.map.pick = i
+        self._pick(i)
+        self.map.update()
+
+    def _to_camp(self):
+        if self.camp is not None:
+            self.camp.show_agents([dict(a, tint=self.map.tint(a["key"]), state=self.map.state(a))
+                                   for a in self._agents])
 
     def _pick(self, _i):
         if self.case:
@@ -558,19 +628,25 @@ class NeuralView(QWidget):
     def show_picture(self, pic):
         if pic.get("n", 0) < self.n:
             self.n, self.story = 0, []
-        self.map.show_picture(pic.get("agents") or [])
-        new = [s for s in pic.get("story") or [] if s["n"] > self.n]
+        self._agents = pic.get("agents") or []
+        self.map.show_picture(self._agents)
+        new, fresh = [s for s in pic.get("story") or [] if s["n"] > self.n], []
         for s in new:
             self.story.append(s)
             if (s["kind"] in ("told", "asked", "answered") and not self._first
                     and time.time() - (s.get("t") or 0) < FRESH_S):
                 self.map.fly(s["who"], s["other"])
+                if self.on_camp():
+                    fresh.append(s)
         self.n = pic.get("n", self.n)
         self._first = False
         if new or self._drawn is None:
             self.cases = agent_cases.gather(self.story)
             if self.case:
-                self._route()
+                self._route(told=False)
+        self._to_camp()
+        for s in fresh:
+            self.camp.errand(s)
         self._list()
 
     def _list(self):
@@ -603,6 +679,9 @@ class NeuralView(QWidget):
         if a.get("kind") == "far":
             said = next((s.get("text") for s in reversed(self.story)
                          if s["kind"] == "answered" and s["who"] == a["id"]), "")
+            state = "\n\n".join([state] + [t(k, what=_short(_plain(a[of]), 320)) for k, of in
+                                           (("sib.far_for", "card"), ("sib.far_asked", "doing")) if a.get(of)]
+                                + ([t("sib.far_said")] if said else []))
         self.card.show_of(_short(a["title"], 80) or t("sib.untitled"), state, a["conv"], said, a.get("made") or [],
                           a.get("left"), canvas=not (a.get("parent") or a.get("kind")))
 
@@ -622,6 +701,8 @@ class NeuralView(QWidget):
     def close_case(self):
         self.case, self.at = "", None
         self.map.light()
+        if self.camp is not None:
+            self.camp.stop()
         self.side.setCurrentIndex(0)
 
     def _forget(self):
@@ -637,7 +718,7 @@ class NeuralView(QWidget):
         self.at = None if n == self.at else n
         self._route()
 
-    def _route(self):
+    def _route(self, told=True):
         case = next((c for c in self.cases if c["id"] == self.case), None) or next(
             (c for c in self.cases if any(s.get("case") == self.case for s in c["steps"])), None)
         if case is None:
@@ -671,4 +752,6 @@ class NeuralView(QWidget):
         ids = {k: i for i, k in self.map.key.items()}
         ends = [tuple(ids.get(agent_cases.place(s, end)) for end in "wo") for s in steps
                 if s["kind"] in ("told", "asked", "answered")]
+        if told and self.on_camp():
+            self.camp.play(case, [here] if here else None)
         self.map.light([ids[k] for k in keys if k in ids], dict.fromkeys(e for e in ends if all(e)))

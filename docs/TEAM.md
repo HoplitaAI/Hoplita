@@ -8,6 +8,7 @@ and how you see it.
 |---|---|
 | Several things going on at once | [Tabs](#tabs-that-show-they-are-working-and-the-overview): each is an agent of its own |
 | To see who does what, and how something came about | [Neural](#neural-every-agent-and-what-passed-between-them) |
+| To watch it, or to have a case told | [The camp](#the-camp-the-same-told) |
 | One big job done in parallel | [A plan](#a-plan-sub-agents-side-by-side): sub-agents with the pieces, after your OK |
 | Several opinions on one matter | [The council](#the--council--other-models-in-the-conversation-and-a-vote) |
 | An agent that knows its job, here | [A local child](#children-local-packs-and-remote-nodes): a role, a scope, a model |
@@ -27,8 +28,8 @@ and how you see it.
 
 - **A core of light is an agent**: bright while it works, dim at rest. Under
   its name, what it is doing now. The sub-agents of a plan stand around the
-  turn that runs them, and your children on other machines are there too, each
-  with what it is for.
+  turn that runs them, and your children on other machines are there too:
+  click one for what it is for, what it was asked and what it last answered.
 - **A line joins it to the files it touches.** A file two agents share is lit.
 - **A message travels** along its line when one tells or asks another something.
 - **Click an agent and see what came out of its work**: a picture of its canvas
@@ -62,6 +63,37 @@ takes the case out, on every machine of yours.
 
 Cases are kept for 30 days in your encrypted store and travel to your other
 machines.
+
+### The camp: the same, told
+
+**Tabs → Camp** is the same agents and the same cases as a camp at night.
+
+<p align="center">
+  <img src="media/camp.png" alt="A camp at night: a fire and a tent for each machine, a hoplite for each agent, the eight sub-agents of a plan in two ranks by a fire of their own, and one machine that is off, with no fire" width="860">
+</p>
+
+- **A fire is a machine**, and a machine that is off has none. **A hoplite is an
+  agent**, with light rising from it while it works. The sub-agents of a plan
+  fall in together; a council sits in a ring.
+- **A runner with a torch is one agent asking or telling another something**:
+  amber on the way there, blue with the answer. Nothing moves that is not
+  happening.
+- **Open a case and it is told**, runner by runner, with what each one said.
+  Click a step to see that one alone.
+- **Full screen** leaves the camp alone on the screen, and a case ends there with
+  what is left to check. Esc brings it back.
+- Drag to turn, use the wheel to come closer, click a hoplite for its card.
+  **Follow what happens** decides whether the camera goes with each runner.
+
+<p align="center">
+  <img src="media/camp-errand.png" alt="A runner with a torch between two camps, leaving a trail of embers; under it, what one agent asks the other" width="860">
+</p>
+
+It draws up to a hundred agents, those at work first. It lowers its own
+resolution on a slow computer, and stops drawing when you are not looking at it.
+It needs 3D graphics, those built into any laptop are enough; where there are
+none it says so, and Neural shows the same. With the effects off nothing is
+animated.
 
 ### Tabs that tell each other
 

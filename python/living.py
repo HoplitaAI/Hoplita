@@ -225,7 +225,7 @@ _SHAPES = {}
 _EYES = ((0.344, 0.557), (0.656, 0.557))
 
 
-def _shape(path, dots):
+def shape(path, dots):
     if (path, dots) in _SHAPES:
         return _SHAPES[path, dots]
     img = QImage(path)
@@ -369,7 +369,7 @@ class Hoplite(QWidget):
             self.setGeometry(vp)
         if side != self._side:
             self._side = side
-            pts, self._colours = _shape(self._picture, max(44, side // 4))
+            pts, self._colours = shape(self._picture, max(44, side // 4))
             rnd = random.Random(7)
             self._dots = [(u, v, z, c, rnd.uniform(0, 2 * math.pi), rnd.uniform(0.5, 1.5),
                            rnd.random()) for u, v, z, c in pts]

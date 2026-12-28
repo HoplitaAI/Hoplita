@@ -2,6 +2,10 @@
 
 ## Changelog — December 2026
 
+**The camp**
+- **New**: **Tabs → Camp**, beside List and Neural: your agents as a camp at night. A fire for each machine, a hoplite for each agent, and a runner with a torch when one asks or tells another something. Open a case and it is told, step by step; full screen if you like. Nothing moves that is not happening. See [TEAM.md](docs/TEAM.md).
+- **Neural**: two agents could be drawn on the same spot, with one name over the other; each now has room for its words. Under a child of yours there is its state, and what it is for is in its card, whole.
+
 **What came out of it, and what is left to check**
 - **New**: in **Tabs → Neural**, an agent you click shows a picture of what it made (its canvas, an image), what it said of it and what is left to check: things it made and did not look at again, goals it did not close, what the reviewer held against it. A case that ended opens on the same. See [TEAM.md](docs/TEAM.md).
 

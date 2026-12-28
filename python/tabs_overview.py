@@ -1,3 +1,4 @@
+import importlib.util
 import math
 import re
 import time
@@ -756,8 +757,8 @@ class TabsOverview(QWidget):
         top = QHBoxLayout()
         top.setSpacing(16)
         top.addWidget(self.head)
-        self.view = kit.Choice(["list", "neural"], {"list": t("ovw.view_list"),
-                                                    "neural": t("ovw.view_neural")})
+        views = ["list", "neural"] + (["camp"] if importlib.util.find_spec("PyQt6.QtWebEngineWidgets") else [])
+        self.view = kit.Choice(views, {v: t("ovw.view_" + v) for v in views})
         self.view.setCurrentText("list")
         self.view.currentTextChanged.connect(self._show_view)
         top.addWidget(self.view)
@@ -811,19 +812,21 @@ class TabsOverview(QWidget):
         self._pulse.timeout.connect(self._frame)
 
     def _show_view(self, which):
-        if which == "neural" and self.neural is None:
+        agents = which in ("neural", "camp")
+        if agents and self.neural is None:
             from neural_view import NeuralView
             self.neural = NeuralView()
             self.neural.open_conv.connect(self.open_conv.emit)
             self.neural.forget.connect(self.forget_case.emit)
             self.pages.addWidget(self.neural)
-        self.pages.setCurrentIndex(1 if which == "neural" else 0)
-        self.sub.setText(t("sib.sub" if which == "neural" else "ovw.sub"))
-        if which == "neural":
+        self.pages.setCurrentIndex(1 if agents else 0)
+        self.sub.setText(t("camp.sub" if which == "camp" else "sib.sub" if agents else "ovw.sub"))
+        if agents:
+            self.neural.show_camp(which == "camp")
             self.neural_asked.emit()
 
     def on_neural(self):
-        return self.view.currentText() == "neural"
+        return self.view.currentText() in ("neural", "camp")
 
     def _on_stop(self, kind, tab_id, job_id):
         if kind == "turn":

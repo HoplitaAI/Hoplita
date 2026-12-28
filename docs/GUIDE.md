@@ -12,7 +12,7 @@ Pick what you want to do. Each page stands on its own.
 ## To get things done
 
 - **[The canvas](CANVAS.md)**: Pages, pictures and Office files, and the pencil to point at them
-- **[Agents that work together](TEAM.md)**: Tabs, Neural and its cases, plans with sub-agents, the council, local children
+- **[Agents that work together](TEAM.md)**: Tabs, Neural and its cases, the camp, plans with sub-agents, the council, local children
 - **[Jobs, workers and terminals](AUTOMATION.md)**: What runs on a clock, in the background or in a terminal
 - **[Hands on the desktop](HANDS.md)**: The model using your screen
 - **[The web, and tools from outside](WEB.md)**: Searching, browsing, MCP servers and Google

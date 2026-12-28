@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Camp</title>
+<style>
+html,body{margin:0;height:100%;background:#04070b;overflow:hidden;font-family:"Noto Sans",Inter,"Segoe UI",system-ui,sans-serif;user-select:none}
+#sky{position:fixed;inset:0;background:linear-gradient(#060c1a 0%,#0d2033 34%,#24465a 47%,#060a0d 60%)}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#words{pointer-events:none}
+#bar{position:fixed;right:14px;top:12px;display:flex;gap:8px}
+button{font:600 13px "Noto Sans",Inter,"Segoe UI",system-ui,sans-serif;color:#e6edf7;background:rgba(14,26,31,.82);border:1px solid #2a4049;border-radius:8px;padding:6px 13px;cursor:pointer}
+button:hover{background:#1d343c}
+button.on{border-color:#5ad1c0;color:#bff3ea}
+[hidden]{display:none!important}
+#say{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#e6edf7;font-size:15px;line-height:1.5;padding:0 18%}
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<canvas id="land"></canvas>
+<canvas id="words"></canvas>
+<div id="say" hidden></div>
+<div id="bar">
+  <button id="b-stop" hidden></button>
+  <button id="b-again" hidden></button>
+  <button id="b-all" hidden></button>
+  <button id="b-follow"></button>
+  <button id="b-full"></button>
+</div>
+<script src="hoplite.js"></script>
+<script src="shaders.js"></script>
+<script src="world.js"></script>
+<script src="draw.js"></script>
+<script src="camp.js"></script>
+</body>
+</html>

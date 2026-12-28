@@ -1,0 +1,24 @@
+'use strict';const NOWHERE=-99;const camps=new Map();const folk=new Map();const landHeight=(x,z)=>{let h=(1.5*Math.sin(x*.085+1.3)*Math.cos(z*.075)+.8*Math.sin(x*.17-z*.13)+.35*Math.sin(x*.41+z*.33))*.8;for(const c of camps.values())h*=ss(c.r-1,c.r+6,Math.hypot(x-c.x,z-c.z));const far=ss(world.R+10,world.R+60,Math.hypot(x,z));return h+far*far*(9+6*Math.sin(x*.06+2)*Math.cos(z*.05)+3*Math.sin(x*.19+z*.11));};const world={R:20,land:0,folk:0};function campPlace(i){if(!i)return[0,0];let ring=0,room=6,k=i-1;while(k>=room){k-=room;ring++;room+=6;}
+const step=TAU/room,turn=(k%2?1:-1)*Math.ceil(k/2)*step+(ring%2?step/2:0);const a=-Math.PI/2+turn,d=17+ring*13+5*ss(.3,1,Math.sin(a));return[Math.cos(a)*d*1.06,Math.sin(a)*d];}
+const RINGS=[[2.6,7],[4.5,12],[6.4,17],[8.3,22],[10.2,27],[12.1,32]];function spotPlace(i){let k=i,r=0;while(r<RINGS.length-1&&k>=RINGS[r][1])k-=RINGS[r++][1];const[d,room]=RINGS[r],step=TAU/room;const a=-Math.PI/2+.42+(k%2?1:-1)*Math.ceil(k/2)*step+(r%2?step/2:0);return[Math.cos(a)*d,Math.sin(a)*d,r];}
+function campOf(id,name,on){let c=camps.get(id);if(!c){const[x,z]=campPlace(camps.size);c={id,x,z,r:8,heat:0,flare:0,seed:camps.size*1.7,tents:camps.size?1:2};camps.set(id,c);world.land++;}
+c.name=name;c.on=on;return c;}
+const TINTS={};function tintOf(hex){return TINTS[hex]||(TINTS[hex]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255));}
+function settle(list,t){const seen=new Set(),blocks=new Map();for(const a of list){const c=campOf(a.camp,a.where,a.on);let f=folk.get(a.key);if(!f){f={key:a.key,seed:rnd(),seen:0,lit:0,born:t,x:c.x,z:c.z,yaw:0,walk:null};folk.set(a.key,f);world.folk++;}
+Object.assign(f,{id:a.id,name:a.name,camp:c,live:a.live,off:!a.on,kind:a.kind,parent:a.parent,tint:tintOf(a.tint),does:a.does,gone:false,extra:!!a.extra});seen.add(a.key);const block=a.parent||(a.kind==='council'?a.id:'');if(block){if(!blocks.has(block))blocks.set(block,[]);blocks.get(block).push(f);}
+f.block=block;if(!block)f.hearth=null;}
+for(const[k,f]of folk)if(!seen.has(k)&&!f.gone){f.gone=true;world.folk++;}
+for(const c of camps.values()){const mine=[...folk.values()].filter(f=>f.camp===c&&!f.gone&&!f.block),used=new Set(mine.map(f=>f.spot).filter(s=>s!==undefined));let n=0;for(const f of mine){if(f.spot===undefined){while(used.has(n))n++;f.spot=n;used.add(n);}
+const[x,z]=spotPlace(f.spot);f.x=c.x+x;f.z=c.z+z;f.yaw=Math.atan2(-x,-z);}
+const ring=used.size?spotPlace(Math.max(...used))[2]:0,r=8+Math.max(0,ring-1)*2;if(r>c.r){c.r=r;world.land++;}}
+const places=settle.places||(settle.places=new Map());for(const b of places.keys())if(!blocks.has(b))places.delete(b);for(const[b,who]of blocks){if(!places.has(b)){const used=new Set(places.values());let n=0;while(used.has(n))n++;places.set(b,n);}
+const n=places.get(b),c=who[0].camp,side=n%2?-1:1,x0=c.x+side*(3+Math.floor(n/2)*6),z0=c.z+c.r+.6;const ring=who.some(f=>f.kind==='council'||f.kind==='seat');const hearth=ring?[x0,z0]:[x0-side*2.7,z0+1.5];who.forEach((f,i)=>{f.hearth=hearth;let x,z,yaw;if(ring){const a=-Math.PI/2+i/who.length*TAU,d=1.3+who.length*.16;x=x0+Math.cos(a)*d;z=z0+Math.sin(a)*d;yaw=Math.atan2(x0-x,z0-z);}else{x=x0+(i%4-1.5)*.98;z=z0-Math.floor(i/4)*1.15;yaw=-.35*side;}
+if(f.tx===undefined&&!camp.still&&t>1)f.walk={x:x-side*2.5,z:z-7,t0:t+i*.1,t1:t+2+i*.1};f.x=f.tx=x;f.z=f.tz=z;f.yaw=yaw;});}
+let R=14;for(const c of camps.values())R=Math.max(R,Math.hypot(c.x,c.z)+c.r);if(R>world.R+.5){world.R=R;world.land++;}}
+function obstacles(but){const o=[];for(const c of camps.values()){o.push([c.x,c.z,.7]);for(const[x,z]of tentsOf(c))o.push([x,z,2.3]);}
+for(const f of folk.values())if(!f.gone&&!but.includes(f))o.push([f.x,f.z,.5]);return o;}
+function tentsOf(c){const out=[];for(let i=0;i<c.tents;i++){const a=-1.75+(i-(c.tents-1)/2)*(c.r>9?.7:.95),d=c.r-2.4+(c.r>9?2.4:0);out.push([c.x+Math.cos(a)*d,c.z+Math.sin(a)*d]);}
+return out;}
+const blaze=c=>Math.pow(c.r/8,1.6);const nearest=(o,x,z)=>{let m=9;for(const[a,b,w]of o)m=Math.min(m,Math.hypot(a-x,b-z)-w);return m;};function wayOf(a,b,side){const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,o=obstacles([a,b]);const beside=(p,s)=>[p.x+s*dx/l*1.15+dz/l*side,p.z+s*dz/l*1.15-dx/l*side];const A=beside(a,1),B=beside(b,-1);let best=null;for(const k of[.10,-.10,.22,-.22,.38,-.38,.6,-.6,.9,-.9]){const m=[(A[0]+B[0])/2-dz*k,(A[1]+B[1])/2+dx*k];const at=u=>{const v=1-u;return[v*v*A[0]+2*u*v*m[0]+u*u*B[0],v*v*A[1]+2*u*v*m[1]+u*u*B[1]];};let clear=9;for(let i=1;i<24;i++)clear=Math.min(clear,nearest(o,...at(i/24)));const score=Math.min(clear,.6)*3-Math.abs(k);if(!best||score>best.score)best={score,at};}
+let len=0,p=best.at(0);for(let i=1;i<=20;i++){const q=best.at(i/20);len+=Math.hypot(q[0]-p[0],q[1]-p[1]);p=q;}
+return{at:best.at,len};}
