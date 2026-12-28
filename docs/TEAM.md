@@ -75,18 +75,19 @@ machines.
 - **A fire is a machine**, and a machine that is off has none. **A hoplite is an
   agent**, with light rising from it while it works. The sub-agents of a plan
   fall in together; a council sits in a ring.
-- **A runner with a torch is one agent asking or telling another something**:
-  amber on the way there, blue with the answer. Nothing moves that is not
+- **An arrow with a letter is one agent asking or telling another something**:
+  amber on the way there, blue with the answer. It stays where it fell for a
+  while, so you see who has just heard from whom. Nothing moves that is not
   happening.
-- **Open a case and it is told**, runner by runner, with what each one said.
+- **Open a case and it is told**, arrow by arrow, with what each one said.
   Click a step to see that one alone.
 - **Full screen** leaves the camp alone on the screen, and a case ends there with
   what is left to check. Esc brings it back.
 - Drag to turn, use the wheel to come closer, click a hoplite for its card.
-  **Follow what happens** decides whether the camera goes with each runner.
+  **Follow what happens** decides whether the camera goes with each arrow.
 
 <p align="center">
-  <img src="media/camp-errand.png" alt="A runner with a torch between two camps, leaving a trail of embers; under it, what one agent asks the other" width="860">
+  <img src="media/camp-errand.png" alt="A hoplite with a bow has just let go an arrow with a letter rolled round it, and a line of light behind; under it, what one agent asks the other" width="860">
 </p>
 
 It draws up to a hundred agents, those at work first. It lowers its own

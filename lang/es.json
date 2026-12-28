@@ -2502,7 +2502,7 @@
   "ovw.view_list": "Lista",
   "ovw.view_neural": "Neural",
   "ovw.view_camp": "Campamento",
-  "camp.sub": "Los mismos agentes como un campamento de noche: una hoguera por máquina, un hoplita por agente y un corredor con antorcha cuando uno le pide o le dice algo a otro. Nada se mueve si no está pasando. Abre un caso y te lo cuenta; arrastra para girar, la rueda para acercarte.",
+  "camp.sub": "Los mismos agentes como un campamento de noche: una hoguera por máquina, un hoplita por agente y una flecha con un pergamino cuando uno le pide o le dice algo a otro. Nada se mueve si no está pasando. Abre un caso y te lo cuenta; arrastra para girar, la rueda para acercarte.",
   "camp.here": "Esta máquina",
   "camp.follow": "Seguir lo que pasa",
   "camp.full": "Pantalla completa",

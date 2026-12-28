@@ -6,11 +6,19 @@ vec3 lit(vec3 p,vec3 n,float wrap,vec3 fire){vec3 s=fire+uA*vec3(.075,.125,.190)
 for(int i=0;i<${NL};i++)s+=one(p,n,wrap,uL[i],uC[i]);return s;}`;const POSE=`layout(location=0)in vec3 aP;layout(location=1)in vec3 aN;layout(location=2)in vec3 aC;layout(location=3)in float aK;layout(location=4)in float aS;
 layout(location=5)in vec4 iA;layout(location=6)in vec4 iB;layout(location=7)in vec3 iT;layout(location=8)in vec4 iF;uniform mat4 uM;uniform float uT,uK;
 mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
-void pose(out vec3 p,out vec3 n){p=aP;n=aN;float run=iB.x,ph=iB.y;
+void pose(out vec3 p,out vec3 n){p=aP;n=aN;bool aim=iA.w>1.5;float run=aim?0.:iB.x,ph=iB.y;
+ // Who shoots, and the arrow: iB is how high it points and how far it is drawn; over 1.5, it has gone.
+ // For the arrow in the air, how large.
+ if(aim){float gone=step(1.5,ph),pull=.42*(gone>.5?0.:ph);
+  if(aK==8.)p*=iB.y;
+  if(aK==9.)p.z-=pull*(1.-abs(p.y-1.5)/.72);
+  if(aK==10.)p.z-=.42*min(ph,1.)*clamp(length(p.xz-vec2(-.17,-.20))/.26,0.,1.);
+  if(aK==11.){p.z-=pull;if(gone>.5)p=vec3(0.,1.2,0.);}
+  vec2 o=aK==8.?vec2(0.):vec2(1.46,0.);if(aK==3.||aK>7.5){p.yz=R(-iB.x)*(p.yz-o)+o;n.yz=R(-iB.x)*n.yz;}}
  if(aK==1.||aK==2.){float q=ph+(aK==1.?0.:3.1416),a=sin(q)*.85*run,k=run*(.25+1.15*max(0.,cos(q)));if(p.y<.5){vec2 v=R(k)*(p.yz-vec2(.5,0.));p.yz=v+vec2(.5,0.);n.yz=R(k)*n.yz;}p.yz=R(-a)*(p.yz-vec2(.95,0.))+vec2(.95,0.);n.yz=R(-a)*n.yz;}
  if(aK==5.){float d=(1.47-p.y)/1.12;p.z-=d*d*(.75*run+.05*sin(uT*1.3+iA.w*7.)+.06*run*sin(ph*2.+p.x*8.));p.x+=d*.05*sin(uT*1.1+iA.w*5.+p.y*4.);p.y+=d*d*.38*run;}
  if(aK==6.&&p.y<1.75&&p.z<0.)p.z-=.25*run*(1.75-p.y);
- if(run<.5){float b=sin(uT*1.4+iA.w*9.)*.006;if(p.y>1.&&aK!=3.)p.y+=b;if(p.y>1.55&&aK!=3.){mat2 h=R(sin(uT*.35+iA.w*20.)*.22);p.xz=h*p.xz;n.xz=h*n.xz;}}
+ if(run<.5&&!aim){float b=sin(uT*1.4+iA.w*9.)*.006;if(p.y>1.&&aK!=3.)p.y+=b;if(p.y>1.55&&aK!=3.){mat2 h=R(sin(uT*.35+iA.w*20.)*.22);p.xz=h*p.xz;n.xz=h*n.xz;}}
  p.yz=R(.20*run)*p.yz;p.y+=run*.07*abs(sin(ph));
  float c=cos(iA.w>9.?0.:iB.z),s=sin(iA.w>9.?0.:iB.z);p=vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c);n=vec3(n.x*c+n.z*s,n.y,-n.x*s+n.z*c);p=p*uK+iA.xyz;}
 vec3 tone(vec3 c){return c.r>8.5?mix(iT,vec3(1.),.45)*1.5:c.r>7.5?mix(vec3(.50,.09,.09),iT,.28):c;}`;const FS=`#version 300 es

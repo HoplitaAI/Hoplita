@@ -2502,7 +2502,7 @@
   "ovw.view_list": "List",
   "ovw.view_neural": "Neural",
   "ovw.view_camp": "Camp",
-  "camp.sub": "The same agents as a camp at night: a fire for each machine, a hoplite for each agent, and a runner with a torch when one asks or tells another something. Nothing moves that is not happening. Open a case to have it told; drag to turn, the wheel to come closer.",
+  "camp.sub": "The same agents as a camp at night: a fire for each machine, a hoplite for each agent, and an arrow with a letter when one asks or tells another something. Nothing moves that is not happening. Open a case to have it told; drag to turn, the wheel to come closer.",
   "camp.here": "This machine",
   "camp.follow": "Follow what happens",
   "camp.full": "Full screen",
