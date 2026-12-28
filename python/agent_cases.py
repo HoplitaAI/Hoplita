@@ -32,9 +32,12 @@ def gather(story):
             elif s["kind"] in ("answered", "failed"):
                 waiting.pop(s.get("wt") or s["who"], None)
         first = steps[0]
+        ends = [s for s in steps if s["kind"] in ("ended", "concluded")]
+        mine = [s for s in ends if s.get("wk") and s.get("wk") == first.get("wk")]
         out.append({"id": cid, "steps": steps, "names": list(names.values()), "keys": list(names),
                     "title": next((s["why"] for s in steps if s.get("why")), "") or first.get("title") or "",
-                    "t": steps[-1].get("t") or 0, "open": bool(waiting)})
+                    "t": steps[-1].get("t") or 0, "open": bool(waiting),
+                    "end": None if waiting else (mine or ends or [None])[-1]})
     out.sort(key=lambda c: -c["t"])
     return out
 

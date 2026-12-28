@@ -9,6 +9,8 @@ import time
 import uuid
 from collections import deque
 
+import outcome
+
 MAX_TELLS = 6
 MAX_TEXT = 2000
 _KEEP_STEPS = 12
@@ -192,18 +194,18 @@ def join(turn_id, conv, title, parent="", cwd="", remap=None, kind="", holds=Fal
          asked=""):
     with _LOCK:
         title = " ".join(str(title or "").split())[:80]
+        before = None if parent or kind else _IDLE.pop(conv, None)
         a = {"id": turn_id, "conv": conv, "title": title, "kind": kind,
              "key": (turn_id if kind == "council" else f"{parent}/{title}" if kind == "seat"
                      else turn_id if parent else conv or turn_id),
              "box": [] if holds else None,
              "parent": parent, "cwd": cwd, "remap": remap, "t0": time.time(),
              "intent": [], "files": {}, "steps": deque(maxlen=_KEEP_STEPS),
+             "made": dict(before["made"]) if before else {},
              "said": "", "tells": 0, "live": True, "asked": str(asked or title).strip()[:_KEEP_TEXT]}
         _LIVE[turn_id] = a
         if parent:
             _CASE.setdefault(turn_id, case_of(parent))
-        if not parent and not kind:
-            _IDLE.pop(conv, None)
 
 
 def waiting(turn_id):
@@ -240,6 +242,9 @@ def leave(turn_id, unread=()):
         if a is None:
             return
         a.update(live=False, t1=time.time())
+        if not (a["parent"] or a["kind"]) and _root(case_of(turn_id)) in _TOLD_IN:
+            _note("ended", who=turn_id, title=a["title"], text=a["said"],
+                  made=outcome.things(a["made"])[:6], left=outcome.left(a))
         keep(a["conv"], list(unread) + list(a["box"] or []))
         for m in [m for m in _MET if turn_id in m[:2]]:
             _MET.discard(m)
@@ -257,6 +262,7 @@ def hear(turn_id, ev):
         if a is None:
             return
         et = ev.get("event")
+        outcome.hear(a, ev)
         if et == "intent":
             new = [dict(i) for i in ev.get("items") or [] if isinstance(i, dict)]
             if a.get("told_by") and new != a["intent"]:
@@ -286,6 +292,14 @@ def _real(a, path):
     return p
 
 
+def _on_disk(a, f):
+    if a["remap"]:
+        root, where = (os.path.realpath(x) for x in a["remap"])
+        if f.startswith(root + os.sep):
+            return where + f[len(root):]
+    return f
+
+
 def _files_of(a, name, args):
     out = {}
     if name in _RUNS:
@@ -295,13 +309,14 @@ def _files_of(a, name, args):
             words = shlex.split(line)
         except ValueError:
             words = line.split()
-        for w in words[:200]:
+        for before, w in zip(["", *words], words[:200]):
+            wrote = w[:1] == ">" or before in (">", ">>", "tee", "-o", "--output")
             w = w.strip("();&|<>")
             if not re.search(r"[\w-]\.\w{1,8}$", w):
                 continue
             p = os.path.join(os.path.expanduser(here), os.path.expanduser(w))
             if os.path.isfile(p):
-                out[_real(a, p)] = True
+                out[_real(a, p)] = "wrote" if wrote else True
         return out
     for k in _PATH_KEYS:
         v = args.get(k)
@@ -315,19 +330,22 @@ def _real_disk(a, path):
     return p if os.path.isabs(p) else os.path.join(a["cwd"] or os.getcwd(), p)
 
 
-def touched(turn_id, name, args):
+def touched(turn_id, name, args, result=None):
     args = args if isinstance(args, dict) else {}
     with _LOCK:
         a = _LIVE.get(turn_id)
         if a is None:
             return []
+        files = _files_of(a, name, args)
+        outcome.note(a["made"], name, files, result, a["steps"][-1]["t"] if a["steps"] else a["t0"],
+                     name in _RUNS, lambda f: _on_disk(a, f))
         a["steps"].append({"tool": name, "t": time.time(),
                            "what": " ".join(str(args.get("command") or args.get("path")
                                                 or args.get("query") or "").split())[:160]})
         met = []
         alone = bool(a["kind"])
-        for f, works in _files_of(a, name, args).items():
-            a["files"][f] = a["files"].pop(f, False) or works
+        for f, works in files.items():
+            a["files"][f] = a["files"].pop(f, False) or bool(works)
             while len(a["files"]) > _KEEP_FILES:
                 a["files"].pop(next(iter(a["files"])))
             for b in _LIVE.values():
@@ -477,6 +495,8 @@ def picture(since=0):
                             "parent": x["parent"], "live": x["live"],
                             "kind": x["kind"], "key": x["key"], "t0": x["t0"],
                             "doing": _doing(x["intent"]), "intent": x["intent"],
+                            "said": x["said"][:_KEEP_TEXT], "made": outcome.things(x["made"])[:8],
+                            "left": {} if x["live"] else outcome.left(x),
                             "files": dict(x["files"])}
                            for x in (*_LIVE.values(), *_IDLE.values())] + _far_picture(),
                 "story": [dict(s) for s in _STORY if s["n"] > since], "n": _SEQ[0]}

@@ -8146,6 +8146,11 @@ enabled = true
         if getattr(self, "_ovw_sib_busy", False) or view is None:
             return
         self._ovw_sib_busy = True
+        if view.card.camera is None and self.dashboard is not None:
+            from canvas_photo import Camera
+            camera = Camera(self.dashboard)
+            view.set_camera(lambda conv, done: self._tab_of_conv(conv)
+                            and camera.take(self._tab_of_conv(conv), done))
 
         def work():
             r = requests.get(f"{self._mcp_url}/agent/siblings", params={"since": view.n}, timeout=5)
@@ -8165,11 +8170,16 @@ enabled = true
         if conv.startswith("far:"):
             self._open_chat_session(conv[4:])
             return
+        tab = self._tab_of_conv(conv)
+        if tab:
+            self._overview_open(tab)
+
+    def _tab_of_conv(self, conv):
         for tab in self._chat_tabs:
             c = self._chat_ctxs.get(tab["id"])
             if conv and conv in (tab["id"], getattr(c, "session_uuid", None), getattr(c, "sync_id", None)):
-                self._overview_open(tab["id"])
-                return
+                return tab["id"]
+        return ""
 
     def _ovw_fetch_jobs(self):
         def work():

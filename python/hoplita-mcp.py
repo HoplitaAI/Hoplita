@@ -16196,7 +16196,7 @@ def _sibling_ear(turn_id, emit):
     return on_event
 
 
-def _sibling_touch(turn_id, name, args, project="", blocked=(), engine=False):
+def _sibling_touch(turn_id, name, args, project="", blocked=(), engine=False, result=None):
     if not siblings.is_in(turn_id):
         return ""
     if project and _project_local_only(project):
@@ -16209,7 +16209,7 @@ def _sibling_touch(turn_id, name, args, project="", blocked=(), engine=False):
                 args = json.loads(args)
             except ValueError:
                 args = {}
-    met = siblings.touched(turn_id, name, args)
+    met = siblings.touched(turn_id, name, args, result)
     if not met or _is_off("sibling_agents", blocked or ()):
         return ""
     return "\n\n[HOPLITA] " + " ".join(
@@ -18138,7 +18138,7 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                        if _code else None),
             given=given, max_iterations=max_iter,
             on_event=_sibling_ear(_me, on_event), cancel=ctx.cancel,
-            after_tool=lambda n, a, _r: _sibling_touch(_me, n, a, blocked=ctx.blocked),
+            after_tool=lambda n, a, r: _sibling_touch(_me, n, a, blocked=ctx.blocked, result=r),
             turn_id=_me, llm_chat=chat,
             delegate=delegate, delegate_names=_deleg_names,
             is_blocked=_sub_is_blocked,
@@ -19110,7 +19110,7 @@ def _agent_turn_events(req):
                     _p(ev)
                 _sense = _ProjectSense(req.code_project, _put_with_sent)
                 _after = lambda n, a, r: (_sense(n, a, r) or "") + _sibling_touch(
-                    turn_id, n, a, _sense.root, req.blocked_tools)
+                    turn_id, n, a, _sense.root, req.blocked_tools, result=r)
                 _res = fed_agent.run_agentic_turn(
                     user_message=req.message, history=req.history,
                     system=req.system, max_iterations=req.max_iterations,

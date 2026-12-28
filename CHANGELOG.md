@@ -2,6 +2,9 @@
 
 ## Changelog — December 2026
 
+**What came out of it, and what is left to check**
+- **New**: in **Tabs → Neural**, an agent you click shows a picture of what it made (its canvas, an image), what it said of it and what is left to check: things it made and did not look at again, goals it did not close, what the reviewer held against it. A case that ended opens on the same. See [TEAM.md](docs/TEAM.md).
+
 **A child works while you are away**
 - **The conversation with a child on another machine is kept there**: close HOPLITA in the middle and it goes on; open it, here or on another machine of yours, and its tab comes back with everything it did.
 - **New**: *Keep going until it's done*, in that tab. The child works on an objective by itself for hours or weeks, waits when there is nothing to do, asks when it needs you, and checks the result before saying it is done. See [FEDERATION.md](docs/FEDERATION.md), 7b. Children have to be updated.

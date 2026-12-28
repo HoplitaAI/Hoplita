@@ -31,7 +31,18 @@ and how you see it.
   with what it is for.
 - **A line joins it to the files it touches.** A file two agents share is lit.
 - **A message travels** along its line when one tells or asks another something.
-- Click an agent to see only its cases; double click to open its tab.
+- **Click an agent and see what came out of its work**: a picture of its canvas
+  or of the image it made, what it said of it, the files it left and, in amber,
+  **what is left to check**. Under it, only its cases. Double click opens its tab.
+
+<p align="center">
+  <img src="media/outcome.png" alt="An agent picked on the map; beside it, its card: a chart it made, what it said of it, and two things left to check" width="860">
+</p>
+
+What is left to check comes from facts, not from what the agent claims: a file,
+a picture or a canvas it made and did not look at again, a goal it did not
+close, what the reviewer held against it, an error, or that you stopped it. When
+there is nothing, nothing is said. A case that ended opens on the same card.
 
 ### Cases: how did we get here?
 

@@ -3,7 +3,6 @@
 import math
 import os
 import random
-import re
 import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
@@ -14,6 +13,7 @@ from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton
 import agent_cases
 import living
 from hoplita_i18n import t
+from outcome_card import Card, plain as _plain, short as _short
 from tabs_overview import _tint, ago, draw_spot
 
 INK, SOFT, HOT = "#e6edf7", "#a9b6b5", "#ffb38a"
@@ -302,16 +302,23 @@ class Map(QWidget):
         p.setPen(QPen(QColor(INK), 1.6) if i == self.pick else Qt.PenStyle.NoPen)
         p.setBrush(_tint(col, weight))
         p.drawEllipse(QPointF(x, y), size * .34, size * .34)
-        council = a.get("kind") == "council"
-        if council:
+        if a.get("kind") == "council":
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(_tint(col, .8 * weight), 1.4))
             p.drawEllipse(QPointF(x, y), size * .72, size * .72)
-        state = (t("sib.deliberating" if live else "sib.concluded") if council else
-                 (a["doing"] or t("ovw.state_working")) if live else
-                 t("ovw.state_idle") if not far else a.get("card") if a.get("online") else t("fed.offline"))
         self._words(p, x, y + size + 6, a["title"] or t("sib.untitled"), 13, INK, dim, True)
-        self._words(p, x, y + size + 24, state, 12, SOFT, dim, False)
+        self._words(p, x, y + size + 24, self.state(a), 12, SOFT, dim, False)
+
+    @staticmethod
+    def state(a):
+        live = a["live"]
+        if a.get("kind") == "council":
+            return t("sib.deliberating" if live else "sib.concluded")
+        if live:
+            return a["doing"] or t("ovw.state_working")
+        if a.get("kind") == "far":
+            return a.get("card") if a.get("online") else t("fed.offline")
+        return t("ovw.state_idle")
 
     def _words(self, p, x, y, text, px, colour, dim, bold):
         f = _font(px, bold)
@@ -320,10 +327,6 @@ class Map(QWidget):
         p.setFont(f)
         p.setPen(_tint(colour, .35 if dim else 1))
         p.drawText(QRectF(x - 96, y, 192, fm.height() + 2), int(Qt.AlignmentFlag.AlignHCenter), s)
-
-
-def _plain(text):
-    return re.sub(r"\*\*|`", "", re.sub(r"(?m)^[ \t]{0,3}(#{1,6}|>)[ \t]+|^[ \t]*-{3,}[ \t]*$", "", text))
 
 
 class _Row(QFrame):
@@ -408,7 +411,7 @@ class _Step(QWidget):
         p.setPen(QPen(QColor("#35515a"), 2))
         p.drawLine(QPointF(x, 0 if not self.first else y), QPointF(x, self.height() if not self.last else y))
         p.setPen(Qt.PenStyle.NoPen)
-        if self.s["kind"] in ("told", "asked", "answered", "concluded"):
+        if self.s["kind"] in ("told", "asked", "answered", "concluded", "ended"):
             draw_spot(p, x, y, 13, self.colour, .8)
         p.setBrush(QColor(self.colour))
         p.drawEllipse(QPointF(x, y), 5, 5)
@@ -416,11 +419,6 @@ class _Step(QWidget):
 
     def mousePressEvent(self, ev):
         self.clicked.emit(self.s["n"])
-
-
-def _short(text, n):
-    text = " ".join(str(text or "").split())
-    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
 
 
 def _label(text, px, colour, bold=False):
@@ -441,7 +439,7 @@ def _button(text):
     return b
 
 
-def _column():
+def _column(*above):
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -449,9 +447,13 @@ def _column():
     scroll.setStyleSheet("QScrollArea { background:transparent; }")
     body = QWidget()
     body.setStyleSheet("background:transparent;")
-    lay = QVBoxLayout(body)
-    lay.setContentsMargins(0, 0, 6, 0)
+    out = QVBoxLayout(body)
+    out.setContentsMargins(0, 0, 6, 0)
+    for w in above:
+        out.addWidget(w)
+    lay = QVBoxLayout()
     lay.setSpacing(0)
+    out.addLayout(lay, 1)
     lay.addStretch(1)
     scroll.setWidget(body)
     return scroll, lay
@@ -481,7 +483,7 @@ class NeuralView(QWidget):
         self.split.setChildrenCollapsible(False)
         self.split.setStyleSheet("QSplitter::handle { background:#0b1214; }")
         self.map = Map()
-        self.map.picked.connect(lambda _i: self._list())
+        self.map.picked.connect(self._pick)
         self.map.opened.connect(self.open_conv.emit)
         self.split.addWidget(self.map)
         self.side = QStackedWidget()
@@ -495,18 +497,17 @@ class NeuralView(QWidget):
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(10, 4, 0, 0)
+        self.card = Card()
+        self.card.opened.connect(self.open_conv.emit)
         self.head = _label(t("sib.cases"), 15, INK, True)
-        box.addWidget(self.head)
         self.find = QLineEdit()
         self.find.setPlaceholderText(t("sib.find"))
         self.find.setClearButtonEnabled(True)
         self.find.setStyleSheet(f"QLineEdit {{ background:#0b1214; color:{INK}; border:1px solid #1d2f36; "
                                 f"border-radius:8px; padding:7px 10px; font-size:13px; }}")
         self.find.textChanged.connect(lambda _t: self._list())
-        box.addWidget(self.find)
         self.none = _label(t("sib.story_none"), 13, SOFT)
-        box.addWidget(self.none)
-        scroll, self.rows = _column()
+        scroll, self.rows = _column(self.card, self.head, self.find, self.none)
         box.addWidget(scroll, 1)
         self.side.addWidget(page)
 
@@ -529,16 +530,24 @@ class NeuralView(QWidget):
         bar.addWidget(drop)
         box.addLayout(bar)
         self.what = _label("", 15, INK, True)
-        box.addWidget(self.what)
         self.how = _label("", 12, SOFT)
-        box.addWidget(self.how)
-        self.road, self.steps = _column()
+        self.end = Card()
+        self.end.opened.connect(self.open_conv.emit)
+        self.road, self.steps = _column(self.what, self.how, self.end)
         box.addWidget(self.road, 1)
         self.side.addWidget(page)
 
         self.story, self.n, self._first = [], 0, True
         self.cases, self.case, self.at = [], "", None
         self._drawn = None
+
+    def set_camera(self, take):
+        self.card.camera = self.end.camera = take
+
+    def _pick(self, _i):
+        if self.case:
+            self.close_case()
+        self._list()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -568,6 +577,7 @@ class NeuralView(QWidget):
         who = self.map.pick
         key, name = self.map.key.get(who) if who else "", (self.map.agents.get(who) or {}).get("title")
         self.head.setText(t("sib.cases_of", name=_short(name, 40)) if who else t("sib.cases"))
+        self._show_card(self.map.agents.get(who))
         words = self.find.text().strip()
         show = [c for c in self.cases if (not who or key in c["keys"]) and agent_cases.finds(c, words)]
         drawn = (len(show), [_Row.of(c) for c in show[:MAX_CASES]])
@@ -584,6 +594,25 @@ class NeuralView(QWidget):
         _fill(self.rows, rows)
         self.none.setText(t("sib.find_none") if self.cases else t("sib.story_none"))
         self.none.setVisible(not show)
+
+    def _show_card(self, a):
+        if not a:
+            self.card.clear()
+            return
+        said, state = a.get("said") or "", self.map.state(a)
+        if a.get("kind") == "far":
+            said = next((s.get("text") for s in reversed(self.story)
+                         if s["kind"] == "answered" and s["who"] == a["id"]), "")
+        self.card.show_of(_short(a["title"], 80) or t("sib.untitled"), state, a["conv"], said, a.get("made") or [],
+                          a.get("left"), canvas=not (a.get("parent") or a.get("kind")))
+
+    def _show_end(self, case):
+        s = case["end"]
+        if not s:
+            self.end.clear()
+            return
+        conv = next((a["conv"] for a in self.map.agents.values() if a["key"] == s.get("wk")), "")
+        self.end.show_of(t("out.end"), "", conv, s.get("text"), s.get("made") or [], s.get("left"))
 
     def open_case(self, cid):
         self.case, self.at = cid, None
@@ -620,6 +649,10 @@ class NeuralView(QWidget):
         self.what.setText(_short(case["title"], 300) or t("sib.untitled"))
         self.how.setText(t("sib.road") if here else t("sib.road_hint"))
         self.whole.setVisible(bool(here))
+        if here:
+            self.end.clear()
+        else:
+            self._show_end(case)
         bar = self.road.verticalScrollBar()
         was = bar.value()
         rows = list(steps)
