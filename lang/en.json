@@ -3179,6 +3179,7 @@
   "mg.inside": "Inside",
   "mg.show_all": "Show it whole",
   "mg.unpack": "Take apart",
+  "mg.forget_all": "Forget its {n} facts",
   "mg.holds": "Holds",
   "mg.empty_pkg": "Nothing yet: drag a fact onto it.",
   "mg.counts_in": "{n} facts",

@@ -3179,6 +3179,7 @@
   "mg.inside": "Dentro de",
   "mg.show_all": "Verlo entero",
   "mg.unpack": "Deshacer paquete",
+  "mg.forget_all": "Olvidar sus {n} hechos",
   "mg.holds": "Contiene",
   "mg.empty_pkg": "Nada todavía: arrastra un hecho encima.",
   "mg.counts_in": "{n} hechos",

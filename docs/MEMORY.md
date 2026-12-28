@@ -45,7 +45,8 @@ arrives, not by pruning it once a week.
   folded. Drag a fact or a package onto a package to put it inside, onto
   **Memory** to take it to the top, or onto empty space to leave it there;
   double-click to rename or rewrite; drag the dot on a fact's edge to another
-  fact to link them. **Tidy up** puts every piece back in its place on the map.
+  fact to link them. A fact opened with a click can be **forgotten**, and so can
+  a package with everything in it; the notice at the foot undoes it. **Tidy up** puts every piece back in its place on the map.
   **Organize** has the model propose packages and lines for the facts in none
   yet; nothing is written until you apply it, and **Undo arrangement** puts
   everything back. Packages and lines are written on the facts and travel with

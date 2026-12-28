@@ -2,6 +2,9 @@
 
 ## Changelog — December 2026
 
+**The memory graph**
+- **New**: *Forget*, on a fact or on a package with everything in it, also with the Delete key, and *Undo* at the foot of the page.
+
 **Closed everywhere, open in one tab**
 - **New**: a tab's firewall opens too. Close the shell in general, tick it in the one conversation that needs it (right-click the tab, *This tab's firewall…*) and no other tab, job or contact has it. The tab wears 🔑. See [SAFETY.md](docs/SAFETY.md#tool-firewall).
 - **A watch follows its tab**: one that runs a command stops when the shell is closed, and it runs inside the tab's fence; one armed through `exec_command` ran outside it.

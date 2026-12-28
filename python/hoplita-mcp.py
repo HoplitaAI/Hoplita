@@ -22759,7 +22759,8 @@ _MG_KEYS = ("mg.title", "mg.find", "mg.new_package", "mg.new_name", "mg.undo",
             "mg.before", "mg.how_replaced", "mg.how_edited",
             "mg.fold", "mg.unfold", "mg.fit", "mg.link_pick", "mg.package",
             "mg.none", "mg.no_links", "mg.link_to", "mg.name", "mg.inside",
-            "mg.show_all", "mg.unpack", "mg.holds", "mg.empty_pkg", "mg.counts_in")
+            "mg.show_all", "mg.unpack", "mg.holds", "mg.empty_pkg", "mg.counts_in",
+            "mem.forget", "mg.forget_all", "mem.forgot_one", "mem.forgot_n", "hist.undo")
 
 
 @app.get("/memory/graph/app")
@@ -22783,7 +22784,7 @@ def memory_graph_i18n():
     out = {}
     for k in _MG_KEYS:
         try:
-            out[k] = _tr(k, **{a: "{" + a + "}" for a in ("facts", "packages", "links", "n")})
+            out[k] = _tr(k, **{a: "{" + a + "}" for a in ("facts", "packages", "links", "n", "text")})
         except Exception:
             out[k] = k
     return out
@@ -22805,7 +22806,55 @@ async def memory_graph_op(request: Request):
     return await asyncio.to_thread(_memory_graph_op, op)
 
 
+_mg_forgotten = {}
+_MG_FORGOTTEN_S = 60
+
+
+def _mg_forget(op):
+    with _facts_lock:
+        live = [f for f in _facts_data if _fact_live(f)]
+        gone = ([f for f in live if f.get("id") == op.get("id")] if op.get("id")
+                else _mg.inside(live, _mg.clean_group(op.get("group", ""))) if op.get("group") else [])
+        ids = {f.get("id") for f in gone}
+        images = [json.loads(json.dumps(f)) for f in gone]
+        links = {f.get("id"): [dict(ln) for ln in f["links"]] for f in _facts_data
+                 if f.get("id") not in ids and any((ln or {}).get("to") in ids for ln in (f.get("links") or []))}
+    if not ids:
+        return 0
+    n = sum(1 for i in ids if _remove_fact(i))
+    _autolog_forget_facts(list(ids))
+    token = object()
+    _mg_forgotten.clear()
+    _mg_forgotten.update(facts=images, links=links, token=token)
+
+    def drop():
+        if _mg_forgotten.get("token") is token:
+            _mg_forgotten.clear()
+    timer = threading.Timer(_MG_FORGOTTEN_S, drop)
+    timer.daemon = True
+    timer.start()
+    return n
+
+
+def _mg_remember():
+    kept = dict(_mg_forgotten)
+    _mg_forgotten.clear()
+    n = sum(1 for img in kept.get("facts") or [] if _restore_fact_image(img))
+    if n:
+        with _facts_lock:
+            for f in _facts_data:
+                if f.get("id") in kept["links"]:
+                    f["links"] = kept["links"][f["id"]]
+                    _fact_touch(f)
+            _save_facts_to_disk()
+    return n
+
+
 def _memory_graph_op(op):
+    if op.get("op") in ("forget", "remember"):
+        n = _mg_forget(op) if op["op"] == "forget" else _mg_remember()
+        return {**({"ok": True, "changed": True, "n": n} if n else {"error": "nothing to " + op["op"]}),
+                **_mg_payload()}
     with _facts_lock:
         _f = next((f for f in _facts_data if f.get("id") == op.get("id")), None) \
             if op.get("op") == "text" else None
