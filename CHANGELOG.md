@@ -4,6 +4,7 @@
 
 **The camp**
 - **New**: **Tabs → Camp**, beside List and Neural: your agents as a camp at night. A fire for each machine, a hoplite for each agent, and a runner with a torch when one asks or tells another something. Open a case and it is told, step by step; full screen if you like. Nothing moves that is not happening. See [TEAM.md](docs/TEAM.md).
+- **Clicks lost over another window**: with the window not maximized, a click in a dialog or in the camp on the full screen could be taken as resizing the window beneath, and *Leave full screen* did nothing.
 - **Neural**: two agents could be drawn on the same spot, with one name over the other; each now has room for its words. Under a child of yours there is its state, and what it is for is in its card, whole.
 
 **What came out of it, and what is left to check**

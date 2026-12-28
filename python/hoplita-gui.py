@@ -14519,6 +14519,11 @@ enabled = true
         self.setStyleSheet(app_stylesheet())
 
 
+    def _is_mine(self, obj):
+        if isinstance(obj, QWidget):
+            return obj.window() is self
+        return obj is self.windowHandle()
+
     def _edge_at(self, pos):
         from PyQt6.QtCore import Qt as _Qt
         if self.isMaximized() or self.isFullScreen():
@@ -15278,6 +15283,11 @@ enabled = true
             if r is not None:
                 return r
         et = event.type()
+        if et in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress) and not self._is_mine(obj):
+            if self._resize_edge is not None:
+                self.unsetCursor()
+                self._resize_edge = None
+            return False
         if et == QEvent.Type.MouseMove:
             gp = event.globalPosition().toPoint()
             local = self.mapFromGlobal(gp)
