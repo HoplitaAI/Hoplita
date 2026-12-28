@@ -6,6 +6,11 @@
 - **New**: with other models in a conversation (`/add`), `@name` no longer waits for the others. Give one a long job and go on with another: each works in parallel and signs its answer when it has it, knowing who else is at work and on what. Write to a busy one and it reads it on the way; its button in the strip stops only that one. See [TEAM.md](docs/TEAM.md).
 - **Fixed**: in a tab you were not looking at, a message queued for the models of the conversation was answered by the tab's own model alone.
 
+**The fence and git**
+- **Fixed**: in a fenced tab, git could not commit, branch or switch when the project was a part of a repository or a worktree of it (what a second tab on the same repository gets): the repository itself was outside. It is inside now, and the fence's window names it.
+- **Fixed**: the terminals of a fenced tab could not write in the tab's project, only its commands could. They can, and when the tab's project changes, those with nothing running get a new shell for it, in the folder they were in.
+- **Fixed**: the sub-tasks of a plan in a fenced tab could not write in the worktrees made for them.
+
 **Permissions while a turn works**
 - **Fixed**: a tool opened or closed, in a tab or in general, now holds for the turn that is already working and for its sub-agents. They kept what they had started with, and the model was never told: now it is, and it uses the tool from its next step. The tab's fence follows too.
 - **Fixed**: a plan's sub-agents could not use the conversation's terminals when the tab had a project in git open, nor what the tab opened when their role did not include the shell.

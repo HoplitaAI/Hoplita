@@ -3371,6 +3371,8 @@
   "fence.auto": "La shell se ha abierto solo en esta pestaña, así que sus comandos nacen encerrados. Para cambiar las carpetas o quitarlo: botón derecho en la pestaña, *Los comandos de esta pestaña están encerrados…*",
   "fence.not_auto": "⚠ La shell está abierta en esta pestaña y sus comandos NO están encerrados: esta máquina no puede hacerlo ({why}).",
   "fence.not_auto_busy": "⚠ La shell está abierta en esta pestaña y sus comandos NO están encerrados todavía: encerrarlos cortaría lo que corre en su terminal ({names}). Cuando termine: botón derecho en la pestaña, *Encerrar los comandos de esta pestaña…*",
+  "fence.its_git": " (y su repositorio, {path})",
+  "fence.terminal_behind": "Hay algo corriendo en una terminal ({names}): sigue con el encierro del proyecto anterior. Cuando acabe, abre otra terminal para trabajar en este.",
   "fence.terminals_renewed": "Sus terminales tienen un shell nuevo con el encierro.",
   "agents.step_failed": "✗ Subagente [{agent}] · {tool}: {error}",
   "agents.sub_line_who": "⚙ subagente [{agent}] · {model}",

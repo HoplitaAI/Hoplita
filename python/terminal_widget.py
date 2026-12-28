@@ -78,13 +78,20 @@ def _shell_kind(shell_path):
 
 class PTYBackend:
 
-    def __init__(self, shell_cmd, cols=100, rows=30, fence=None):
+    def __init__(self, shell_cmd, cols=100, rows=30, fence=None, cwd=""):
         self.shell_cmd = shell_cmd
         self.fence = fence or None
+        self.cwd = cwd
         self.cols = cols
         self.rows = rows
         self.alive = False
         self._impl = None
+
+    def where(self):
+        try:
+            return os.readlink(f"/proc/{self._impl[2]}/cwd")
+        except (OSError, TypeError, IndexError):
+            return ""
 
     def start(self, on_output):
         if self.fence:
@@ -110,6 +117,11 @@ class PTYBackend:
         except Exception as e:
             raise RuntimeError(f"pty.fork() failed: {e}")
         if pid == 0:
+            if self.cwd:
+                try:
+                    os.chdir(self.cwd)
+                except OSError:
+                    pass
             env = os.environ.copy()
             env["TERM"] = "xterm-256color"
             env["COLORTERM"] = "truecolor"
@@ -546,7 +558,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
     _screen_req = pyqtSignal(object)
 
-    def __init__(self, parent=None, shell=None, fence=None):
+    def __init__(self, parent=None, shell=None, fence=None, cwd=""):
         if not QWEBENGINE_AVAILABLE:
             raise RuntimeError(
                 f"PyQt6-WebEngine could not be imported.\n\n"
@@ -589,7 +601,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
         self.shell_cmd = shell or _default_shell()
         self.shell_kind = _shell_kind(self.shell_cmd)
-        self.pty = PTYBackend(self.shell_cmd, cols=100, rows=30, fence=fence)
+        self.pty = PTYBackend(self.shell_cmd, cols=100, rows=30, fence=fence, cwd=cwd)
         self.bridge = TerminalBridge(self.pty)
 
         self._captures = []

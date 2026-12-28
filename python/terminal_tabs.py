@@ -195,12 +195,12 @@ class TerminalTabs(QWidget):
             return True
         return self.on_gui(close)
 
-    def renew(self, chat):
+    def renew(self, chat, only=None):
         def renew():
-            grp = self._groups.get(chat) or []
+            grp = [e for e in self._groups.get(chat) or [] if only is None or e in only]
             for e in grp:
                 try:
-                    w = self._make(chat)
+                    w = self._make(chat, e["w"].pty.where())
                 except Exception as ex:
                     print(f"[TERMINAL] could not renew a terminal: {ex}", file=sys.stderr)
                     continue

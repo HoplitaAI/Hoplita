@@ -56,7 +56,12 @@ commands may touch. Right-click a chat tab → *Fence this tab's commands…*:
 - **Folders it may write in**: *Add folder…* adds them. Always writable as
   well: the project open in the tab, the temporary folders, your caches
   (`~/.cache`, `~/.local`, `~/.npm`, `~/.cargo`, `~/go`…) and the terminal.
-  Everything else can be read, not written.
+  Everything else can be read, not written. When the project is a part of a
+  git repository, a worktree of it or a submodule, the repository's own `.git`
+  is writable too, or git could not commit there; the rest of the repository's
+  files are not. A second tab on the same repository works in a worktree
+  HOPLITA makes beside it (`<name>.worktrees/…`): that is its project, and
+  where it may write.
 - **Allow the network**: unticked, its commands open no TCP connection.
 
 **By default**: off. *Fence the commands of new tabs*, in the settings under Conversation → Tools
@@ -75,7 +80,9 @@ outside the seal, are refused too): a write outside
 the folders, or a connection with the network off, is refused by the system
 itself, and the result tells the model it was the fence. A sealed process
 cannot be unsealed, so changing the fence gives the tab's terminals a new
-shell, and the chat says how many. On a machine that cannot fence, a fenced
+shell, and the chat says how many. Opening another project does the same to
+those with nothing running; one at work keeps the fence it had, and the chat
+says so. On a machine that cannot fence, a fenced
 tab's commands are refused, never run unfenced (`GET /fence/state` says what
 this machine can do).
 
@@ -85,6 +92,10 @@ processes, so the kernel cannot seal them per tab. While a fenced tab works
 they are held to the same folders by a check of HOPLITA's own, an audit hook
 every file write of the MCP passes through. That one is not the kernel's: a
 library writing from C does not pass it.
+
+**What it does not reach**: another machine you `ssh` to, and a program that
+was already running outside the fence and takes orders, such as a `tmux`
+server or the session's `systemd`: what it is asked to do, it does unfenced.
 
 The fence is saved with the conversation and travels with each turn. The tab's
 menu reads *🔒 This tab's commands are fenced…* while it holds; the same entry

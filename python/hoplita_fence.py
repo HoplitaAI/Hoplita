@@ -83,11 +83,70 @@ def state():
 def write_paths(fence, tmp=None):
     import tempfile
     out = []
-    for p in list((fence or {}).get("write") or []) + list(_ALWAYS) + [tmp or tempfile.gettempdir()]:
+    own = [os.path.expanduser(str(p or "").strip()) for p in (fence or {}).get("write") or []]
+    gits = [g for g in (git_dir_outside(p) for p in own if p and os.path.isdir(p)) if g] if os.name == "posix" else []
+    for p in own + gits + list(_ALWAYS) + [tmp or tempfile.gettempdir()]:
         p = os.path.abspath(os.path.expanduser(str(p or "").strip()))
         if p and os.path.exists(p) and p not in out:
             out.append(p)
     return out
+
+
+def with_project(fence, project):
+    if not fence:
+        return None
+    fence = dict(fence, write=list(fence.get("write") or []))
+    project = (project or "").strip()
+    if project and os.path.isdir(project) and project not in fence["write"]:
+        fence["write"].append(project)
+    return fence
+
+
+def with_folders(fence, folders):
+    more = [p for p in folders or () if fence and p not in fence["write"]]
+    return dict(fence, write=[*fence["write"], *more]) if more else fence
+
+
+def git_dir_outside(folder):
+    d = os.path.realpath(folder)
+    while True:
+        dot = os.path.join(d, ".git")
+        if os.path.lexists(dot):
+            break
+        up = os.path.dirname(d)
+        if up == d:
+            return ""
+        d = up
+    try:
+        if os.path.islink(dot):
+            return ""
+        if os.path.isdir(dot):
+            git = dot
+        else:
+            with open(dot, encoding="utf-8") as fh:
+                line = fh.readline().strip()
+            if not line.startswith("gitdir:"):
+                return ""
+            own = os.path.realpath(os.path.join(d, line[7:].strip()))
+            if os.path.basename(os.path.dirname(own)) == "worktrees":
+                with open(os.path.join(own, "gitdir"), encoding="utf-8") as fh:
+                    back = os.path.join(own, fh.readline().strip())
+                if os.path.realpath(back) != dot:
+                    return ""
+                git = os.path.dirname(os.path.dirname(own))
+            else:
+                with open(os.path.join(own, "config"), encoding="utf-8") as fh:
+                    back = [ln.split("=", 1)[1].strip() for ln in fh
+                            if ln.split("=", 1)[0].strip() == "worktree" and "=" in ln]
+                if not back or os.path.realpath(os.path.join(own, back[-1])) != d:
+                    return ""
+                git = own
+        if not (os.path.isfile(os.path.join(git, "HEAD")) and os.path.isdir(os.path.join(git, "objects"))
+                and os.path.isdir(os.path.join(git, "refs")) and os.stat(git).st_uid == os.geteuid()):
+            return ""
+    except (OSError, UnicodeDecodeError, AttributeError):
+        return ""
+    return "" if git.startswith(os.path.realpath(folder).rstrip("/") + "/") else git
 
 
 def _sb(path):
@@ -202,6 +261,7 @@ def describe(fence):
     if not fence:
         return ""
     own = [os.path.abspath(os.path.expanduser(p)) for p in (fence.get("write") or [])]
+    own += [g for g in map(git_dir_outside, own) if g and g not in own]
     st = state()
     net = "network allowed" if fence.get("net", True) else (
         "no network" if st.get("net") else "network allowed (this kernel cannot close it)")

@@ -3909,6 +3909,29 @@ class ChatAssistantWindow(QMainWindow):
         if getattr(ctx, "session_uuid", None):
             self._persist_tab(tab_id, quiet=True)
 
+    def _fence_follows_project(self, tab_id):
+        ctx = self._chat_ctxs.get(tab_id)
+        if ctx is None or not getattr(ctx, "fence", None):
+            return
+        self._tell_tab_policy(tab_id)
+        term = getattr(self, "terminal", None)
+        if term is None:
+            return
+        import hoplita_fence
+        now = set(hoplita_fence.write_paths(hoplita_fence.with_project(ctx.fence, ctx.code_project)))
+        idle, busy = [], []
+        for e in term.terminals(tab_id):
+            had = e["w"].pty.fence
+            if had and set(hoplita_fence.write_paths(had)) != now:
+                (idle if e["w"].at_prompt() else busy).append(e)
+        said = []
+        if idle:
+            said.append(t("fence.terminals_renewed", n=term.renew(tab_id, idle)))
+        if busy:
+            said.append(t("fence.terminal_behind", names=", ".join(term.label(e) for e in busy)))
+        if said:
+            self._append_html_to_tab(tab_id, self._chat_frag("\n".join(said), "#a9b6b5", t("label.system")))
+
     def _tool_shut(self, name, ctx):
         from tool_families import shut
         return shut(name, getattr(self, "blocked_tools", None) or (),
@@ -4663,6 +4686,7 @@ class ChatAssistantWindow(QMainWindow):
             if (getattr(ctx, "code_project", "") or "") == path:
                 return
             ctx.code_project = path
+            self._fence_follows_project(tab)
             self._code_remember_project(path)
             self._append_html_to_tab(tab, self._chat_frag(
                 t("code.project_sensed", path=path), "#a9b6b5",
@@ -5923,9 +5947,11 @@ enabled = true
             if not _TQW:
                 TerminalWidget()
             u = UI
-            def _term_for(chat):
+            def _term_for(chat, cwd=""):
+                import hoplita_fence
                 _cx = self._chat_ctxs.get(chat)
-                return TerminalWidget(fence=getattr(_cx, "fence", None) if _cx else None)
+                return TerminalWidget(fence=hoplita_fence.with_project(
+                    getattr(_cx, "fence", None), getattr(_cx, "code_project", "")), cwd=cwd)
             self.terminal = TerminalTabs(
                 _term_for,
                 labels={"of": t("term.of"), "new_tip": t("term.new_tip"),
@@ -13238,6 +13264,7 @@ enabled = true
         ctx = getattr(self, "_chat_ctxs", {}).get(getattr(self, "_active_tab_id", None))
         if ctx is not None:
             ctx.code_project = p
+            self._fence_follows_project(self._active_tab_id)
         self._code_remember_project(p)
         self._code_board_paint(force=True)
         self._code_verify_load_list()
@@ -13427,6 +13454,8 @@ enabled = true
                    or getattr(ctx, "code_project", ""))
         if ctx is not None:
             ctx.code_project = ""
+            if had:
+                self._fence_follows_project(self._active_tab_id)
         self._code_project = ""
         self._code_open_path = ""
         self._code_dirty = False

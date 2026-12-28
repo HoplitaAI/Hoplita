@@ -51,7 +51,10 @@ class FenceDialog(QDialog):
         for p in fence.get("write") or []:
             self.folders.addItem(p)
         lay.addWidget(self.folders, 1)
-        always = QLabel(t("fence.always", project=project or t("fence.no_project")))
+        from hoplita_fence import git_dir_outside
+        git = git_dir_outside(project) if project else ""
+        always = QLabel(t("fence.always", project=(project or t("fence.no_project"))
+                          + (t("fence.its_git", path=git) if git else "")))
         always.setWordWrap(True)
         always.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         lay.addWidget(always)

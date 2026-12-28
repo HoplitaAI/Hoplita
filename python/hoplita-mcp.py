@@ -31,6 +31,7 @@ from cryptography.hazmat.backends import default_backend
 import fed_tools
 import hoplita_background
 import hoplita_children
+import hoplita_fence
 import hoplita_kill
 import pictures_sent
 import siblings
@@ -4570,7 +4571,7 @@ def _turn_fence():
     while tid:
         snap = _TURN_SNAPSHOTS.get(tid)
         if snap is not None:
-            return snap.get("fence") or None
+            return hoplita_fence.with_folders(snap.get("fence") or None, _TURN_WORKTREES.get(tid))
         tid = tid.rsplit("~", 1)[0] if "~" in tid else ""
     f = getattr(_TURN_SESSION, "fence", None)
     if f:
@@ -4583,7 +4584,6 @@ def _turn_fence():
 
 
 def tool_run_command(command, cwd=None, timeout=60):
-    import hoplita_fence
     import signal as _sig
     cwd = _cmd_cwd(cwd) or os.getcwd()
     for danger in ('rm -rf /', 'format c:', 'mkfs', 'dd if=/dev/zero'):
@@ -7189,7 +7189,7 @@ _THIS_SESSION = ("this", "this one", "current", "esta", "esta conversacion",
 def _set_turn_session(uuid_, code_project="", conv="", rag_docs=0, images=None,
                       job="", fence=None, opened=()):
     _TURN_SESSION.uuid = (uuid_ or "").strip()
-    fence = _fence_with_project(fence, code_project)
+    fence = hoplita_fence.with_project(fence, code_project)
     _TURN_SESSION.fence = fence
     _TURN_SESSION.opened = frozenset(str(n) for n in (opened or ()) if n)
     _file_tab_policy((conv, uuid_), fence, opened)
@@ -7208,14 +7208,7 @@ _TAB_FENCE = {}
 _TAB_OPENED = {}
 
 
-def _fence_with_project(fence, project):
-    if not fence:
-        return None
-    fence = dict(fence, write=list(fence.get("write") or []))
-    project = (project or "").strip()
-    if project and os.path.isdir(project) and project not in fence["write"]:
-        fence["write"].append(project)
-    return fence
+_TURN_WORKTREES = {}
 
 
 class TurnPolicy:
@@ -9840,17 +9833,17 @@ def _git_full(args, cwd):
         return False, str(e)
 
 
-def _sub_worktree_open(folder, tag):
+def _sub_worktree_open(folder, tag, turn=""):
     root = _git_root(folder)
     if not root:
         return None, "not a git repository"
     main = _wt_main_root(root) or root
     branch = f"{_WT_PREFIX}sub-{tag}"
     where = os.path.join(_wt_home(main), f"sub-{tag}")
-    os.makedirs(os.path.dirname(where), exist_ok=True)
     ok, out = _git_full(["worktree", "add", "-b", branch, where, "HEAD"], root)
     if not ok:
         return None, out[:300]
+    _TURN_WORKTREES[turn] = (*_TURN_WORKTREES.get(turn, ()), where)
     _, diff = _git(["diff", "HEAD", "--binary"], root, raw=True)
     if diff.strip():
         import tempfile as _tf
@@ -15642,7 +15635,6 @@ def _save_firewall():
 
 @app.get("/fence/state")
 def fence_state():
-    import hoplita_fence
     return hoplita_fence.state()
 
 
@@ -15664,7 +15656,7 @@ def set_firewall(req: FirewallReq):
 
 @app.post("/agent/tab_policy")
 def set_tab_policy(req: TabPolicyReq):
-    fence = _fence_with_project(req.fence, req.code_project)
+    fence = hoplita_fence.with_project(req.fence, req.code_project)
     _file_tab_policy((req.tab, req.conv), fence, req.opened)
     return {"ok": True, "live": _live_tab_policy((req.tab, req.conv), req.blocked, req.opened, fence)}
 
@@ -18448,7 +18440,8 @@ def tool_plan_and_orchestrate(task, solo_single=False):
             _sub_path, _st = (None, None)
             if _wt_parallel:
                 _sub_path, _st = _sub_worktree_open(
-                    _ctx_proj, f"{_wt_slug(getattr(ctx, 'turn_id', '') or 'plan')[:12]}-{_sid}")
+                    _ctx_proj, f"{_wt_slug(getattr(ctx, 'turn_id', '') or 'plan')[:12]}-{_sid}",
+                    getattr(ctx, "turn_id", "") or "")
                 if _sub_path:
                     ctx.emit({"event": "orch", "orch": {
                         "type": "note", "key": "orch.sub_worktree",
@@ -18480,6 +18473,11 @@ def tool_plan_and_orchestrate(task, solo_single=False):
             finally:
                 if _st:
                     _home = _sub_worktree_close(_st, goal[:120], keep=_ok_sub)
+                    _tid = getattr(ctx, "turn_id", "") or ""
+                    _TURN_WORKTREES[_tid] = tuple(
+                        p for p in _TURN_WORKTREES.get(_tid, ()) if p != _st["where"])
+                    if not _TURN_WORKTREES[_tid]:
+                        _TURN_WORKTREES.pop(_tid, None)
                     if _home.get("dropped"):
                         ctx.emit({"event": "orch", "orch": {
                             "type": "note", "key": "orch.sub_dropped",
@@ -23509,7 +23507,6 @@ if __name__ == "__main__":
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()
-        import hoplita_fence
         sys.addaudithook(hoplita_fence.guard(_turn_fence, own=[_hb()]))
         cron_mgr.runs_here = _cron_runs_here
         threading.Thread(target=_cron_clock, daemon=True, name="cron-clock").start()
