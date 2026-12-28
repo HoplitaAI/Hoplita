@@ -2,6 +2,9 @@
 
 ## Changelog — December 2026
 
+**Children say which version they run**
+- **New**: each child's row in Contacts has its version, and whether it is behind this window. *Update it* now says how it goes and how it ends (from which version to which, or why it failed, with what the install printed), there and in the chat.
+
 **The memory graph**
 - **New**: *Forget*, on a fact or on a package with everything in it, also with the Delete key, and *Undo* at the foot of the page.
 

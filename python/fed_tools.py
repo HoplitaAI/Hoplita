@@ -8,6 +8,7 @@ import time as _time
 import hoplita_crypto as crypto
 import fed_inbound as inbound
 import fed_family
+import fed_versions
 import hoplita_federation as fed
 import fed_sync as fs
 import fed_adapters as fa
@@ -1919,10 +1920,13 @@ def tool_fed_list_contacts():
     except Exception:
         _kids = set()
     _st, _cards = _store(), fed_family.card_rows()
+    _vers = fed_versions.views({c.get("handle"): c.get("online") for c in contacts
+                                if c.get("handle") in _kids})
     for c in contacts:
         c["presence"] = "🟢 online" if c.get("online") else "⚫ offline"
         if c.get("handle") in _kids:
             c["kind"] = "child"
+            c["version"] = _vers[c["handle"]]
             if c["handle"] in _cards:
                 c["family"] = _cards[c["handle"]]
         try:
@@ -2218,29 +2222,33 @@ def tool_fed_update_child(handle):
     if handle not in {k.get("handle") for k in kids if isinstance(k, dict)}:
         return {"error": f"'{handle}' is not one of your children "
                          "(fed_list_children)."}
-    r = _send_resource(handle, CHILD_UPDATE_TYPE, {"v": 1})
+    order = fed_versions.new_order()
+    r = _send_resource(handle, CHILD_UPDATE_TYPE, {"v": 1, "id": order})
     if r.get("error"):
         return r
+    fed_versions.ordered(handle, order)
     online = any(k.get("handle") == handle and k.get("online") for k in kids)
     return {"ok": True, "child": handle, "online": online,
             "message": (f"'{handle}' was told to update itself. "
                         + ("It is online: it updates at its next sync and is "
                            "offline for the minute or two the install takes."
                            if online else
-                           "It is offline: it updates when it comes back."))}
+                           "It is offline: it updates when it comes back.")
+                        + " It says by itself how it ends: fed_list_children has "
+                          "its version and the state of its update.")}
 
 
 def _self_update_command():
     import hoplita_paths as _hp
     import shlex
     if _sys.platform != "linux":
-        return None
+        return None, "system"
     if os.environ.get("HOPLITA_SELF_UPDATE_CMD"):
-        return os.environ["HOPLITA_SELF_UPDATE_CMD"]
+        return os.environ["HOPLITA_SELF_UPDATE_CMD"], ""
     base = _hp.hoplita_base()
-    log = os.path.join(base, "update.log")
-    return (f"curl -fsSL {INSTALL_SH} | sh -s -- --child --prefix {shlex.quote(base)}"
-            f" >> {shlex.quote(log)} 2>&1")
+    if not os.path.exists(os.path.join(base, "hoplita-mcp.py")):
+        return None, "image"
+    return f"curl -fsSL {INSTALL_SH} | sh -s -- --child --prefix {shlex.quote(base)}", ""
 
 
 def _run_self_update(cmd):
@@ -2271,7 +2279,7 @@ def _collect_child_updates():
     except Exception:
         return 0
     owner = my_owner()
-    wanted, acked = False, []
+    wanted, order, acked = False, "", []
     for env in (inbox.get("items") or []):
         sender = str(env.get("from") or "").strip()
         acked.append(env.get("envelope_id"))
@@ -2279,7 +2287,7 @@ def _collect_child_updates():
             print(f"[FED] refused an update order from {sender!r}: this node "
                   f"belongs to {owner or 'nobody'}", file=_sys.stderr)
             continue
-        wanted = True
+        wanted, order = True, (env.get("payload") or {}).get("id") or ""
     ids = [i for i in acked if i]
     if ids:
         try:
@@ -2288,13 +2296,12 @@ def _collect_child_updates():
             pass
     if not wanted:
         return 0
-    cmd = _self_update_command()
-    if cmd is None:
-        print("[FED] my owner asked me to update: on this system I am updated "
-              "with my install line, run on this machine", file=_sys.stderr)
-        return 0
     try:
-        how = _run_self_update(cmd)
+        cmd, why = _self_update_command()
+        how = fed_versions.update_asked(order, cmd, _run_self_update, why)
+        if cmd is None:
+            print(f"[FED] my owner asked me to update: not from here ({why})", file=_sys.stderr)
+            return 0
         print(f"[FED] my owner asked me to update: updating ({how})", file=_sys.stderr)
         return 1
     except Exception as e:
@@ -2370,10 +2377,12 @@ def tool_fed_list_children():
         return {"error": f"Could not list children: {e}"}
     children = resp.get("children", [])
     known = fed_family.card_rows()
+    versions = fed_versions.views({c.get("handle"): c.get("online") for c in children})
     for ch in children:
         ch["presence"] = "🟢 online" if ch.get("online") else "⚫ offline"
         if ch.get("handle") in known:
             ch["for"] = known[ch["handle"]]["card"]
+        ch["version"] = versions[ch.get("handle")]
     return {
         "ok": True,
         "count": len(children),
@@ -4752,6 +4761,7 @@ def _sync_loop(interval):
                     except Exception:
                         pass
                     fed_family.pass_(_has)
+                    fed_versions.pass_(_has)
                     try:
                         folders = fed.server_list_folders(server_url, token).get("folders", [])
                     except Exception:
@@ -6224,7 +6234,8 @@ FED_TOOLS = {
             a.get("model_id", ""), a.get("api_key", ""))},
     "fed_list_children": {
         "desc": "List your FEDERATED children (headless agents you have "
-                "enrolled on other machines) with their online/offline presence. "
+                "enrolled on other machines) with their online/offline presence, "
+                "the version each runs and how its last update went. "
                 "Your LOCAL children (packs that run here as sub-agents) are not "
                 "here: child_list has them. Both kinds take work the same way, "
                 "by name: fed_ask_agent, or 'child:<name>' as a plan or cron target.",
@@ -7221,6 +7232,7 @@ _SYNC_STORES = ("notes", "tasks", "appointments", "todo_lines", "jobs", "credent
                 "whiteboards",
                 "google_sign_ins",
                 fed_family.STORE,
+                fed_versions.STORE,
                 "agent_story",
                 _ACTIVITY_STORE,
                 hoplita_children.STORE,

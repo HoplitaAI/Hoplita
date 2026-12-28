@@ -986,10 +986,21 @@ its service starts again: it is offline for the minute or two that takes.
 - The order travels end-to-end encrypted and the child takes it only from you.
 - The install runs outside the child's own service (under systemd, a unit of
   its own), so restarting the service does not cut it.
-- Linux children only. A child on Windows or macOS is updated with its install
-  line, run on that machine.
+- **How it goes** is on the child's row in Contacts: told, updating since when,
+  updated, already on the current version, or failed; and a line in the chat
+  when it ends. If it failed, right-click → **📄 What its update said…** has the
+  last lines the install printed. A child told to update that gives no word in
+  15 minutes says that too.
+- Linux children only. A child on Windows or macOS, or one that runs from a
+  container image, answers that it is updated on its own machine, and how.
 - A child installed before this existed does not know the order yet: update
   it once with its install line; from then on, from the menu.
+
+**Which version it runs.** Each child tells you, by itself, whenever it
+changes: its row shows it, with *(older than this one)* when it is behind the
+window you are looking at, and `fed_list_children` gives it to a model. A child
+from before this existed shows *has not said its version*: updating it is what
+makes it say it.
 
 **Its own scheduled jobs.** The jobs your window schedules run while your
 window is open; one aimed at a child hands the child a turn. A child also has

@@ -1,5 +1,6 @@
 
 import json
+import time
 import os
 
 from PyQt6.QtWidgets import (
@@ -1344,6 +1345,44 @@ class _CopyableResult(QDialog):
         lay.addWidget(bb)
 
 
+def child_version(c):
+    v = c.get("version") or {}
+    if not v.get("build"):
+        return t("child.ver_unknown")
+    return f"Gen {v.get('gen')} · {v['build']}" + (" " + t("child.ver_older") if v.get("older") else "")
+
+
+_UPDATE_COLOURS = {"done": "#6ee7b7", "same": "#6ee7b7", "failed": "#f87171", "silent": "#fcd34d"}
+
+
+def child_update(c):
+    up = (c.get("version") or {}).get("update") or {}
+    state = up.get("state")
+    if not state:
+        return "", ""
+    at = time.localtime(up.get("at") or 0)
+    today = time.strftime("%Y%m%d", at) == time.strftime("%Y%m%d")
+    return (t("child.up_" + state, at=time.strftime("%H:%M" if today else "%d/%m %H:%M", at)),
+            _UPDATE_COLOURS.get(state, "#7dd3fc"))
+
+
+def child_tip(c):
+    v = c.get("version") or {}
+    up = v.get("update") or {}
+    lines = [child_version(c)]
+    state, _colour = child_update(c)
+    if state:
+        moved = up.get("state") == "done" and up.get("from")
+        lines.append(state + (f": {up['from']} → {v.get('build')}" if moved else ""))
+    if up.get("why"):
+        lines.append(t("child.why_" + up["why"]))
+    if up.get("tail"):
+        lines += ["", up["tail"]]
+    if (c.get("family") or {}).get("card"):
+        lines += ["", c["family"]["card"]]
+    return "\n".join(lines)
+
+
 class _ContactDelegate(QStyledItemDelegate):
 
     _PALETTE = ["#6366f1", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981",
@@ -1413,6 +1452,7 @@ class _ContactDelegate(QStyledItemDelegate):
         name = handle + ("   🧒" if local else ("   👶" if kind == "child" else ""))
         painter.drawText(tx, card.top() + 24, name)
 
+        about = ""
         f3 = QFont(); f3.setPointSize(9); f3.setBold(False); painter.setFont(f3)
         if local:
             painter.setPen(QColor("#a5b4fc"))
@@ -1433,9 +1473,25 @@ class _ContactDelegate(QStyledItemDelegate):
                 sub += " · " + (t("fed.verified") if c.get("verified")
                                 else t("fed.not_verified"))
             elif (c.get("family") or {}).get("card"):
-                sub += " · " + c["family"]["card"]
-                sub = painter.fontMetrics().elidedText(
-                    sub, Qt.TextElideMode.ElideRight, max(60, card.right() - 130 - tx))
+                about = c["family"]["card"]
+            room = max(60, card.right() - 130 - tx)
+            if kind == "child":
+                sub += " · " + child_version(c)
+                state, colour = child_update(c)
+                fm = painter.fontMetrics()
+                if state and fm.horizontalAdvance(sub + " · " + state) > room:
+                    sub = t("fed.online") if online else t("fed.offline")
+                if state:
+                    x = tx + fm.horizontalAdvance(sub + " · ")
+                    painter.save()
+                    painter.setPen(QColor(colour))
+                    painter.drawText(x, card.top() + 42, fm.elidedText(
+                        state, Qt.TextElideMode.ElideRight, max(60, tx + room - x)))
+                    painter.restore()
+                    sub += " · "
+                else:
+                    sub = fm.elidedText(sub + (" · " + about if about else ""),
+                                        Qt.TextElideMode.ElideRight, room)
         painter.drawText(tx, card.top() + 42, sub)
 
         perms = c.get("permissions") or {}
@@ -1806,6 +1862,8 @@ class FederationWidget(QWidget):
         item = QListWidgetItem()
         item.setData(Qt.ItemDataRole.UserRole, c)
         item.setSizeHint(QSize(0, 64))
+        if c.get("kind") == "child" and not c.get("local"):
+            item.setToolTip(child_tip(c))
         return item
 
     def _on_context_menu(self, pos):
@@ -1876,6 +1934,11 @@ class FederationWidget(QWidget):
                 act_upd = QAction("⬆ " + t("child.update_menu"), self)
                 act_upd.triggered.connect(lambda: self._update_child(c))
                 menu.addAction(act_upd)
+                if ((c.get("version") or {}).get("update") or {}).get("tail"):
+                    act_said = QAction("📄 " + t("child.up_log"), self)
+                    act_said.triggered.connect(lambda: _CopyableResult(
+                        self, t("child.up_log_title", name=c.get("handle", "")), child_tip(c)).exec())
+                    menu.addAction(act_said)
             act_key = QAction("🔑 " + t("fed.new_key_menu"), self)
             act_key.triggered.connect(lambda: self._new_key(c))
             menu.addAction(act_key)
@@ -1930,11 +1993,7 @@ class FederationWidget(QWidget):
         data = data if isinstance(data, dict) else {}
         if data.get("error"):
             QMessageBox.warning(self, t("child.update_menu"), data["error"])
-        else:
-            QMessageBox.information(self, t("child.update_menu"),
-                                    t("child.update_sent", name=data.get("child", ""))
-                                    + "\n\n" + t("child.update_online" if data.get("online")
-                                                   else "child.update_offline"))
+        self._run("fed_list_contacts", {}, self._on_contacts)
 
     def _on_child_model(self, data):
         data = data if isinstance(data, dict) else {}

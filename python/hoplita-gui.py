@@ -3612,6 +3612,15 @@ class ChatAssistantWindow(QMainWindow):
                 if ev.get("event") in ("model_lent", "model_lent_done"):
                     self._on_model_lent(peer, ev)
                     continue
+                if ev.get("event") == "child_version":
+                    said = t("child.said_" + str(ev.get("state")), name=peer, build=ev.get("build") or "",
+                             was=ev.get("from") or "?")
+                    if ev.get("why"):
+                        said += " " + t("child.why_" + str(ev["why"]))
+                    if ev.get("tail"):
+                        said += "\n" + str(ev["tail"])
+                    self.add_message(said, "system")
+                    continue
                 if ev.get("event") == "session_refused":
                     _why = str(ev.get("why") or "no_permission")
                     if self._active_tab_id:
