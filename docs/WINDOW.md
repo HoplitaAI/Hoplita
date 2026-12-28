@@ -156,6 +156,38 @@ A session with a contact or an emancipated child has its Machine too: the turn
 that runs over there drawn in your tab, on that machine's clock, and on their
 side the same work in theirs.
 
+## What it ran
+
+A turn can run hundreds of commands, and most are pipes and `echo`s that nobody
+can follow in a log. **What it ran** puts all those of a conversation on one page.
+It opens with the button beside the chat, from a turn's panel, and from the menu
+of the tab. It works backwards too: open a conversation of another day from
+**History** and its page is there.
+
+- **By family, on the left**: the commands first, by program (`git` 206), and a
+  program by what it was told to do (`log` 41, `push` 1). A command that runs
+  several programs stands under each one, also those inside `$(…)`, `bash -c`,
+  `ssh` or `xargs`. The other tools follow, by their family.
+- **Taken apart, to be read**: each statement on its line, the programs in bold,
+  the folder it worked in underneath. What only prints or waits is left out and
+  counted (*2 minor steps not shown*). A click opens the command as it was,
+  and what came back.
+- **Sift**: search inside the commands and their results, or see only those that
+  failed, or that write a file with `>`.
+- **Tick** a family, a turn or single commands, and at the foot: **Copy** them as
+  text, or **Evaluate with…** one of your models. It opens a tab where that model
+  gets them whole, with what you had asked, the project's folder and the tab's
+  fence, and answers the question you left written. That tab has no tools:
+  nothing written in a command or in a result can make the judge do anything.
+
+Each call keeps its number, so *[98]* in the answer is found by searching `[98]`.
+With **With what came back**, the start of each result goes too (1500 characters).
+
+A model's judgement is an opinion. And a conversation that was compacted keeps
+the beginning of the commands from before if they ran in an earlier version;
+those are marked *only its beginning is kept*. From this version on, the turns
+keep them whole, the newest 60 of each conversation.
+
 ## Pasting files into the chat
 
 - **Ctrl+V screenshot** → image to the vision LLM

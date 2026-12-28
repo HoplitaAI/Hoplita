@@ -18170,20 +18170,22 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
             except Exception:
                 pass
         if _card:
-            _raw = None
+            _raw, _whole = None, ""
             if et == "thought" and ev.get("text"):
                 _raw = ("thought", str(ev.get("text"))[:6000])
             elif et == "tool_call":
                 _raw = ("call", f"{ev.get('tool', '')}({str(ev.get('args_preview') or '')[:400]})")
+                _whole = ev.get("args_whole") or ""
             elif et == "client_tool_call":
                 _raw = ("call", f"{ev.get('tool', '')}({str(ev.get('args') or '')[:400]})")
+                _whole = fed_agent.args_whole(ev.get("args") or {})
             elif et == "tool_result":
                 _p = str(ev.get("result_preview") or "")
                 _raw = ("error" if _p.lstrip().startswith(('{"error"', "❌")) else "result",
                         f"{ev.get('tool', '')} → {_p[:800]}")
             if _raw is not None:
                 ctx.emit({"event": "orch", "orch": {"type": "sub_line", "id": _card,
-                                                    "kind": _raw[0], "text": _raw[1]}})
+                                                    "kind": _raw[0], "text": _raw[1], "more": _whole}})
         if et == "client_tool_call":
             ev = dict(ev)
             ev["call_id"] = f"{sid}~{ev.get('call_id')}"

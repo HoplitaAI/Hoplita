@@ -42,6 +42,7 @@ from hoplita_search import find_passages
 import requests
 import compact_ahead
 import seat_lanes
+import turn_steps
 
 try:
     import markdown as _markdown_lib
@@ -2071,6 +2072,7 @@ class ChatCtx:
 
 
 MACHINE_SAVE_KEEP = 1200
+TU_BACK_SAVED = 1500
 
 UI = {"bg": "#070c0d", "panel": "#0b1214", "panel2": "#0e171a",
       "line": "#16242a", "line2": "#1d2f36", "line3": "#2a4049",
@@ -3755,11 +3757,16 @@ class ChatAssistantWindow(QMainWindow):
             else t("fence.menu"))
         menu.addSeparator()
         act_why = menu.addAction(t("why.menu"))
+        act_ran = menu.addAction(t("ran.menu"))
         menu.addSeparator()
         act_close = menu.addAction(
             t("chat.tab_reset") if tab_id == "local" else t("chat.tab_close"))
         chosen = menu.exec(gpos)
         if chosen is None:
+            return
+        if chosen is act_ran:
+            self._switch_chat_tab(tab_id)
+            self._ran_open()
             return
         prev, self._active_tab_id = self._active_tab_id, tab_id
         try:
@@ -6906,6 +6913,7 @@ enabled = true
             self.machine_panel = MachinePanel()
             self.machine_panel.set_labels(_mp_labels(t))
             self.machine_panel.setFixedWidth(300)
+            self.machine_panel.ran.connect(self._ran_open)
             self._chat_split.addWidget(self.machine_panel)
             self._chat_split.setCollapsible(1, True)
         except Exception as e:
@@ -6923,6 +6931,8 @@ enabled = true
         self.turn_view.closed.connect(self._tu_close)
         self.turn_view.full_toggled.connect(self._tu_full_toggle)
         self.turn_view.save_chain.connect(self._tu_save_chain)
+        self.turn_view.ran.connect(self._ran_open)
+        self.ran_view = None
         self._curtain_add(self.turn_view, "turn/width", 520)
         self._tu_shown = 0
         self._tu_full = False
@@ -9039,8 +9049,8 @@ enabled = true
             "user_fixed_context": ctx.user_fixed_context,
             "pinned_skills": ctx.pinned_skills,
             "tool_usage": {str(k): self._tu_for_save(v)
-                           for k, v in sorted(self._tu_store().items())[-60:]
-                           if v.get("tab") == tab_id and v.get("done")},
+                           for k, v in [x for x in sorted(self._tu_store().items())
+                                        if x[1].get("tab") == tab_id and x[1].get("done")][-60:]},
             "conv": getattr(ctx, "conv", None),
             "machine": list((getattr(self, "_machines", {}).get(tab_id).log
                              if getattr(self, "_machines", {}).get(tab_id) is not None
@@ -14990,7 +15000,7 @@ enabled = true
             who += f" · {role}"
         store[rid] = {"tab": tab, "t0": time.time(), "lines": [], "tools": 0,
                       "errors": 0, "done": False, "secs": 0.0, "painted": False,
-                      "who": [who]}
+                      "who": [who], "sub": True}
         m[key] = rid
         self.signals.message_tab.emit(str(rid), "tool_usage", tab or "")
         return rid
@@ -15004,7 +15014,7 @@ enabled = true
         at.append(round(time.time() - rec.get("t0", time.time()), 2))
         lines.append((datetime.now().strftime("%H:%M:%S"), kind, text))
 
-    def _sub_tu_line(self, sid, kind, text):
+    def _sub_tu_line(self, sid, kind, text, more=""):
         rid = self._sub_tu(sid)
         rec = self._tu_store().get(rid)
         if rec is None:
@@ -15018,7 +15028,7 @@ enabled = true
             rec["errors"] = int(rec.get("errors", 0)) + 1
         else:
             kind = "system"
-        self._tu_put(rec, kind, text)
+        self._tu_put(rec, kind, text, more)
         self.signals.message_tab.emit(str(rid), "tool_usage", rec.get("tab") or "")
 
     def _sub_tu_end(self, sid, failed=False, error=""):
@@ -15155,6 +15165,7 @@ enabled = true
         rec = self._tu_store().get(rid)
         if rec is None:
             return
+        self._ran_poke(tab_id)
         painted = rec.get("painted", True)
         if tab_id == self._active_tab_id:
             sb = self.chat_display.verticalScrollBar()
@@ -15236,6 +15247,10 @@ enabled = true
     @staticmethod
     def _tu_for_save(rec):
         out = {k: v for k, v in rec.items() if k not in ("open", "more")}
+        lines = rec.get("lines") or []
+        out["more"] = {str(i): (v if turn_steps._CALL.match(str(lines[i][2])) else v[:TU_BACK_SAVED])
+                       for i, v in (rec.get("more") or {}).items()
+                       if i < len(lines) and not str(lines[i][1]).startswith("thought")}
         out["lines"] = [(ts, kind, "" if str(kind).startswith("thought") else text)
                         for ts, kind, text in (rec.get("lines") or [])]
         return out
@@ -15272,6 +15287,84 @@ enabled = true
         shown = getattr(self, "_tu_shown", 0)
         if shown:
             self._collapse_tool_usage(shown)
+
+    def _ran_calls(self, tab_id):
+        import fed_agent
+        import ran
+        ctx = self._chat_ctxs.get(tab_id)
+        return ran.gather(getattr(ctx, "history", None) or [],
+                          {k: v for k, v in self._tu_store().items() if v.get("tab") == tab_id},
+                          lambda m: "" if str(m.get("content") or "").lstrip().startswith(
+                              self._LOOP_USER_PREFIXES) else fed_agent.user_said(m))
+
+    def _ran_open(self, rid=0):
+        if self.ran_view is None:
+            from ran_view import RanView
+            self.ran_view = RanView(lambda: list(self._research_models().items()))
+            self.ran_view.closed.connect(self._ran_close)
+            self.ran_view.evaluate.connect(self._ran_evaluate)
+            self._ran_wait = QTimer(self)
+            self._ran_wait.setSingleShot(True)
+            self._ran_wait.setInterval(800)
+            self._ran_wait.timeout.connect(self._ran_fill)
+            self.tabs.currentChanged.connect(self._ran_left)
+        self._ran_fill(self._active_tab_id)
+        if self.tabs.indexOf(self.ran_view) < 0:
+            self.tabs.insertTab(1, self.ran_view, t("ran.open"))
+            self.nav.as_page(self.ran_view, self._chat_page_widget)
+        self.tabs.setCurrentWidget(self.ran_view)
+        if rid:
+            self.ran_view.go_to(rid)
+
+    def _ran_fill(self, tab_id=""):
+        tab_id = tab_id or self.ran_view.tab
+        self.ran_view.show_calls(tab_id, t("ran.heading", title=(self._tab_by_id(tab_id) or {}).get("title") or ""),
+                                 self._ran_calls(tab_id))
+
+    def _ran_poke(self, tab_id):
+        v = self.ran_view
+        if v is not None and v.tab == tab_id and v.isVisible() and not self._ran_wait.isActive():
+            self._ran_wait.start()
+
+    def _ran_close(self):
+        self.tabs.setCurrentWidget(self._chat_page_widget)
+
+    def _ran_left(self, _i):
+        i = self.tabs.indexOf(self.ran_view)
+        if i >= 0 and self.tabs.currentWidget() is not self.ran_view:
+            QTimer.singleShot(0, lambda: self.tabs.removeTab(self.tabs.indexOf(self.ran_view))
+                              if self.tabs.currentWidget() is not self.ran_view
+                              and self.tabs.indexOf(self.ran_view) >= 0 else None)
+
+    def _ran_evaluate(self, text, question, n, model):
+        src = self._chat_ctxs.get(self.ran_view.tab)
+        title = (self._tab_by_id(self.ran_view.tab) or {}).get("title") or ""
+        fence = getattr(src, "fence", None)
+        import hoplita_fence
+        facts = [t("ran.e_project", folder=src.code_project)] if getattr(src, "code_project", "") else []
+        if fence:
+            facts.append(t("ran.e_fence", folders=", ".join(hoplita_fence.with_project(
+                fence, getattr(src, "code_project", "") or "").get("write") or [])))
+
+        def tools():
+            r = requests.get(f"{self._mcp_url}/firewall", timeout=10).json()
+            return list(r.get("all_tools") or [])
+
+        def go(names):
+            if not isinstance(names, list) or not names:
+                self.add_message(t("tools.mcp_unavailable"), "error")
+                return
+            tid = self._make_local_tab(t("ran.e_title", title=title), switch=False)
+            ctx = self._chat_ctxs[tid]
+            ctx.model_override, ctx.fence, ctx.blocked_tools = model, None, set(names)
+            ctx.no_log = bool(getattr(src, "no_log", False))
+            ctx.local_only = bool(getattr(src, "local_only", False))
+            self._nav_to_chat()
+            self._switch_chat_tab(tid)
+            msg = "\n".join(["[File what-it-ran.txt]", t("ran.e_intro", n=n), *facts, "", text]) \
+                + "\n\n---\n\n" + question
+            self._run_queued_in_tab(tid, (msg, []), shown=t("ran.e_shown", question=question, n=n, title=title))
+        self._bg(tools, go)
 
     def _tu_full_toggle(self):
         self._tu_set_full(not getattr(self, "_tu_full", False))
@@ -15330,6 +15423,7 @@ enabled = true
             rec["done"] = True
             rec["lines"] = [tuple(x) for x in (rec.get("lines") or [])
                             if isinstance(x, (list, tuple)) and len(x) == 3]
+            rec["more"] = {int(i): str(v) for i, v in (rec.get("more") or {}).items() if str(i).isdigit()}
             store[rid] = rec
 
     def _chat_anchor_event(self, event):
@@ -19808,7 +19902,7 @@ enabled = true
             return
         if et == "sub_line":
             self._sub_tu_line(str(ev.get("id") or "?"), str(ev.get("kind") or "result"),
-                              str(ev.get("text") or ""))
+                              str(ev.get("text") or ""), str(ev.get("more") or ""))
             return
         if et == "subtask_start":
             self._sub_tu(str(ev.get("id") or "?"), model=str(ev.get("model") or ""),
@@ -20737,7 +20831,7 @@ enabled = true
                                 t("chat.agentic_tools",
                                   n=ev.get("tools", 0), max=max_iterations))
                             _carried = ev.get("carried")
-                            if isinstance(_carried, list):
+                            if isinstance(_carried, list) and set(_carried) - {"intent"}:
                                 _miss = [n_ for n_ in ("plan_and_orchestrate", "intent")
                                          if n_ not in _carried]
                                 if _miss:
@@ -20992,7 +21086,8 @@ enabled = true
                             "intent", "plan_and_orchestrate", "call_council"):
                         tool_idx += 1
                         name = ev.get("tool", "")
-                        self.thread_msg(f"  {tool_idx}. {name}({ev.get('args_preview') or ''})")
+                        self.thread_msg(f"  {tool_idx}. {name}({ev.get('args_preview') or ''})",
+                                        more=ev.get("args_whole") or "")
                         self.thread_msg(f"🔗 MCP ⟲ {name}", "system")
                         self._machine_emit("call", tool=name, args=str(ev.get("args_preview") or "")[:200])
                         self._tu_tools()

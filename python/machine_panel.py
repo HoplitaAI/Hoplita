@@ -3,8 +3,11 @@ import os
 import time
 
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtWidgets import QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+import kit
+from hoplita_i18n import t
 
 _PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "machine_panel", "index.html")
@@ -123,6 +126,7 @@ def apply_event(st, ev, now=None):
 
 class MachinePanel(QWidget):
     _state_sig = pyqtSignal(str)
+    ran = pyqtSignal()
 
     def __init__(self, parent=None):
         if not os.path.isfile(_PAGE):
@@ -133,7 +137,12 @@ class MachinePanel(QWidget):
         self.view = QWebEngineView()
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.view.page().setBackgroundColor(Qt.GlobalColor.transparent)
-        lay.addWidget(self.view)
+        lay.addWidget(self.view, 1)
+        foot = QHBoxLayout()
+        foot.setContentsMargins(6, 2, 14, 8)
+        self.ran_button = kit.button(t("ran.open"), icon="tab_terminal", tip=t("ran.open_tip"), slot=self.ran.emit)
+        foot.addWidget(self.ran_button)
+        lay.addLayout(foot)
         self._ready = False
         self._labels = None
         self._state = None

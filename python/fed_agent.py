@@ -809,7 +809,7 @@ def _tools_as_openai(allowed=None, expanded=None):
                 },
             },
         })
-    if exp is not None:
+    if exp is not None and (keep is None or keep - {"intent"}):
         out.append(USE_TOOL)
     return out
 
@@ -1257,6 +1257,13 @@ def _unseen_pictures(tool_trace):
                 continue
             pending += [str(x) for x in (d.get("must_look") or []) if x]
     return pending
+
+
+ARGS_WHOLE = 20000
+
+
+def args_whole(args):
+    return json.dumps(args, ensure_ascii=False, default=str)[:ARGS_WHOLE]
 
 
 def args_preview(args, limit=120):
@@ -3443,7 +3450,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                   "background": _job["id"]})
                         else:
                             emit({"event": "tool_call", "tool": name,
-                                  "args_preview": args_preview(args),
+                                  "args_preview": args_preview(args), "args_whole": args_whole(args),
                                   "background": _job["id"]})
                         result = json.dumps(
                             {"started": True, "job_id": _job["id"], "tool": name,
@@ -3492,7 +3499,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                 "iterations": iteration}
                 else:
                     emit({"event": "tool_call", "tool": name,
-                          "args_preview": args_preview(args)})
+                          "args_preview": args_preview(args), "args_whole": args_whole(args)})
                     _tool_emit.fn = emit
                     _tool_emit.tail = _conversation_tail(messages)[-8:]
                     _tool_emit.messages = messages

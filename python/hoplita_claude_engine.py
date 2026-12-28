@@ -388,6 +388,7 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
                         emit({"event": "intent", "items": items})
                     emit({"event": "tool_call", "tool": b.name,
                           "args_preview": _preview(b.input, 240),
+                          "args_whole": _preview(b.input, 20000),
                           "subagent": m.parent_tool_use_id or ""})
             return
         if isinstance(m, S.UserMessage):

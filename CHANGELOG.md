@@ -2,6 +2,11 @@
 
 ## Changelog — December 2026
 
+**What it ran**
+- **New**: every command and tool of a conversation on one page, by program and by family, each command taken apart so it can be read. Search them, tick a family or single ones, copy them, or have another model evaluate them in a tab of its own with no tools. The button is beside the chat, and it works with conversations of other days. See [WINDOW.md](docs/WINDOW.md#what-it-ran).
+- **Fixed**: a turn's panel and its saved copy kept only the beginning of a long command run by a sub-agent or by the server. They keep it whole.
+- **Fixed**: with several tabs at work, a saved conversation lost the steps of its older turns: the sixty kept were the newest of all the tabs, not of each.
+
 **Several models at work in one conversation**
 - **New**: with other models in a conversation (`/add`), `@name` no longer waits for the others. Give one a long job and go on with another: each works in parallel and signs its answer when it has it, knowing who else is at work and on what. Write to a busy one and it reads it on the way; its button in the strip stops only that one. See [TEAM.md](docs/TEAM.md).
 - **Fixed**: in a tab you were not looking at, a message queued for the models of the conversation was answered by the tab's own model alone.

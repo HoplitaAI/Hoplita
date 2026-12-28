@@ -447,6 +447,7 @@ class TurnView(QWidget):
     closed = pyqtSignal()
     full_toggled = pyqtSignal()
     save_chain = pyqtSignal(str)
+    ran = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -474,6 +475,9 @@ class TurnView(QWidget):
         self.full_button = kit.button(t("tu.widen"), "quiet", px=30, slot=self.full_toggled.emit)
         self.close_button = kit.button("", "quiet", icon="close", px=30, tip=t("tu.close"),
                                        slot=self.closed.emit)
+        self.ran_button = kit.button(t("ran.open"), "quiet", px=30, tip=t("ran.open_tip"),
+                                     slot=lambda: self.ran.emit(self._rid))
+        head.addWidget(self.ran_button, 0, Qt.AlignmentFlag.AlignTop)
         head.addWidget(self.full_button, 0, Qt.AlignmentFlag.AlignTop)
         head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
         head.addSpacing(4)

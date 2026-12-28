@@ -51,10 +51,20 @@ def known_types():
     return set(_rules)
 
 
+def _without_the_whole_call(payload):
+    if not isinstance(payload, dict) or "event" not in payload:
+        return payload
+    out = {k: v for k, v in payload.items() if k != "args_whole"}
+    if isinstance(out.get("orch"), dict) and "more" in out["orch"]:
+        out["orch"] = {k: v for k, v in out["orch"].items() if k != "more"}
+    return out
+
+
 def seal(to, to_pub, rtype, payload, rid="", meta=None):
     if rtype not in _rules:
         raise ValueError(f"no inbound rule for envelope type {rtype!r}")
     me, my_priv, _pub = _ctx["identity"]()
+    payload = _without_the_whole_call(payload)
     env = crypto.make_envelope(rtype, payload, frm=me, to=to, rid=rid, meta=meta)
     return crypto.box_for(my_priv, to_pub, env)
 

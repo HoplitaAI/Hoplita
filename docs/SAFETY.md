@@ -102,6 +102,12 @@ menu reads *🔒 This tab's commands are fenced…* while it holds; the same ent
 changes it or takes it off. Details in [CONFIG.md](CONFIG.md), «The fence of a tab's
 commands».
 
+### Going over what was run
+
+[**What it ran**](WINDOW.md#what-it-ran) lists every command of a conversation, by
+program, and hands the ones you tick to another model to judge: whether any was
+dangerous, sent data out, or went beyond what you asked.
+
 ## Encrypted vault
 
 - **SQLCipher**: one encrypted database, `hoplita.db` in the HOPLITA data folder,
