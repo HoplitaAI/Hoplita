@@ -2,6 +2,11 @@
 
 ## Changelog — December 2026
 
+**Permissions while a turn works**
+- **Fixed**: a tool opened or closed, in a tab or in general, now holds for the turn that is already working and for its sub-agents. They kept what they had started with, and the model was never told: now it is, and it uses the tool from its next step. The tab's fence follows too.
+- **Fixed**: a plan's sub-agents could not use the conversation's terminals when the tab had a project in git open, nor what the tab opened when their role did not include the shell.
+- **Fixed**: an agent that tried to tell or look at a child on another machine without a card was answered that nobody had that name. It is told how to ask it, and `agents_lookup` finds it by its name.
+
 **Children say which version they run**
 - **New**: each child's row in Contacts has its version, and whether it is behind this window. *Update it* now says how it goes and how it ends (from which version to which, or why it failed, with what the install printed), there and in the chat.
 

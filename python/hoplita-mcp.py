@@ -4566,15 +4566,15 @@ def _no_terminal():
 
 
 def _turn_fence():
-    f = getattr(_TURN_SESSION, "fence", None)
-    if f:
-        return f
     tid = _turn_id_here()
     while tid:
         snap = _TURN_SNAPSHOTS.get(tid)
         if snap is not None:
             return snap.get("fence") or None
         tid = tid.rsplit("~", 1)[0] if "~" in tid else ""
+    f = getattr(_TURN_SESSION, "fence", None)
+    if f:
+        return f
     jid = getattr(hoplita_background.CURRENT, "job", "") or ""
     if jid:
         job = hoplita_background._JOBS.get(jid) or {}
@@ -7218,6 +7218,32 @@ def _fence_with_project(fence, project):
     return fence
 
 
+class TurnPolicy:
+
+    def __init__(self, blocked=(), opened=(), ids=(), fixed=()):
+        self.ids = frozenset(i for i in ((x or "").strip() for x in ids) if i)
+        self.fixed = frozenset(fixed)
+        self.set(blocked, opened)
+
+    def set(self, blocked, opened):
+        if blocked is not None:
+            self.blocked = frozenset(str(n) for n in blocked if n) | self.fixed
+        self.opened = frozenset(str(n) for n in (opened or ()) if n)
+
+
+def _live_tab_policy(ids, blocked, opened, fence):
+    ids = {(x or "").strip() for x in ids} - {""}
+    with _AGENT_TURNS_LOCK:
+        live = [(tid, f["policy"]) for tid, f in _AGENT_TURN_FACTS.items()
+                if f.get("policy") is not None and f["policy"].ids & ids]
+    for tid, policy in live:
+        policy.set(blocked, opened)
+        snap = _TURN_SNAPSHOTS.get(tid)
+        if snap is not None:
+            snap.update(fence=fence, opened=policy.opened)
+    return len(live)
+
+
 def _file_tab_policy(ids, fence, opened):
     opened = frozenset(str(n) for n in (opened or ()) if n)
     for i in filter(None, ((x or "").strip() for x in ids)):
@@ -9801,7 +9827,7 @@ _SUB_APPLY_LOCK = threading.Lock()
 _SUB_IDENT = _GIT_PRIVATE
 _SUB_COPY_MAX = 20 * 1024 * 1024
 _SUB_SCREEN_TOOLS = ("sticky_note", "render_html", "dashboard_render", "canvas_undo",
-                     "canvas_see", "canvas_eval", "alert")
+                     "canvas_see", "canvas_eval", "alert") + WINDOW_TOOLS
 
 
 def _git_full(args, cwd):
@@ -14660,6 +14686,7 @@ class TabPolicyReq(BaseModel):
     tab: str
     conv: str = ""
     opened: list = []
+    blocked: list | None = None
     fence: dict | None = None
     code_project: str = ""
 
@@ -15546,15 +15573,15 @@ def _unavailable_tools():
 
 
 def _turn_opened():
-    o = getattr(_TURN_SESSION, "opened", None)
-    if o:
-        return o
     tid = _turn_id_here()
     while tid:
         snap = _TURN_SNAPSHOTS.get(tid)
         if snap is not None:
             return snap.get("opened") or ()
         tid = tid.rsplit("~", 1)[0] if "~" in tid else ""
+    o = getattr(_TURN_SESSION, "opened", None)
+    if o:
+        return o
     return _job_opened(getattr(hoplita_background.CURRENT, "job", "") or "")
 
 
@@ -15581,21 +15608,20 @@ def _allowed_tools(opened=None):
     return {k: v for k, v in TOOLS.items() if k not in _unav and not _is_off(k, (), opened)}
 
 
-def _turn_tool_policy(tab_blocked=(), local_only=False, opened=()):
+def _turn_tool_policy(tab_blocked=(), local_only=False, opened=(), policy=None):
     _await_external()
-    tab = frozenset(str(n) for n in (tab_blocked or ()) if n)
-    opened = frozenset(str(n) for n in (opened or ()) if n)
+    live = policy or TurnPolicy(tab_blocked, opened)
 
     def is_blocked(name):
-        return _is_off(name, tab, opened)
+        return _is_off(name, live.blocked, live.opened)
 
-    if local_only:
-        allowed = {n for n in _local_only_toolset(opened) if not is_blocked(n)}
-    elif tab or opened:
-        allowed = {n for n in _allowed_tools(opened) if not is_blocked(n)}
-    else:
-        allowed = None
-    return is_blocked, allowed
+    def allowed():
+        if local_only:
+            return {n for n in _local_only_toolset(live.opened) if not is_blocked(n)}
+        if live.blocked or live.opened:
+            return {n for n in _allowed_tools(live.opened) if not is_blocked(n)}
+        return None
+    return is_blocked, (allowed if policy is not None else allowed())
 
 
 def _save_firewall():
@@ -15638,8 +15664,9 @@ def set_firewall(req: FirewallReq):
 
 @app.post("/agent/tab_policy")
 def set_tab_policy(req: TabPolicyReq):
-    _file_tab_policy((req.tab, req.conv), _fence_with_project(req.fence, req.code_project), req.opened)
-    return {"ok": True}
+    fence = _fence_with_project(req.fence, req.code_project)
+    _file_tab_policy((req.tab, req.conv), fence, req.opened)
+    return {"ok": True, "live": _live_tab_policy((req.tab, req.conv), req.blocked, req.opened, fence)}
 
 
 @app.get("/tools")
@@ -16053,9 +16080,45 @@ def tool_search_working_memory(query, title="", regex=False, context=1, k=5):
                          "start_line, end_line) around a passage's lines"}
 
 
+def _elsewhere(who):
+    import fed_family
+    low = re.sub(r"^(child|friend):", "", str(who or "").strip().lower())
+    if not low:
+        return None
+    names = set(fed_family.others())
+    if low not in {n.lower() for n in names}:
+        names |= {n.split(":", 1)[-1] for n in _orch_remote_targets()}
+        try:
+            names |= {p["name"] for p in hoplita_children.load_all()}
+        except Exception as e:
+            print(f"[AGENTS] the local children were not looked at: {e}", file=sys.stderr)
+    hit = [n for n in names if n.lower() == low] or [n for n in names if low in n.lower()]
+    return hit[0] if len(hit) == 1 else None
+
+
+def _which(turn, agent):
+    import fed_family
+    if agent in fed_family.others():
+        return None, agent
+    who = siblings.behind(turn, agent)
+    return who, None if who else _elsewhere(agent)
+
+
+def _ask_it(handle):
+    return {"error": f"'{handle}' is not one of the agents at work on this machine: ask it "
+                     f"with fed_ask_agent(handle='{handle}', message=…)"}
+
+
 def tool_sibling_agents(agent="", turn=""):
     tid = turn or _turn_id_here()
-    return siblings.look(tid, agent) if (agent or "").strip() else siblings.others(tid)
+    if not (agent or "").strip():
+        out = siblings.others(tid)
+        if out.get("agents") == []:
+            out["note"] = "nobody else is at work on this machine; agents_lookup finds the agents on others"
+        return out
+    out = siblings.look(tid, agent)
+    far = _elsewhere(agent) if out.get("error") else None
+    return _ask_it(far) if far else out
 
 
 _LOOKUP_NAMES = 6000
@@ -16069,6 +16132,12 @@ def tool_agents_lookup(query, turn=""):
     far = fed_family.others()
     rows = [{"agent": h, "for": c, "where": "another machine",
              "reach": f"fed_ask_agent(handle='{h}', message=…)"} for h, c in far.items()]
+    if not fed_tools.my_owner():
+        for kind, h in (n.split(":", 1) for n in _orch_remote_targets()):
+            if h not in far:
+                rows.append({"agent": h, "for": "", "reach": f"fed_ask_agent(handle='{h}', message=…)",
+                             "where": "another machine, a child with no card" if kind == "child"
+                             else "another person's agent"})
     try:
         rows += [{"agent": p["name"], "for": p.get("role") or "", "where": "here, a local child",
                   "reach": f"fed_ask_agent(handle='{p['name']}', message=…)"}
@@ -16109,22 +16178,24 @@ def tool_agents_lookup(query, turn=""):
 
 def tool_sibling_tell(agent, text, turn=""):
     import fed_agent
-    import fed_family
-    if agent in fed_family.others():
-        return {"error": f"'{agent}' is on another machine: ask it with fed_ask_agent(handle='{agent}', message=…)"}
-    return siblings.tell(turn or _turn_id_here(), agent, text,
+    tid = turn or _turn_id_here()
+    _here, far = _which(tid, agent)
+    if far:
+        return _ask_it(far)
+    return siblings.tell(tid, agent, text,
                          lambda turn, msg: fed_agent.inject(turn, msg, kind="agent"))
 
 
 def tool_sibling_search(agent, query, regex=False, turn=""):
     if not (query or "").strip():
         return {"error": "query is empty: say what to look for"}
-    import fed_family
-    if agent in fed_family.others():
-        got = fed_family.passed_with(agent, query)
-        return {"agent": agent, "results": got, "count": len(got),
-                "note": "what passed between it and your agents; what else it knows, ask it with fed_ask_agent"}
-    who = siblings.behind(turn or _turn_id_here(), agent)
+    who, far = _which(turn or _turn_id_here(), agent)
+    if far:
+        import fed_family
+        got = fed_family.passed_with(far, query)
+        return {"agent": far, "results": got, "count": len(got),
+                "note": "what passed between it and your agents; what else it knows, ask it with "
+                        f"fed_ask_agent(handle='{far}', message=…)"}
     if not who:
         return {"error": "no single agent by that name; list them for their ids"}
     docs = []
@@ -16699,7 +16770,7 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
     except Exception:
         _card = ""
     _blocked, allowed = _sub_agent_wall(
-        ctx, set(_profile_tool_names(profile, terminal, opened=ctx.opened)))
+        ctx, lambda: _profile_tool_names(profile, terminal, opened=ctx.opened))
 
     def emit(ev):
         et = ev.get("event")
@@ -16734,7 +16805,7 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
         _me, heard, getattr(ctx, "blocked", ()))
     try:
         r = _ce.run_turn(prompt, heard, ctx.cancel, cwd=_cwd,
-                         door_blocked=lambda d: d not in allowed, model=model,
+                         door_blocked=lambda d: d not in allowed(), model=model,
                          tools=_sib_tools, after_tool=_sib_after,
                          system_append=_sib_about)
     finally:
@@ -16745,15 +16816,15 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
 
 
 def _sub_agent_wall(ctx, names):
-    tab = ctx.blocked
     lock = bool(getattr(ctx, "local_only", False))
 
     barred = getattr(ctx, "barred", ())
 
     def is_blocked(n):
-        return _is_off(n, tab, ctx.opened) or n in barred or (lock and n.startswith("fed_"))
-    allowed = {n for n in names if not is_blocked(n)}
-    return is_blocked, allowed
+        return _is_off(n, ctx.blocked, ctx.opened) or n in barred or (lock and n.startswith("fed_"))
+    if callable(names):
+        return is_blocked, lambda: {n for n in names() if not is_blocked(n)}
+    return is_blocked, {n for n in names if not is_blocked(n)}
 
 
 _MEMORY_WRITE_TOOLS = frozenset(("add_note", "update_note", "add_task",
@@ -17693,6 +17764,8 @@ def _profile_tool_names(profile, terminal=False, may_orchestrate=False, opened=N
         names -= _SUBAGENT_SHARED_SURFACE_TOOLS
     names |= (_ALWAYS_IN_PROFILE & _all)
     if names - _ALWAYS_IN_PROFILE:
+        names |= ((set(opened or ()) & _all) - _SUBAGENT_BANNED_TOOLS
+                  - _SUBAGENT_SHARED_SURFACE_TOOLS)
         names |= ((_BACKGROUND_IN_PROFILE | _RETRIEVAL_IN_PROFILE | _SIBLINGS_IN_PROFILE
                    | _SHELF_IN_PROFILE) & _all)
     return names
@@ -17751,17 +17824,24 @@ def _council_pool():
 
 class OrchestrationCtx:
 
+    @property
+    def blocked(self):
+        return self.policy.blocked
+
+    @property
+    def opened(self):
+        return self.policy.opened
+
     def __init__(self, emit=None, cancel=None, delegate=None, delegate_names=(),
                  endpoint=None, ack_mode="", unattended=False, turn_id="",
                  code_project="", blocked=(), local_only=False, remote=False, peer="",
-                 opened=()):
+                 opened=(), policy=None):
         self.emit = emit or (lambda ev: None)
         self.remote = bool(remote)
         self.barred = _private_from(peer) if peer else frozenset()
         self.local_only = _turn_local_only(local_only, code_project)
-        self.blocked = frozenset(str(n) for n in (blocked or ()) if n)
-        self.opened = (frozenset() if remote else
-                       frozenset(str(n) for n in (opened or ()) if n))
+        self.policy = ((None if remote else policy)
+                       or TurnPolicy(blocked, () if remote else opened))
         self.cancel = cancel or (lambda: False)
         self.delegate = delegate
         self.delegate_names = tuple(delegate_names or ())
@@ -18161,12 +18241,13 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
         _deleg_names = _SUB_SCREEN_TOOLS if ctx.delegate_names else ()
     _has_conv = bool(_turn_messages_of(
         (getattr(ctx, "turn_id", "") or "").strip()))
-    _names = set(tool_names if tool_names is not None
-                 else _profile_tool_names(profile, terminal, opened=ctx.opened))
-    if not _has_conv:
-        _names.discard("search_conversation")
-    if seat:
-        _names -= _SIBLINGS_IN_PROFILE
+
+    def _names():
+        out = set(tool_names() if callable(tool_names) else tool_names if tool_names is not None
+                  else _profile_tool_names(profile, terminal, opened=ctx.opened))
+        if not _has_conv:
+            out.discard("search_conversation")
+        return out - _SIBLINGS_IN_PROFILE if seat else out
     _brief = bool(_has_conv and not messages)
     _code = (getattr(ctx, "code_project", "") or "").strip() if code_mode else ""
     _me = f"{ctx.turn_id}~{sid}"
@@ -18257,8 +18338,7 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
             delegate_names=_CANVAS_TOOLS + ("alert",),
             endpoint=ctx.endpoint, ack_mode=ctx.ack_mode,
             unattended=ctx.unattended, turn_id=ctx.turn_id,
-            code_project=ctx.code_project, blocked=ctx.blocked,
-            opened=ctx.opened,
+            code_project=ctx.code_project, policy=ctx.policy,
             local_only=ctx.local_only, remote=getattr(ctx, "remote", False))
     msgs = ([{"role": "system", "content": hoplita_children.system_block(pack)
               + "\n\n" + _tr("prompts.background")}]
@@ -18296,7 +18376,7 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
         out = _subagent_local(message, None, pack.get("model", ""), ctx,
                               sid, terminal=terminal, messages=msgs,
                               given=given, event_sink=event_sink,
-                              tool_names=_pack_tool_names(pack, terminal, opened=ctx.opened))
+                              tool_names=lambda: _pack_tool_names(pack, terminal, opened=ctx.opened))
         return out
     finally:
         _failed = not out or out.startswith("[sub-agent error")
@@ -18378,7 +18458,9 @@ def tool_plan_and_orchestrate(task, solo_single=False):
                 prompt = (f"{prompt}\n\n[You work in {_sub_path}, a git worktree of the "
                           f"project made for this sub-task: read, edit and run there. "
                           f"The project's folder {_st['root']} is shared with the other "
-                          f"sub-tasks; your changes reach it when you finish.]")
+                          f"sub-tasks; your changes reach it when you finish. The "
+                          f"conversation's terminals (terminal_*) are not in it: work on "
+                          f"the project in one starts with a cd there.]")
             try:
                 if _eng:
                     out = _subagent_engine(prompt, profile, _eng_model, ctx, terminal,
@@ -18886,9 +18968,9 @@ def agent_turn(req: AgentTurnReq):
 
 
 def _agent_turn_events(req):
-    if not req.window:
-        req.blocked_tools = list(req.blocked_tools or []) + [
-            n for n in WINDOW_TOOLS if n not in (req.blocked_tools or [])]
+    policy = TurnPolicy(req.blocked_tools or (), req.opened_tools,
+                        ids=(req.session, req.session_uuid),
+                        fixed=() if req.window else WINDOW_TOOLS)
     import fed_agent
 
     turn_id = req.turn_id or uuid.uuid4().hex[:12]
@@ -18940,7 +19022,7 @@ def _agent_turn_events(req):
     if (req.engine or "").strip() == "claude_code":
         def _engine_scoped():
             with hoplita_kill.enter(turn_id):
-                _engine_turn_worker(req, turn_id, events.put, cancel_ev, _said)
+                _engine_turn_worker(req, turn_id, events.put, cancel_ev, _said, policy)
         threading.Thread(target=_engine_scoped,
                          daemon=True, name=f"engine-turn-{turn_id}").start()
         return _turn_stream(req, events, turn_id, cancel_ev, _said)
@@ -18987,9 +19069,7 @@ def _agent_turn_events(req):
                 == ((ep.get("model") or _resolve_endpoint("API")[2]) or "").strip())
 
     _turn_is_blocked, _turn_allowed = _turn_tool_policy(
-        req.blocked_tools,
-        local_only=_turn_local_only(req.local_only, req.code_project),
-        opened=req.opened_tools)
+        local_only=_turn_local_only(req.local_only, req.code_project), policy=policy)
     if req.compact:
         _turn_is_blocked = lambda _n: True
 
@@ -19039,13 +19119,11 @@ def _agent_turn_events(req):
         delegate_names=tuple(req.delegate),
         endpoint=ep, ack_mode=req.ack_mode,
         unattended=req.unattended, turn_id=turn_id,
-        code_project=req.code_project, blocked=req.blocked_tools,
-        opened=req.opened_tools, local_only=req.local_only)
+        code_project=req.code_project, policy=policy, local_only=req.local_only)
     with _AGENT_TURNS_LOCK:
         _AGENT_TURN_FACTS[turn_id] = {
             "endpoint": ep, "unattended": req.unattended,
-            "code_project": req.code_project, "blocked": req.blocked_tools,
-            "opened": req.opened_tools,
+            "code_project": req.code_project, "policy": policy,
             "local_only": req.local_only}
 
     def _worker():
@@ -19167,7 +19245,7 @@ def _agent_turn_events(req):
                     _p(ev)
                 _sense = _ProjectSense(req.code_project, _put_with_sent)
                 _after = lambda n, a, r: (_sense(n, a, r) or "") + _sibling_touch(
-                    turn_id, n, a, _sense.root, req.blocked_tools, result=r)
+                    turn_id, n, a, _sense.root, policy.blocked, result=r)
                 _res = fed_agent.run_agentic_turn(
                     user_message=req.message, history=req.history,
                     system=req.system, max_iterations=req.max_iterations,
@@ -19187,7 +19265,7 @@ def _agent_turn_events(req):
                     goal=req.goal, verify_goal=req.verify_goal,
                     escalate=_build_escalator(ep),
                     qa_self=_qa_self,
-                    council=_council_available(_turn_is_blocked, _turn_allowed,
+                    council=_council_available(_turn_is_blocked, _turn_allowed(),
                                                ep),
                     qa_max_rounds=(CONFIG.getint("CHAT", "qa_max_rounds",
                                                  fallback=2) if CONFIG else 2))
@@ -19363,7 +19441,7 @@ def _engine_memory_tools():
     return out
 
 
-def _engine_turn_worker(req, turn_id, emit, cancel_ev, said):
+def _engine_turn_worker(req, turn_id, emit, cancel_ev, said, policy):
     import hoplita_claude_engine as _ce
 
     def put(ev):
@@ -19380,19 +19458,18 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said):
              "error": "the Claude Code engine is not installed "
                       "(POST /agent/engine/claude/install)."})
         return
-    _blocked = set(req.blocked_tools or [])
     _set_turn_session(req.session_uuid or "", req.code_project or "",
                       conv=req.session or "", fence=req.fence,
                       opened=req.opened_tools)
     try:
         _top, _tail = _engine_memory(said or "", (req.code_project or "").strip())
         _sib_tools, _sib_after, _sib_mail, _sib_about = _sibling_engine(
-            turn_id, put, _blocked, conv=req.session or req.session_uuid or "")
+            turn_id, put, policy.blocked, conv=req.session or req.session_uuid or "")
         _said = "\n\n".join(x for x in (_tail, _sib_mail, said or "") if x)
         r = _ce.run_turn(_said, put, cancel_ev.is_set,
                          cwd=(req.code_project or "").strip(),
                          session_id=(req.engine_session or "").strip(),
-                         door_blocked=lambda d: _is_off(d, _blocked, req.opened_tools),
+                         door_blocked=lambda d: _is_off(d, policy.blocked, policy.opened),
                          system_append="\n\n".join(x for x in (_top, _sib_about) if x),
                          model=(req.engine_model or "").strip(),
                          tools=_engine_memory_tools() + _sib_tools,

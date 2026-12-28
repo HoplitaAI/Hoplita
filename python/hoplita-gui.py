@@ -3901,8 +3901,9 @@ class ChatAssistantWindow(QMainWindow):
         if ctx is None:
             return
         url = self._tab_url(ctx)
-        body = {"tab": tab_id, "conv": getattr(ctx, "session_uuid", None) or "",
-                "opened": sorted(ctx.opened_tools), "fence": ctx.fence or None,
+        body = {"tab": getattr(ctx, "sync_id", "") or tab_id,
+                "conv": getattr(ctx, "session_uuid", None) or "",
+                "opened": sorted(ctx.opened_tools), "blocked": sorted(ctx.blocked_tools), "fence": ctx.fence or None,
                 "code_project": getattr(ctx, "code_project", "") or ""}
 
         def tell():

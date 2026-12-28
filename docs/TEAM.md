@@ -119,7 +119,8 @@ Give each child on another machine a card, in one sentence: «the network is
 yours: routes, rules and traffic». From then on each one finds whom to ask for
 what it is not, and so does your own chat: it looks the cards up by words
 (`agents_lookup`), «vpn» or «database», the way it looks up its memory. The cards
-are never listed in the conversation, so a hundred agents weigh what three do. The one that reads the post asks the one that runs the network,
+are never listed in the conversation, so a hundred agents weigh what three do. A
+child without a card is found by its name. The one that reads the post asks the one that runs the network,
 gets the answer and goes on, with nobody watching and no plan to write.
 
 Each keeps a record of its own of what it was asked and what it did, and looks

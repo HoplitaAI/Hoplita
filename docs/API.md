@@ -105,6 +105,7 @@ Non-terminal, in no guaranteed order except that `turn_start` is first:
 | `share_consent` | `ack_id`, `turn_id`, `tool`, `args` | The model wants to share, accept, publish, subscribe, add a contact, set a permission, make a child or delete something shared for everybody (`tool` names which, `args` with what). Answer on `POST /agent/plan_ack` with `decision` `run` or `cancel`. Asked every time; on a turn nobody can answer (a job, a request from another machine) the tool is refused without asking. |
 | `config_changed` | `changes` (`[{section, key}]`) | `edit_my_config` wrote `config.ini` and the MCP reloaded it. A face that keeps its own copy of the config re-reads it. |
 | `tools_withheld` | `tools`, `firewall` | `load_tools` asked for a tool this turn may not call, and the name was cut from the request before it left: blocked by the firewall (the global one or the tab's; those names are in `firewall`), or outside THIS turn's allowed set (a sub-agent's profile, or a tool reserved for a terminal sub-task because it owns a shared surface). The model is told so in the tool result itself, with what to do instead — a manual shown while the tool is hidden is how a turn grinds to `loop_broken`. |
+| `tools_changed` | `came`, `went`, `n` | The person opened or closed tools, in the tab or in general, while this turn (or sub-agent) worked. The model is told both lists in a message at the end, and they hold from this round on; the tools and the catalogue above it are not rewritten, so the cached prompt stays. |
 | `intent_open` | `n`, `iterations` | The model was about to answer with `n` items of ITS OWN intent list neither done nor dropped, so it was asked once to close them — finish them, or mark what failed and what no longer applies. Once per turn, never a loop. A plan nobody closes is not a plan. |
 | `intent_chase_ignored` | `iterations` | The reply to the open-list chase did no work — no tool ran, the list did not move — so it was a comment on the notice, not an answer: the answer the chase interrupted stands and the chase pair leaves the transcript. A chase fires only over real work (a list decorating a plain answer is not chased). |
 | `resume_chase_ignored` | `iterations` | The reply to the question put after a mid-turn aside («is the request that started this turn done?») did no work — no tool ran — so it was a comment on the question, not an answer: the answer written before it stands, and the question with its reply leaves the transcript. |
@@ -594,11 +595,14 @@ platform, tools, tool_count, experience_count, notes_cats, cred_sites}`.
 What this machine can do with a tab's commands. `{"ok", "net", "abi", "why"}`: `ok` = it can fence them (Landlock on Linux, Seatbelt on macOS), `net` = a fence can also close the network (macOS; Linux 6.7+, Landlock ABI 4), `abi` = the Landlock version (0 on macOS), `why` = why not. A turn carries the tab's fence as `fence` in `/agent/turn`: `{"write": [folders], "net": bool}`, or null.
 
 ## `POST /agent/tab_policy`
-`{tab, conv, opened: [...], fence, code_project}`: what one tab opens over the
-global firewall and the fence of its commands. The GUI sends it when either
-changes and when a saved tab comes back, so a background job or a watch of that
-tab follows it at its next round without waiting for a turn. Turns carry their
-own (`opened_tools`, `fence`).
+`{tab, conv, opened: [...], blocked: [...], fence, code_project}`: what one tab
+opens over the global firewall, what it blocks on top, and the fence of its
+commands. `tab` is the `session` its turns carry. The GUI sends it when any of
+them changes and when a saved tab comes back: a turn of that tab that is
+working, its sub-agents, and its background jobs and watches follow it from
+their next step. `live` in the answer is how many turns took it. `blocked` left
+out leaves theirs as it was. A turn starts with its own (`opened_tools`,
+`blocked_tools`, `fence`).
 
 ## `GET /firewall` · `POST /firewall`
 `{blocked: [...], off: [...], all_tools: {name: description}}` (`off`: what is off

@@ -30,6 +30,12 @@ passwords are.
   - What is open or blocked only in the tab is written above the list, by name,
     and in the tab's tip. It is saved with the conversation and comes back with
     it; resetting a conversation closes what it had opened
+  - **It holds at once**, here and in the general list: a turn that is already
+    working, and its sub-agents, are told what they have gained or lost and go
+    by it from their next step. No need to stop it and ask again
+  - What you open here reaches every sub-agent of the conversation, whatever
+    role the plan gave it. The terminals too, also when each one works in a
+    git worktree of its own
   - A background job or a watch follows its tab: close the tool in the tab and
     its next round is refused
   - Someone you invite to write in a conversation writes with what that

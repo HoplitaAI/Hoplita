@@ -2271,10 +2271,18 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     record_echoes = 0
     preflight_rejects = 0
 
+    _allowed_now = allowed_tools if callable(allowed_tools) else (lambda _a=allowed_tools: _a)
+    allowed_tools = _allowed_now()
     allowed = None if allowed_tools is None else set(allowed_tools) | {"intent"}
 
     def _is_allowed(name):
-        return allowed is None or name in allowed
+        now = _allowed_now()
+        return now is None or name in now or name == "intent"
+
+    def _in_reach():
+        now = _allowed_now()
+        return {n for n in ((_get_tools() or {}) if now is None else now)
+                if not (callable(is_blocked) and is_blocked(n))}
 
     def _may_here(name):
         return _is_allowed(name) and not (callable(is_blocked) and is_blocked(name))
@@ -2493,6 +2501,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         if _asked_since_progress:
             _sterile_since_ask += 1
 
+    _reach = _in_reach()
     iteration = 0
     while True:
         if _max_iter != iter_baseline:
@@ -2542,6 +2551,21 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 _progress()
             emit({"event": "injected", "message": _msg, "n": iteration,
                   "kind": _kind})
+
+        _now = _in_reach()
+        if _now != _reach:
+            _came, _went = sorted(_now - _reach), sorted(_reach - _now)
+            _reach = _now
+            messages.append(harness_msg(
+                "The person has just changed which tools you may use."
+                + (" You CAN use these from now on, even if one was refused or "
+                   "missing before; load_tools gives their parameters and "
+                   "use_tool runs them: " + ", ".join(_came) + "." if _came else "")
+                + (" No longer available: " + ", ".join(_went) + "." if _went else "")))
+            emit({"event": "tools_changed", "came": _came, "went": _went, "n": iteration})
+            _seen = _SHELF_SHOWN.get((shelf_key or "").strip())
+            if _seen:
+                _seen["names"] = frozenset((_seen["names"] | set(_came)) - set(_went) - set(_seen["hot"]))
 
         if is_cancelled():
             emit({"event": "cancelled", "iterations": iteration,
@@ -3528,8 +3552,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     _got = (json.loads(result) or {}).get("loaded") or []
                 except Exception:
                     _got = []
-                _held = ([g for g in _got if g not in set(allowed_tools)]
-                         if allowed_tools is not None else [])
+                _held = [g for g in _got if not _is_allowed(g)]
                 if _held:
                     result += "\n[HOPLITA] " + _t("tools.withheld",
                                                   names=", ".join(_held))
