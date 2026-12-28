@@ -16,7 +16,7 @@ LAYOUT = {
          ["CHAT.compact_timeout"]),
         ("keeps", ["CHAT.history_transcript", "CHAT.session_inject_context"], []),
         ("review", ["CHAT.qa_review", "CHAT.qa_max_rounds", "CHAT.qa_budget_chars"], []),
-        ("tools", ["CHAT.client_tool_timeout", "CHAT.max_threads"],
+        ("tools", ["CHAT.fence_by_default", "CHAT.client_tool_timeout", "CHAT.max_threads"],
          ["AGENTIC.tool_result_max_chars", "AGENTIC.defer_tool_schemas", "AGENTIC.hot_tools"]),
     ],
     "plans": [

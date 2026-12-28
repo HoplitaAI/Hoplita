@@ -2314,6 +2314,7 @@ class ChatAssistantWindow(QMainWindow):
         load_language(self.config.get("APP", "language", fallback="en"))
         self._watch_config()
         self._chat_ctxs = {"local": ChatCtx("local", t("chat.tab_local"))}
+        self._chat_ctxs["local"].fence = self._new_tab_fence()
         self._ahead = compact_ahead.Ahead()
         self._active_tab_id = "local"
         self._local_tab_seq = 0
@@ -3798,8 +3799,20 @@ class ChatAssistantWindow(QMainWindow):
         had = set(getattr(ctx, "opened_tools", ()) or ())
         self._set_tab_firewall(tab_id, dlg.blocked(), dlg.opened())
         if (ctx.opened_tools - had) & self._SHELL_TOOLS and not had & self._SHELL_TOOLS \
-                and not getattr(ctx, "fence", None):
+                and not getattr(ctx, "fence", None) and self._fence_by_default():
             self._fence_opened_shell(tab_id)
+
+    def _fence_by_default(self):
+        try:
+            return self.config.getboolean("CHAT", "fence_by_default", fallback=False)
+        except Exception:
+            return False
+
+    def _new_tab_fence(self):
+        if not self._fence_by_default():
+            return None
+        import hoplita_fence
+        return {"write": [], "net": True} if hoplita_fence.state()["ok"] else None
 
     _SHELL_TOOLS = frozenset(("run_command", "exec_command", "terminal_type", "terminal_open"))
 
@@ -9415,6 +9428,7 @@ enabled = true
                  else t("chat.tab_local_n", n=self._local_tab_seq + 1))
         ctx = ChatCtx(tid, title)
         ctx.sync_id = sync_id
+        ctx.fence = self._new_tab_fence()
         try:
             ok, d, _ = self._mcp_try("device_info", {}, timeout=10)
             if ok and isinstance(d, dict) and d.get("id"):
@@ -9473,6 +9487,7 @@ enabled = true
         if ctx is not None:
             ctx.title_given = False
             ctx.engine = "claude_code"
+            ctx.fence = None
         self._render_chat_tabs()
         self.add_message(t("claude.tab_born", cli=(st or {}).get("cli") or t("claude.cli_bundled")),
                          "system")
@@ -9541,6 +9556,7 @@ enabled = true
         named = bool(title)
         title = title or t("chat.tab_local_n", n=n + 1)
         self._chat_ctxs[tid] = ChatCtx(tid, title)
+        self._chat_ctxs[tid].fence = self._new_tab_fence()
         self._chat_ctxs[tid].title_given = named
         self._chat_tabs.append({"id": tid, "kind": "local", "peer": None,
                                 "title": title, "history_ref": True})

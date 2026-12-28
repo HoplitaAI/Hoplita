@@ -108,6 +108,7 @@ font_size = 13
 agentic_max_iterations = 20
 client_tool_timeout = 3600
 max_threads = 8
+fence_by_default = false
 terminal_timeout = 300
 
 planner_model =

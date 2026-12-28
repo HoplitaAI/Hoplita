@@ -25,12 +25,6 @@ passwords are.
     general*), ticked here, is open in this conversation and in no other. Keep
     `run_command` closed in general and open it in the one tab that needs it.
     The tab wears 🔑
-  - **The shell opened this way starts fenced**: if the tab had no fence, its
-    commands may write only in its project, the temporary folders and your
-    caches, with the network on ([the fence](#the-fence-of-a-tabs-commands)).
-    Take it off from the tab's menu and it stays off. The chat says so when it
-    was not done: on Windows, which cannot fence, or with something running in
-    one of the tab's terminals, which fencing would end
   - **Blocked only here**: unticked, this conversation does without it. The tab
     wears 🛡
   - What is open or blocked only in the tab is written above the list, by name,
@@ -58,6 +52,14 @@ commands may touch. Right-click a chat tab → *Fence this tab's commands…*:
   (`~/.cache`, `~/.local`, `~/.npm`, `~/.cargo`, `~/go`…) and the terminal.
   Everything else can be read, not written.
 - **Allow the network**: unticked, its commands open no TCP connection.
+
+**By default**: off. *Fence the commands of new tabs*, in the settings under Conversation → Tools
+(`[CHAT] fence_by_default`) makes every new tab start fenced, with no folders
+of its own and the network on, and also a tab in which you open the shell when
+the general firewall closes it. Each tab's menu changes it or takes it off.
+When it cannot be done as you open the shell (the machine cannot fence, or
+something runs in one of the tab's terminals, which fencing would end) the
+chat says so. Claude Code tabs run their own commands and are not fenced.
 
 From then on `run_command`, `exec_command`, the command of a background job
 and the shells of the tab's terminals are sealed by the kernel before they
