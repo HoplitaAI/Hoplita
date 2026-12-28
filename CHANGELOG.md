@@ -2,6 +2,10 @@
 
 ## Changelog — December 2026
 
+**Several models at work in one conversation**
+- **New**: with other models in a conversation (`/add`), `@name` no longer waits for the others. Give one a long job and go on with another: each works in parallel and signs its answer when it has it, knowing who else is at work and on what. Write to a busy one and it reads it on the way; its button in the strip stops only that one. See [TEAM.md](docs/TEAM.md).
+- **Fixed**: in a tab you were not looking at, a message queued for the models of the conversation was answered by the tab's own model alone.
+
 **Permissions while a turn works**
 - **Fixed**: a tool opened or closed, in a tab or in general, now holds for the turn that is already working and for its sub-agents. They kept what they had started with, and the model was never told: now it is, and it uses the tool from its next step. The tab's fence follows too.
 - **Fixed**: a plan's sub-agents could not use the conversation's terminals when the tab had a project in git open, nor what the tab opened when their role did not include the shell.

@@ -191,7 +191,7 @@ def _far_picture():
 
 
 def join(turn_id, conv, title, parent="", cwd="", remap=None, kind="", holds=False,
-         asked=""):
+         asked="", talks=False):
     with _LOCK:
         title = " ".join(str(title or "").split())[:80]
         before = None if parent or kind else _IDLE.pop(conv, None)
@@ -199,7 +199,7 @@ def join(turn_id, conv, title, parent="", cwd="", remap=None, kind="", holds=Fal
              "key": (turn_id if kind == "council" else f"{parent}/{title}" if kind == "seat"
                      else turn_id if parent else conv or turn_id),
              "box": [] if holds else None,
-             "parent": parent, "cwd": cwd, "remap": remap, "t0": time.time(),
+             "talks": bool(talks), "parent": parent, "cwd": cwd, "remap": remap, "t0": time.time(),
              "intent": [], "files": {}, "steps": deque(maxlen=_KEEP_STEPS),
              "made": dict(before["made"]) if before else {},
              "said": "", "tells": 0, "live": True, "asked": str(asked or title).strip()[:_KEEP_TEXT]}
@@ -343,13 +343,13 @@ def touched(turn_id, name, args, result=None):
                            "what": " ".join(str(args.get("command") or args.get("path")
                                                 or args.get("query") or "").split())[:160]})
         met = []
-        alone = bool(a["kind"])
+        alone = _apart(a)
         for f, works in files.items():
             a["files"][f] = a["files"].pop(f, False) or bool(works)
             while len(a["files"]) > _KEEP_FILES:
                 a["files"].pop(next(iter(a["files"])))
             for b in _LIVE.values():
-                if alone or b["kind"] or b is a or f not in b["files"] or not (a["files"][f] or b["files"][f]):
+                if alone or _apart(b) or b is a or f not in b["files"] or not (a["files"][f] or b["files"][f]):
                     continue
                 key = (*sorted((a["id"], b["id"])), f)
                 if key in _MET:
@@ -361,9 +361,21 @@ def touched(turn_id, name, args, result=None):
         return met
 
 
+def _apart(a):
+    return bool(a["kind"]) and not (a["kind"] == "seat" and a.get("talks"))
+
+
+def _listed(x):
+    return not _a_table(x) and (x["kind"] != "seat" or bool(x.get("talks")))
+
+
+def _a_table(x):
+    return x["kind"] == "council" and bool(x.get("talks"))
+
+
 def _me(turn_id):
     a = _LIVE.get(turn_id)
-    return a if a and not a["kind"] else None
+    return a if a and not _apart(a) else None
 
 
 def _shared(a, b):
@@ -373,7 +385,7 @@ def _shared(a, b):
 def _find(me, who):
     who = str(who or "").strip()
     pool = [x for x in (*_LIVE.values(), *_IDLE.values())
-            if x["id"] != me and x["kind"] != "seat" and not (not x["live"] and x["conv"] == _LIVE[me]["conv"])]
+            if x["id"] != me and _listed(x) and not (not x["live"] and x["conv"] == _LIVE[me]["conv"])]
     hit = [x for x in pool if x["id"] == who]
     if not hit and who:
         low = who.lower()
@@ -387,7 +399,7 @@ def _line(me, x):
     out = {"id": x["id"], "title": x["title"],
            "state": "working" if x["live"] else "idle",
            "for_s" if x["live"] else "idle_s": int(now - (x["t0"] if x["live"] else x["t1"]))}
-    if x["kind"]:
+    if x["kind"] == "council":
         out["council"] = "deliberating" if x["live"] and not x.get("concluded") else "concluded"
     if _doing(x["intent"]) and x["live"]:
         out["doing"] = _doing(x["intent"])
@@ -405,7 +417,7 @@ def others(turn_id):
         if me is None:
             return {"error": "this turn does not see other agents"}
         rows = [_line(me, x) for x in (*_LIVE.values(), *_IDLE.values())
-                if x is not me and x["kind"] != "seat" and (x["live"] or x["conv"] != me["conv"])]
+                if x is not me and _listed(x) and (x["live"] or x["conv"] != me["conv"])]
         rows.sort(key=lambda r: ("shares_with_you" not in r, r["state"] != "working"))
         return {"agents": rows}
 
@@ -436,7 +448,7 @@ def tell(turn_id, who, text, deliver):
         x = _find(turn_id, who) if me else None
         if x is None:
             return {"error": "no single agent by that name; list them for their ids"}
-        if x["kind"]:
+        if _apart(x):
             return {"error": "a council hears nobody while it deliberates, so each seat thinks on "
                              "its own; its conclusion is there to read once it ends"}
         if me["tells"] >= MAX_TELLS:

@@ -38,6 +38,7 @@ The source tree. `install.py` copies the contents of `python/` flat into the ins
 | `python/hoplita-mcp.py` | The MCP server (FastAPI): tools, the agentic loop, vault, RAG, CRON, firewall, external-MCP router, REST API |
 | `python/hoplita-gui.py` | The desktop GUI (PyQt6): chat tabs, notes, TODO, CRON, memory, credentials, firewall, canvas, code view |
 | `python/fed_agent.py` | The agentic loop that runs inside the MCP. The GUI and the CLI only draw what it streams |
+| `python/seat_lanes.py` | Several models of one conversation at work at once: a turn for each model a message names, beside the tab's own; what waits for whom, and Stop for one or all |
 | `python/hoplita_council.py` | The COUNCIL: several models deliberating by turns on one matter — answer → examine on two criteria → reformulate → vote — and its table, where the person talks with the seats and they answer in turn. Driven by the MCP; the clients draw it and answer its gate |
 | `python/hoplita_orchestrator.py` | Multi-agent orchestrator (planner → parallel sub-agents → synthesis), with per-sub-task model assignment. Driven by the MCP; the clients draw the plan and answer its approval |
 | `python/hoplita_llmcfg.py` | The one rule for which model runs what (base, roles, vision, `extra_body`) and the INI reader/writer |

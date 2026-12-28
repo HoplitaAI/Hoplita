@@ -16227,7 +16227,7 @@ def _sibling_join(req, turn_id):
     conv = req.session_uuid or req.session or ""
     if req.council:
         siblings.join(turn_id, conv, req.council.get("topic") or req.council.get("message") or "",
-                      cwd=req.code_project, kind="council")
+                      cwd=req.code_project, kind="council", talks=req.council.get("mode") == "chat")
         return
     said = req.orchestrate or req.message or _last_user_said(req.messages or []) or ""
     siblings.join(turn_id, conv, req.tab_title or said, cwd=req.code_project,
@@ -17843,6 +17843,7 @@ class OrchestrationCtx:
         self.policy = ((None if remote else policy)
                        or TurnPolicy(blocked, () if remote else opened))
         self.cancel = cancel or (lambda: False)
+        self.stopped = self.cancel
         self.delegate = delegate
         self.delegate_names = tuple(delegate_names or ())
         self.endpoint = endpoint or {}
@@ -18169,6 +18170,8 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
 
     def on_event(ev):
         et = ev.get("event")
+        if seat and et == "injected":
+            ctx.emit(ev)
         if event_sink is not None:
             try:
                 event_sink(ev)
@@ -18247,14 +18250,16 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                   else _profile_tool_names(profile, terminal, opened=ctx.opened))
         if not _has_conv:
             out.discard("search_conversation")
-        return out - _SIBLINGS_IN_PROFILE if seat else out
+        return out - _SIBLINGS_IN_PROFILE if seat and not talks else out
     _brief = bool(_has_conv and not messages)
     _code = (getattr(ctx, "code_project", "") or "").strip() if code_mode else ""
     _me = f"{ctx.turn_id}~{sid}"
+    talks = bool(seat and code_mode)
     _plan_turn = str(ctx.turn_id or "").split("~", 1)[0]
     if seat:
         if council:
-            siblings.join(_me, _turn_conv(), model_name, parent=council, kind="seat")
+            siblings.join(_me, _turn_conv(), model_name, parent=council, kind="seat", talks=talks,
+                          cwd=project or getattr(ctx, "code_project", "") or "")
     elif siblings.is_in(_plan_turn):
         siblings.join(_me, _turn_conv(), prompt, parent=_plan_turn,
                       cwd=project or getattr(ctx, "code_project", "") or "",
@@ -18270,7 +18275,7 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
             plan_gate=(_plan_gate_for(_project_category(_code), _code)
                        if _code else None),
             given=given, max_iterations=max_iter,
-            on_event=_sibling_ear(_me, on_event), cancel=ctx.cancel,
+            on_event=_sibling_ear(_me, on_event), cancel=ctx.stopped if talks else ctx.cancel,
             after_tool=lambda n, a, r: _sibling_touch(_me, n, a, blocked=ctx.blocked, result=r),
             turn_id=_me, llm_chat=chat,
             delegate=delegate, delegate_names=_deleg_names,
@@ -18783,7 +18788,7 @@ def _run_council(topic, members, first="", context="", ctx=None,
 
 
 def _run_council_chat(message, thread, members, first="", context="",
-                      ctx=None):
+                      ctx=None, working=()):
     ctx = ctx or getattr(_ORCH, "ctx", None) or OrchestrationCtx()
     try:
         import hoplita_council as _hc
@@ -18819,7 +18824,7 @@ def _run_council_chat(message, thread, members, first="", context="",
     return council.converse(message, _thread,
                             [m for m in members if m in seats], first,
                             context=context, where=where, named=named,
-                            names=names)
+                            names=names, working=list(working or ()))
 
 
 def tool_call_council(topic, members=None, first="", context=""):
@@ -19120,6 +19125,7 @@ def _agent_turn_events(req):
         endpoint=ep, ack_mode=req.ack_mode,
         unattended=req.unattended, turn_id=turn_id,
         code_project=req.code_project, policy=policy, local_only=req.local_only)
+    orch_ctx.stopped = cancel_ev.is_set
     with _AGENT_TURNS_LOCK:
         _AGENT_TURN_FACTS[turn_id] = {
             "endpoint": ep, "unattended": req.unattended,
@@ -19166,7 +19172,7 @@ def _agent_turn_events(req):
                                                 _c.get("members") or [],
                                                 str(_c.get("first") or ""),
                                                 str(_c.get("context") or ""),
-                                                ctx=orch_ctx)
+                                                ctx=orch_ctx, working=_c.get("working") or [])
                         _hands_turn_end(turn_id, events.put)
                         if res.get("error"):
                             events.put({"event": "error", "error": res["error"],
@@ -21100,13 +21106,14 @@ def child_design(req: ChildDesignReq):
 class AgentStopReq(BaseModel):
     turn_id: str
     jobs: bool = True
+    own_jobs: bool = False
 
 
 @app.post("/agent/stop")
 def agent_stop(req: AgentStopReq):
     with _AGENT_TURNS_LOCK:
         ev = _AGENT_TURNS.get(req.turn_id)
-    jobs = _stop_jobs_of(req.turn_id) if req.jobs else []
+    jobs = _stop_jobs_of(req.turn_id, req.jobs) if req.jobs or req.own_jobs else []
     if ev is None:
         killed = hoplita_kill.kill(req.turn_id)
         hoplita_kill.release(req.turn_id)
@@ -21119,7 +21126,7 @@ def agent_stop(req: AgentStopReq):
             "jobs_stopped": jobs}
 
 
-def _stop_jobs_of(turn_id):
+def _stop_jobs_of(turn_id, whole=True):
     tid = (turn_id or "").strip()
     if not tid:
         return []
@@ -21129,7 +21136,7 @@ def _stop_jobs_of(turn_id):
         conv, tab = "", ""
     out = []
     try:
-        if conv or tab:
+        if whole and (conv or tab):
             out = list(hoplita_background.stop_conv(conv, tab, why="stopped") or [])
         for j in list(hoplita_background.live_for_turn(tid) or []):
             if hoplita_background.stop(j.get("id"), "stopped") is not None:
@@ -22118,6 +22125,7 @@ class AgentInjectReq(BaseModel):
     kind: str = "user"
     withdraw: bool = False
     now: bool = False
+    seat: str = ""
 
 
 _VAULT_LOCK = threading.Lock()
@@ -22285,11 +22293,15 @@ def shutdown_mcp(request: Request):
 @app.post("/agent/inject")
 def agent_inject(req: AgentInjectReq):
     import fed_agent
+    boxes = fed_agent.seat_turns(req.turn_id, req.seat)
+    if not req.seat:
+        boxes.insert(0, req.turn_id)
     if req.withdraw:
-        return {"withdrawn": fed_agent.withdraw(req.turn_id, req.message),
+        return {"withdrawn": any(fed_agent.withdraw(b, req.message) for b in boxes),
                 "turn_id": req.turn_id}
-    if (fed_agent.inject(req.turn_id, req.message, kind=req.kind or "user")
-            or (req.now and not req.message.strip() and fed_agent.has_mail(req.turn_id))):
+    if (any(fed_agent.inject(b, req.message, kind=req.kind or "user")
+            for b in (boxes if req.seat else boxes[:1]))
+            or (req.now and not req.message.strip() and any(map(fed_agent.has_mail, boxes)))):
         return {"injected": True, "turn_id": req.turn_id,
                 "cut": hoplita_kill.cut(req.turn_id) if req.now else None}
     return {"injected": False,

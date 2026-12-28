@@ -41,6 +41,7 @@ from typing import Dict, List, Set
 from hoplita_search import find_passages
 import requests
 import compact_ahead
+import seat_lanes
 
 try:
     import markdown as _markdown_lib
@@ -1024,6 +1025,7 @@ class WorkerSignals(QObject):
     share_incoming = pyqtSignal(str, str, str)
     plan_ack = pyqtSignal(object)
     send_text = pyqtSignal(str)
+    lane = pyqtSignal(str, bool)
     cancel_ack_tab = pyqtSignal(str)
     intent_changed = pyqtSignal(str)
     council_event = pyqtSignal(str, dict)
@@ -2032,7 +2034,12 @@ class ChatCtx:
         self.job_name = ""
         self.job_alert = False
         self.job_session = None
-        self.task_running = False
+        self.lanes = []
+        self.lanes_kept = []
+        self.heard = []
+        self.own_running = False
+        self.turn_seats = None
+        self.turn_solo = False
         self.stop_requested = __import__("threading").Event()
         self.compacting = False
         self.compact_pending = False
@@ -2053,6 +2060,14 @@ class ChatCtx:
         self.council_run_seq = 0
         self.council_run_live = 0
         self.council_ack = None
+
+    @property
+    def task_running(self):
+        return self.own_running or bool(self.lanes)
+
+    @task_running.setter
+    def task_running(self, on):
+        self.own_running = on
 
 
 MACHINE_SAVE_KEEP = 1200
@@ -2362,6 +2377,7 @@ class ChatAssistantWindow(QMainWindow):
         self.signals.send_text.connect(lambda m: self.send_message((m, [])))
         self.signals.plan_ack_close.connect(self._on_plan_ack_close)
         self.signals.cancel_ack_tab.connect(self._cancel_pending_ack)
+        self.signals.lane.connect(self._on_lane)
         self._perch_phase = {}
         self.signals.turn_phase.connect(self._perch_turn)
         self.signals.task_state.connect(self._on_task_state)
@@ -2397,6 +2413,9 @@ class ChatAssistantWindow(QMainWindow):
         self._init_ui()
 
     def _turn_ctx(self):
+        lane = getattr(self._tls, "lane", None)
+        if lane is not None:
+            return lane
         tid = getattr(self._tls, "tab_id", None) or self._active_tab_id
         return self._chat_ctxs.get(tid) or self._chat_ctxs["local"]
 
@@ -6274,6 +6293,10 @@ enabled = true
 
     def _term_pick(self, chat, which, create=False):
         i, e = self.terminal.find(chat, which)
+        if which in (None, ""):
+            seat = self._seat_here(chat)
+            mine = [(k, x) for k, x in enumerate(self.terminal.terminals(chat)) if x.get("for") == seat]
+            i, e = mine[0] if mine else (i, e)
         if e is None and create and which in (None, "") \
                 and not self.terminal.terminals(chat):
             e = self.terminal.open_terminal(chat)
@@ -6287,6 +6310,33 @@ enabled = true
                                           f"It has: {', '.join(have) or 'none'}. "
                                           f"terminal_open opens one.")}
         return i, e, None
+
+    def _seat_here(self, chat):
+        return self._seat_of_job_turn(self._chat_ctxs.get(chat),
+                                      getattr(self._tls, "turn_id", "") or "") or self._own_seat()
+
+    def _term_claim(self, chat, e, asked):
+        me = (getattr(self._tls, "turn_id", "") or "").split("~", 1)[0]
+        while True:
+            with self._term_lock:
+                if not e.get("held") or e.get("by") == me:
+                    e["by"], e["held"] = me, e.get("held", 0) + 1
+                    return e
+            if not asked:
+                seat = self._seat_here(chat)
+                new = self.terminal.open_terminal(chat, "" if seat == "base" else seat.split(":")[-1])
+                if new is not None:
+                    new["for"] = seat
+                    self._term_wait(0.6)
+                    e, asked = new, True
+                    continue
+            if self._stopped():
+                return None
+            time.sleep(0.2)
+
+    def _term_free(self, e):
+        with self._term_lock:
+            e["held"] -= 1
 
     def _terminal_tool(self, tool_name, arguments):
         chat = getattr(self._tls, "tab_id", None) or self._active_tab_id or "local"
@@ -6380,11 +6430,16 @@ enabled = true
             i, e, err = self._term_pick(chat, a.get("tab"), create=True)
             if err:
                 return err
+            first, e = e, self._term_claim(chat, e, a.get("tab"))
+            if e is None:
+                return {"error": "the user stopped the task; this was not run"}
+            self._tls.term_run = (first, e)
             fg = e["w"].foreground()
             if fg not in ("", "?"):
                 last = next((ln for ln in reversed(e["w"].read_screen().split("\n"))
                              if ln.strip()), "").rstrip()
                 if not (fg == "ssh" and last.endswith(self._PROMPT_ENDS)):
+                    self._term_free(e)
                     return {"error": (f"Terminal {self.terminal.label(e)} is held by "
                                       f"'{fg}', not at a shell prompt (its last line: "
                                       f"{last[-120:]!r}). A command typed there would go "
@@ -7483,7 +7538,15 @@ enabled = true
                 f"QPushButton:hover {{ color:{u['ink']}; "
                 f"background:{u['panel2']}; }}")
 
+    def _others_at_work(self, tab):
+        ctx = self._chat_ctxs.get(tab)
+        me = getattr(self._tls, "lane", None) or ctx
+        return ctx is not None and any(c is not me for c, _s in seat_lanes.turns(ctx))
+
     def _mp_feed(self, tab, ev):
+        if ev.get("event") in ("asked", "turn_start", "reply", "error", "cancelled") \
+                and self._others_at_work(tab):
+            return
         self._perch_event(tab, ev)
         if ev.get("event") == "tokens" and ev.get("prompt_tokens"):
             st0 = getattr(self, "_mp_states", {}).get(tab) or {}
@@ -7677,6 +7740,7 @@ enabled = true
             it = row.takeAt(0)
             w = it.widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
         ctx = self._chat_ctxs.get(self._active_tab_id)
         seats = self._seats_of(ctx) if ctx is not None else []
@@ -7687,12 +7751,15 @@ enabled = true
         if talking:
             pool = self._model_pool()
             opener = self._opener_of(ctx, seats)
+            at_work = {s for ln in seat_lanes.lanes(ctx) for s in ln.seats}
             for i, n in enumerate(seats):
                 _m = pool.get(n) or {}
                 _model = (_m.get("model") or self._seat_label(n))
                 tip = f"{self._seat_label(n)} · {_model}"
                 if n == opener:
                     tip += " · " + t("council.p_opens")
+                if n in at_work:
+                    tip += " · " + t("council.p_working")
                 b = self._round_button(
                     self._initials(self._seat_label(n)),
                     self._SEAT_COLOURS[i % len(self._SEAT_COLOURS)], tip,
@@ -7733,6 +7800,12 @@ enabled = true
         menu = QMenu(self)
         a = menu.addAction(t("council.p_opens"))
         a.triggered.connect(lambda _c=False: self._participants_set_opener(name))
+        _ctx = self._chat_ctxs.get(self._active_tab_id)
+        _lane = seat_lanes.lane_of(_ctx, name) if _ctx is not None else None
+        if _lane is not None:
+            s = menu.addAction(t("council.p_stop", name=", ".join(
+                self._seat_label(x) for x in sorted(_lane.seats))))
+            s.triggered.connect(lambda _c=False: seat_lanes.stop(self, _ctx, only=_lane, jobs=False))
         if not own:
             r = menu.addAction(t("council.p_remove"))
             r.triggered.connect(lambda _c=False: self._participants_remove(name))
@@ -8522,6 +8595,7 @@ enabled = true
         hist = list(getattr(ctx, "history", None) or self.conversation_history)
         if already_in_history and hist and hist[-1].get("role") == "user":
             hist = hist[:-1]
+        hist += list(getattr(ctx, "lanes_kept", None) or [])
         own = self._seat_label(self._own_seat())
         out = []
         for m in hist:
@@ -8550,12 +8624,15 @@ enabled = true
             return
         first = self._opener_of(ctx, seats)
         thread = self._table_thread(ctx, already_in_history)
+        lane = getattr(self._tls, "lane", None)
+        self._turn_ctx().heard = []
         self._task_begin()
         try:
             base_url, api_key, model = self._chat_base_endpoint()
             payload = {"council": {"mode": "chat", "message": text,
                                    "thread": thread, "members": seats,
-                                   "first": first, "context": ""},
+                                   "first": first, "context": "",
+                                   "working": seat_lanes.others_at_work(self, self._turn_ctx())},
                        "endpoint": {"base_url": base_url, "api_key": api_key,
                                     "model": model}}
             if (getattr(ctx, "conv", None) or {}).get("guests"):
@@ -8563,14 +8640,22 @@ enabled = true
                 payload["conv_author"] = getattr(ctx, "conv_author", "") or ""
             self._tls.table_painted = 0
             final = self._stream_turn(payload, model=model)
-            if not already_in_history:
-                self.conversation_history.append({"role": "user", "content": text})
-            if final:
-                self.conversation_history.append({"role": "assistant",
-                                                  "content": final})
+            if lane is not None:
+                seat_lanes.keep(self, tab, ctx, lane,
+                                {"role": "user", "content": "\n\n".join([text, *lane.heard])},
+                                *([{"role": "assistant", "content": final}] if final else []))
+            else:
+                if not already_in_history:
+                    self.conversation_history.append({"role": "user", "content": text})
+                self.conversation_history.extend({"role": "user", "content": x} for x in ctx.heard)
+                if final:
+                    self.conversation_history.append({"role": "assistant",
+                                                      "content": final})
             if final and not getattr(self._tls, "table_painted", 0):
                 self.thread_msg(final, "assistant")
         except Exception as e:
+            if lane is not None:
+                seat_lanes.keep(self, tab, ctx, lane, {"role": "user", "content": text})
             self.thread_msg(t("council.error", e=e), "error")
             print(f"[COUNCIL] conversation error: {e}", file=sys.stderr)
         finally:
@@ -8922,7 +9007,7 @@ enabled = true
             "title": name,
             "kind": act.get("kind", "local"),
             "model": ctx.model_override or "",
-            "history": self._flatten_pictures(ctx.history),
+            "history": self._flatten_pictures(seat_lanes.as_it_stands(ctx)),
             "html": html,
             "sticky": getattr(ctx, "sticky", "") or "",
             "user_fixed_context": ctx.user_fixed_context,
@@ -9822,7 +9907,8 @@ enabled = true
         _c = self._chat_ctxs.get(tab_id)
         if _c is not None and _c.task_running:
             self._cancel_pending_ack(tab_id)
-            _c.stop_requested.set()
+            for _run, _s in seat_lanes.turns(_c):
+                _run.stop_requested.set()
         if _c is not None and tab.get("kind") == "local":
             _bkey = getattr(_c, "sync_id", "") or tab_id
             _buuid = getattr(_c, "session_uuid", None) or ""
@@ -17218,44 +17304,31 @@ enabled = true
         _sc = self._chat_ctxs.get(self._active_tab_id)
         if _sc is not None:
             _sc.bg_pending = []
-        self._stop_requested.set()
         threading.Thread(target=self._ahead.stop, daemon=True).start()
-        _sc = self._chat_ctxs.get(self._active_tab_id)
-        _tid = (getattr(_sc, "turn_id", None)
-                or getattr(_sc, "stop_turn_id", None))
-        _resp = getattr(_sc, "turn_resp", None)
-
-        def _stop_now(tid=_tid, ctx=_sc, resp=_resp):
-            if tid:
-                try:
-                    requests.post(f"{self._tab_url(ctx)}/agent/stop", json={"turn_id": tid}, timeout=3)
-                except Exception:
-                    pass
-            time.sleep(2)
-            if resp is not None and getattr(ctx, "turn_resp", None) is resp:
-                try:
-                    resp.close()
-                except Exception:
-                    pass
-        threading.Thread(target=_stop_now, daemon=True, name="stop-now").start()
+        if _sc is not None:
+            seat_lanes.stop(self, _sc)
 
     def _task_begin(self):
         tid = getattr(self._tls, "tab_id", None) or self._active_tab_id
         self._stop_requested.clear()
         self._tls.stop_event = self._stop_requested
         self._task_running = True
-        _c = self._chat_ctxs.get(tid)
+        _c = getattr(self._tls, "lane", None) or self._chat_ctxs.get(tid)
         if _c is not None:
             _c.ctx_measured = False
-        self.signals.task_state.emit(tid, True)
+        if getattr(self._tls, "lane", None) is None:
+            self.signals.task_state.emit(tid, True)
 
     def _task_end(self):
         tid = getattr(self._tls, "tab_id", None) or self._active_tab_id
         self._task_running = False
         self._stop_requested.clear()
         self._tls.stop_event = None
+        lane = getattr(self._tls, "lane", None)
+        if lane is None:
+            seat_lanes.settle(self._chat_ctxs.get(tid))
         try:
-            ctx = self._chat_ctxs.get(tid)
+            ctx = lane or self._chat_ctxs.get(tid)
             if ctx is not None and getattr(ctx, "intent", None):
                 _open = {"pending", "doing", "", None}
                 if any(str(i.get("status", "")).lower() in _open
@@ -17277,7 +17350,8 @@ enabled = true
                         self._agents_cards_for_active())
         except Exception:
             pass
-        self.signals.task_state.emit(tid, False)
+        if lane is None:
+            self.signals.task_state.emit(tid, False)
 
     def _stopped(self):
         _ev = getattr(self._tls, "stop_event", None)
@@ -17452,6 +17526,7 @@ enabled = true
         return t("chat.turn_trace", steps="\n".join(lines))
 
     _turn_locks = {}
+    _term_lock = threading.Lock()
 
     def _run_in_tab(self, tab_id, target, *args, mark_busy=False):
         if mark_busy:
@@ -17471,10 +17546,12 @@ enabled = true
         lock = self._turn_locks.setdefault(tab_id, threading.Lock())
         with lock:
             ctx = self._chat_ctxs.get(tab_id)
-            if ctx is not None and getattr(ctx, "turn_live", False):
+            if ctx is not None and (getattr(ctx, "turn_live", False) or seat_lanes.lanes(ctx)):
                 return False
             if ctx is not None:
                 ctx.turn_live = True
+                ctx.turn_solo = "call_normal_ai" in {getattr(x, "__name__", "") for x in (target, *args)}
+                ctx.turn_seats = {self._own_seat()} if ctx.turn_solo else None
         self._run_in_tab(tab_id, self._turn_wrapper, target, *args,
                          mark_busy=True)
         return True
@@ -17491,12 +17568,30 @@ enabled = true
             self._tu_end()
             ctx = self._chat_ctxs.get(tab_id)
             if ctx is not None:
-                ctx.turn_live = False
-                if getattr(ctx, "task_running", False):
+                with self._turn_locks.setdefault(tab_id, threading.Lock()):
+                    seat_lanes.settle(ctx)
+                    ctx.turn_live = False
+                if getattr(ctx, "own_running", False):
                     try:
                         self._task_end()
                     except Exception:
                         ctx.task_running = False
+
+    def _on_lane(self, tab_id, started):
+        ctx = self._chat_ctxs.get(tab_id)
+        if ctx is None:
+            return
+        if started:
+            self._enchant_t0.setdefault(tab_id, time.time())
+            ctx.last_active = time.time()
+            self._tabs_working_check()
+        else:
+            self._turn_over(tab_id, ctx)
+        if tab_id == self._active_tab_id:
+            self._stop_btn_place()
+            self._set_enchanting(self._busy_now())
+            self._render_participants()
+            self._update_queue_label()
 
     def _on_task_state(self, tab_id, running):
         ctx = self._chat_ctxs.get(tab_id)
@@ -17505,27 +17600,36 @@ enabled = true
             ctx.last_active = time.time()
         if running:
             self._enchant_t0[tab_id] = time.time()
-        else:
+        elif not (ctx is not None and ctx.task_running):
             self._enchant_t0.pop(tab_id, None)
         if tab_id == self._active_tab_id:
             self._stop_btn_place()
             self.send_btn.setEnabled(True)
             self._set_enchanting(self._busy_now())
+            self._render_participants()
         self._tabs_working_check()
         if not running:
             self._rescue_injected(tab_id)
-            self._autosave_tab(tab_id)
-            self._job_after_turn(tab_id)
-            if self.asker.owns(tab_id) and not (getattr(ctx, "overflow_replayed", False) and ctx.msg_queue):
-                self.asker.ended()
-            _last = next((r for r in reversed(list(self._tu_store().values()))
-                          if r.get("tab") == tab_id), None) or {}
-            self.away.turn_ended(self._tab_by_id(tab_id), ctx, _last.get("lines"))
-            import conv_share as _cs
-            _cs.after_turn(self, tab_id)
-            self._drain_tab_queue(tab_id)
-            if tab_id == self._active_tab_id:
-                self._update_queue_label()
+            self._turn_over(tab_id, ctx)
+
+    def _turn_over(self, tab_id, ctx):
+        self._tabs_working_check()
+        if ctx is None or not ctx.task_running:
+            self._enchant_t0.pop(tab_id, None)
+            if (getattr(self, "_mp_states", {}).get(tab_id) or {}).get("running"):
+                self._mp_feed(tab_id, {"event": "reply"})
+        self._autosave_tab(tab_id)
+        self._job_after_turn(tab_id)
+        if self.asker.owns(tab_id) and not (getattr(ctx, "overflow_replayed", False) and ctx.msg_queue):
+            self.asker.ended()
+        _last = next((r for r in reversed(list(self._tu_store().values()))
+                      if r.get("tab") == tab_id), None) or {}
+        self.away.turn_ended(self._tab_by_id(tab_id), ctx, _last.get("lines"))
+        import conv_share as _cs
+        _cs.after_turn(self, tab_id)
+        self._drain_tab_queue(tab_id)
+        if tab_id == self._active_tab_id:
+            self._update_queue_label()
 
     def _on_queue_changed(self, tab_id):
         if not tab_id or tab_id == self._active_tab_id:
@@ -17569,12 +17673,18 @@ enabled = true
         import conv_share as _cs
         if _cs.drain_guest(self, tab_id):
             return
-        if ctx is None or ctx.task_running:
+        if ctx is None:
             return
+        at = 0
+        if ctx.task_running:
+            at = seat_lanes.next_ready(self, ctx)
+            if at is None:
+                self._flush_background(tab_id)
+                return
         if not ctx.msg_queue:
             self._flush_background(tab_id)
             return
-        item = ctx.msg_queue.pop(0)
+        item = ctx.msg_queue.pop(at)
         if tab_id == self._active_tab_id:
             self._update_queue_label()
         if tab_id == self._active_tab_id \
@@ -17599,8 +17709,17 @@ enabled = true
         else:
             self._append_html_to_tab(tab_id, self._chat_frag(
                 shown or msg, "#0ea5e9", "👤 " + t("label.user")))
+        seats = seat_lanes.named(self, ctx, msg)
+        if seats and not seat_lanes.shared(ctx):
+            if not seat_lanes.start(self, tab_id, ctx, seats, msg):
+                ctx.msg_queue.insert(0, (msg, []))
+            else:
+                self._drain_tab_queue(tab_id)
+            return
         ctx.history.append({"role": "user", "content": msg})
-        if not self._spawn_turn(tab_id, self.call_normal_ai, msg):
+        if not (self._spawn_turn(tab_id, self._handle_table_message, msg, True)
+                if self._table_active(tab_id) else
+                self._spawn_turn(tab_id, self.call_normal_ai, msg)):
             if msg.startswith(BG_EVENT_PREFIX):
                 ctx.bg_pending[:0] = getattr(ctx, "bg_started", None) or []
             else:
@@ -17670,10 +17789,15 @@ enabled = true
                 ctx.bg_pending = [x for x in ctx.bg_pending
                                   if x.get("seat") or not self._inject_into_turn(
                                       turn, x["text"], kind="background")]
+            for seat in {x.get("seat") for x in ctx.bg_pending if x.get("seat")}:
+                if seat_lanes.can_start(self, ctx, [seat]):
+                    self._report_to(tid, ctx, seat)
             return
         if ctx.msg_queue:
             return
-        seat = ctx.bg_pending[0].get("seat") or ""
+        self._report_to(tid, ctx, ctx.bg_pending[0].get("seat") or "")
+
+    def _report_to(self, tid, ctx, seat):
         mine = [x for x in ctx.bg_pending if (x.get("seat") or "") == seat]
         ctx.bg_pending = [x for x in ctx.bg_pending if (x.get("seat") or "") != seat]
         ctx.bg_started = mine
@@ -17683,8 +17807,7 @@ enabled = true
             x["text"].strip().split("\n", 1)[0][:160] for x in mine)
         if seat:
             name = seat.split(":", 1)[1] if seat.startswith("child:") else seat
-            ok = self._spawn_turn(tid, self._background_turn,
-                                  self._handle_table_message, line, f"@{name} {framed}")
+            ok = seat_lanes.start(self, tid, ctx, [seat], f"@{name} {framed}", line=line)
         else:
             ctx.history.append({"role": "user", "content": framed})
             ok = self._spawn_turn(tid, self._background_turn,
@@ -17855,7 +17978,7 @@ enabled = true
         q = (list(_sq) if _sq is not None
              and self._active_tab_id not in self._chat_ctxs else self._msg_queue)
         _c = self._chat_ctxs.get(self._active_tab_id)
-        sent = list(getattr(_c, "injected_pending", None) or [])
+        sent = [m for _run, m in seat_lanes.unread(_c)] if _c is not None else []
         _compact = bool(getattr(_c, "compact_pending", False))
         if not q and not sent and not _compact:
             lbl.clear(); lbl.setVisible(False)
@@ -17880,8 +18003,10 @@ enabled = true
             lines.append("&nbsp;&nbsp;" + _link("now", _html.escape(t("queue.read_now"))))
         if q:
             lines.append(_html.escape(t("queue.box_header", n=len(q))))
-            lines += [f"&nbsp;&nbsp;{_x(f'x:{i}')}{_link(f'q:{i}', f'{i}. {_cut(m)}')}"
-                      for i, (m, _p) in enumerate(q, 1)]
+            for i, (m, _p) in enumerate(q, 1):
+                _who = seat_lanes.waits_for(self, _c, m, _p) if _c is not None and _sq is None else ""
+                lines.append(f"&nbsp;&nbsp;{_x(f'x:{i}')}{_link(f'q:{i}', f'{i}. {_cut(m)}')}"
+                             + (f" · {_html.escape(t('queue.waits_for', who=_who))}" if _who else ""))
         if _compact:
             lines.append(_x("compact") + _link("compact", _html.escape(t("queue.box_compact"))))
         lbl.setVisible(True)
@@ -17947,14 +18072,22 @@ enabled = true
         if not msg:
             self._read_now()
             return
-        if getattr(ctx, "turn_id", None) and self._hand_over(ctx, msg, now=True):
+        _seats = [] if seat_lanes.shared(ctx) else seat_lanes.named(self, ctx, msg)
+        if _seats and seat_lanes.can_start(self, ctx, _seats):
+            self.send_message()
+            return
+        if (seat_lanes.hand_over(self, ctx, _seats, msg, now=True) if _seats
+                else getattr(ctx, "turn_id", None) and self._hand_over(ctx, msg, now=True)):
             self.add_message(t("chat.injected_sent", msg=msg), "system")
             self.add_message(t("queue.reading_now"), "system")
         else:
             ctx.msg_queue.insert(0, (msg, []))
             if self._task_running:
                 self.add_message(t("queue.now_stopped"), "system")
-                self.request_stop()
+                for _c, _s in seat_lanes.in_the_way(ctx, _seats) if _seats else ():
+                    seat_lanes.stop(self, ctx, only=_c, jobs=False)
+                if not _seats:
+                    self.request_stop()
             else:
                 self._drain_tab_queue(self._active_tab_id)
         self.entry.clear()
@@ -17962,18 +18095,19 @@ enabled = true
 
     def _read_now(self):
         ctx = self._chat_ctxs.get(self._active_tab_id)
-        if ctx is None or not getattr(ctx, "injected_pending", None):
+        if ctx is None:
             return
-        if self._inject_into_turn(getattr(ctx, "turn_id", None) or "", "", now=True):
-            self.add_message(t("queue.reading_now"), "system")
+        for c in {id(c): c for c, _m in seat_lanes.unread(ctx)}.values():
+            if self._inject_into_turn(c.turn_id or "", "", now=True):
+                self.add_message(t("queue.reading_now"), "system")
 
     def _injected_take(self, n, drop=False):
         ctx = self._view_ctx()
-        sent = list(getattr(ctx, "injected_pending", None) or [])
+        sent = seat_lanes.unread(ctx)
         if not (1 <= n <= len(sent)):
             self._update_queue_label()
             return False
-        msg = sent[n - 1]
+        ctx, msg = sent[n - 1]
         if not self._withdraw_from_turn(getattr(ctx, "turn_id", None), msg):
             self.add_message(t("msg.injected_read"), "system")
             self._update_queue_label()
@@ -18222,9 +18356,9 @@ enabled = true
                 _cq = self._chat_ctxs.get(self._active_tab_id)
                 if _cq is not None:
                     _cq.compact_pending = False
-                    for _m in list(getattr(_cq, "injected_pending", None) or []):
-                        if self._withdraw_from_turn(getattr(_cq, "turn_id", None), _m):
-                            _cq.injected_pending.remove(_m)
+                    for _who, _m in seat_lanes.unread(_cq):
+                        if self._withdraw_from_turn(_who.turn_id, _m):
+                            _who.injected_pending.remove(_m)
                             n += 1
                 self._update_queue_label()
                 self.add_message(t("msg.queue_cleared", n=n), "system")
@@ -18242,11 +18376,17 @@ enabled = true
             return
 
         _is_cmd = bool(msg) and msg.lstrip().startswith("/") and not pending
+        _tctx = self._chat_ctxs.get(self._active_tab_id)
+        _seats = (seat_lanes.named(self, _tctx, msg)
+                  if _on_council and not _in_session and not _is_cmd and not pending
+                  and not seat_lanes.shared(_tctx) else [])
         if _queued is None and not _in_session and self._task_running \
-                and not _is_cmd:
+                and not _is_cmd \
+                and not (_seats and seat_lanes.can_start(self, _tctx, _seats)):
             _ctx = self._view_ctx()
-            if msg and not pending and getattr(_ctx, "turn_id", None):
-                if self._hand_over(_ctx, msg):
+            if msg and not pending and (_seats or getattr(_ctx, "turn_id", None)):
+                if (seat_lanes.hand_over(self, _ctx, _seats, msg) if _seats
+                        else self._hand_over(_ctx, msg)):
                     self.add_message(t("chat.injected_sent", msg=msg), "system")
                     self._update_queue_label()
                     self.entry.clear(); self.entry.clear_pending()
@@ -18254,7 +18394,7 @@ enabled = true
             self._msg_queue.append((msg, list(pending)))
             self._update_queue_label()
             self.entry.clear(); self.entry.clear_pending()
-            if not self._task_running:
+            if not self._task_running or _seats:
                 self._drain_tab_queue(self._active_tab_id)
             return
         display_msg = msg or ""
@@ -18297,7 +18437,7 @@ enabled = true
                        or ((_cm := re.match(r"/([a-z]+)\s", msg))
                            and _cm.group(1) in _GUI_CMDS))
         if not pending:
-            if not _is_cmd:
+            if not _is_cmd and not _seats:
                 self.conversation_history.append({"role": "user", "content": msg})
         else:
             images_b64 = []
@@ -18440,6 +18580,13 @@ enabled = true
         elif msg == "/help":
             help_text = t("help.commands")
             self.add_message(help_text, "system")
+        elif _seats:
+            if not seat_lanes.start(self, self._active_tab_id, _tctx, _seats, msg):
+                self._msg_queue.append((msg, []))
+                self._update_queue_label()
+                self.add_message(t("queue.turn_busy"), "system")
+            elif _queued is not None:
+                self._drain_tab_queue(self._active_tab_id)
         elif _on_council:
             if not self._spawn_turn(self._active_tab_id,
                                     self._handle_table_message, msg, True):
@@ -19372,15 +19519,21 @@ enabled = true
             if _held is not None:
                 return json.dumps(_held, ensure_ascii=False)
         if tool_name == "run_command" and self.terminal is not None:
-            _chat = getattr(self._tls, "tab_id", None) or self._active_tab_id or "local"
-            _ti, _te, _ = self._term_pick(_chat, (arguments or {}).get("tab"), create=True)
+            _first, _te = self._tls.term_run
             cmd = arguments.get("command", "")
             timeout = arguments.get("timeout") or self.config.getint(
                 "CHAT", "terminal_timeout", fallback=300)
             args_preview = cmd[:120]
             self.thread_msg(t("msg.terminal_call", args=args_preview), "system")
             t0 = time.time()
-            result = _te["w"].execute_for_llm(cmd, timeout=timeout)
+            try:
+                result = _te["w"].execute_for_llm(cmd, timeout=timeout)
+            finally:
+                self._term_free(_te)
+            if _te is not _first:
+                result["note"] = (f"Terminal {self.terminal.label(_first)} is running a command of another "
+                                  "agent, so this ran in one of your own, a new shell: your next "
+                                  "commands go to it unless you name another tab.")
             result["tab"], result["name"] = _te["n"], self.terminal.label(_te)
             dur = round(time.time() - t0, 1)
             result_str = json.dumps(result, ensure_ascii=False)
@@ -20400,7 +20553,8 @@ enabled = true
         tool_idx = 0
         _prep_seen = False
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
-        _c0 = getattr(self, "_chat_ctxs", {}).get(tab)
+        _lane = getattr(self._tls, "lane", None)
+        _c0 = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
         if _c0 is not None:
             _c0.turn_steps = []
             _c0.turn_qa = []
@@ -20426,7 +20580,7 @@ enabled = true
         _was_stopped = {"v": False}
 
         def _run_background_delegated(ev):
-            self._tls.tab_id = tab
+            self._tls.tab_id, self._tls.lane = tab, _lane
             self._tls.turn_id = turn_id
             self._tls.bg_job = ev.get("background") or ""
             name = ev.get("tool", "")
@@ -20454,7 +20608,7 @@ enabled = true
         _tu_rid = getattr(self._tls, "tu_rid", 0)
 
         def _run_delegated(ev):
-            self._tls.tab_id = tab
+            self._tls.tab_id, self._tls.lane = tab, _lane
             self._tls.tu_rid = _tu_rid
             _cid = str(ev.get("call_id") or "")
             self._tls.turn_id = (f"{turn_id}~{_cid.rsplit('~', 1)[0]}"
@@ -20469,7 +20623,7 @@ enabled = true
                 except Exception as e:
                     result = json.dumps({"error": str(e)}, ensure_ascii=False)
             try:
-                _sc = getattr(self, "_chat_ctxs", {}).get(tab)
+                _sc = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                 for _p in reversed(getattr(_sc, "turn_steps", []) or []):
                     if _p.get("action") == name and "result" not in _p:
                         _text = (result if isinstance(result, str)
@@ -20536,7 +20690,7 @@ enabled = true
                     if not (et == "client_tool_call" and "~" in str(ev.get("call_id") or "")):
                         self._mp_feed(tab, ev)
                     if et == "turn_start":
-                        _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sctx = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _sctx is not None:
                             _sctx.turn_steps = []
                             _sctx.turn_qa = []
@@ -20577,6 +20731,8 @@ enabled = true
                             _p.remove(_im)
                             self.signals.queue_changed.emit(
                                 getattr(self._tls, "tab_id", "") or "")
+                        if payload.get("council") and ev.get("kind") == "user":
+                            self._turn_ctx().heard.append(_im)
                         if ev.get("kind") == "background":
                             self.thread_msg(t("chat.injected_bg", n=ev.get("n"),
                                               msg=_im.split("\n", 1)[0][:200]))
@@ -20646,7 +20802,7 @@ enabled = true
                             self.thread_msg(t("qa.unjudged", why=ev.get("why", "")), "system")
                         else:
                             self.thread_msg(t("qa.fail", why=ev.get("why", "")), "error")
-                        _sc = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sc = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _sc is not None:
                             if not hasattr(_sc, "turn_qa"):
                                 _sc.turn_qa = []
@@ -20792,7 +20948,7 @@ enabled = true
                                         more=str(ev.get("args") or {}))
                         self._machine_emit("call", tool=name, args=str(ev.get("args") or {})[:200])
                         self._tu_tools()
-                        _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sctx = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _sctx is not None:
                             if not hasattr(_sctx, "turn_steps"):
                                 _sctx.turn_steps = []
@@ -20811,7 +20967,7 @@ enabled = true
                         self.thread_msg(f"🔗 MCP ⟲ {name}", "system")
                         self._machine_emit("call", tool=name, args=str(ev.get("args_preview") or "")[:200])
                         self._tu_tools()
-                        _sctx = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sctx = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _sctx is not None:
                             if not hasattr(_sctx, "turn_steps"):
                                 _sctx.turn_steps = []
@@ -20846,7 +21002,7 @@ enabled = true
                             self._refresh_panels_after(ev.get("real_tool") or ev.get("tool") or "")
                         if ev.get("delegated") is False:
                             try:
-                                _sc2 = getattr(self, "_chat_ctxs", {}).get(tab)
+                                _sc2 = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                                 for _p in reversed(getattr(_sc2, "turn_steps", []) or []):
                                     if _p.get("action") == ev.get("tool") and not _p.get("done"):
                                         _p["done"] = True
@@ -20888,7 +21044,7 @@ enabled = true
                         if not (payload.get("orchestrate")
                                 or payload.get("council")):
                             self.thread_msg(t("chat.completed", n=ev.get("iterations", 0)))
-                        _sc = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sc = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _sc is not None:
                             _sc.turn_record = ev.get("turn_record", "") or ""
                             _sc.turn_transcript = ev.get("transcript") or []
@@ -20897,14 +21053,14 @@ enabled = true
                     elif et == "cancelled":
                         self._engine_session_keep(tab, ev)
                         _was_stopped["v"] = True
-                        _sc = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sc = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _sc is not None:
                             _sc.turn_record = ev.get("turn_record", "") or ""
                             _sc.turn_last_user = ev.get("last_user_sent")
                         self.thread_msg(t("msg.task_stopped_user"), "system", keep=True)
                         return _STOPPED_REPLY
                     elif et == "iteration_limit":
-                        _sc = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sc = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _sc is not None:
                             _sc.turn_record = ev.get("turn_record", "") or ""
                             _sc.turn_last_user = ev.get("last_user_sent")
@@ -20915,7 +21071,7 @@ enabled = true
                               f"({ev.get('prompt', '?')} of {ev.get('window', '?')}): by slices",
                               file=sys.stderr)
                     elif et == "context_overflow":
-                        _oc = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _oc = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         if _oc is not None:
                             _oc.compact_pending = True
                             if not getattr(_oc, "overflow_replayed", False):
@@ -20926,7 +21082,7 @@ enabled = true
                                         "system", keep=True)
                     elif et == "error":
                         err = ev.get("error", "?")
-                        _sc = getattr(self, "_chat_ctxs", {}).get(tab)
+                        _sc = (_lane or getattr(self, "_chat_ctxs", {}).get(tab))
                         self._engine_session_keep(tab, ev)
                         if _sc is not None:
                             _sc.turn_last_user = ev.get("last_user_sent")
@@ -20945,12 +21101,14 @@ enabled = true
         finally:
             if _in:
                 self._ahead.turn_out()
-            if (getattr(self, "_mp_states", {}).get(tab) or {}).get("running"):
+            if (getattr(self, "_mp_states", {}).get(tab) or {}).get("running") \
+                    and not self._others_at_work(tab):
                 self._mp_feed(tab, {"event": "cancelled"})
             if _c is not None and getattr(_c, "turn_resp", None) is not None:
                 _c.turn_resp = None
             self._tls.council_tab = None
-            self.signals.cancel_ack_tab.emit(tab)
+            if _lane is None:
+                self.signals.cancel_ack_tab.emit(tab)
             try:
                 self._turn_ctx().turn_id = None
             except Exception:

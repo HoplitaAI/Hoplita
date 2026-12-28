@@ -263,7 +263,7 @@ class Council:
                 "members": members, "first": first}
 
     def converse(self, message, thread, members, first, context="",
-                 where=None, named=None, names=None):
+                 where=None, named=None, names=None, working=None):
         names = dict(names or {})
         members = [m for m in (members or []) if m]
         named = [m for m in (named or []) if m]
@@ -286,7 +286,7 @@ class Council:
                         "message": message, "cancelled": True}
             may_pass = m not in named
             prompt = _chat_prompt(m, table, thread, message, replies,
-                                  context, may_pass, names)
+                                  context, may_pass, names, working)
 
             def _extra(text, produced, _may=may_pass):
                 return {"passed": bool(_may and produced and is_pass(text))}
@@ -330,7 +330,7 @@ def addressed(message, names):
 
 
 def _chat_prompt(member, table, thread, message, replies, context, may_pass,
-                 names=None):
+                 names=None, working=None):
     person = _t("prompts.council_chat_person")
     names = names or {}
 
@@ -348,6 +348,10 @@ def _chat_prompt(member, table, thread, message, replies, context, may_pass,
             if isinstance(e, dict) and str(e.get("text") or "").strip()]
     if said:
         parts.append(_t("prompts.council_chat_thread", thread="\n\n".join(said)))
+    busy = [f"{e.get('who')}: {str(e.get('text') or '').strip()}" for e in (working or [])
+            if isinstance(e, dict) and e.get("who")]
+    if busy:
+        parts.append(_t("prompts.council_chat_working", working="\n\n".join(busy)))
     parts.append(_t("prompts.council_chat_message", message=message))
     now = [line(r["member"], r["text"]) for r in replies
            if r.get("produced") and not r.get("passed")

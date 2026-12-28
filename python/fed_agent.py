@@ -630,6 +630,12 @@ def has_mail(turn_id):
         return any(k == "user" for _m, k in _INJECT.get(turn_id) or [])
 
 
+def seat_turns(turn_id, seat=""):
+    head = f"{turn_id}~{seat}" + ("·" if seat else "")
+    with _INJECT_LOCK:
+        return [k for k in _INJECT if str(k).startswith(head) and "·" in k]
+
+
 def withdraw(turn_id, text):
     text = (text or "").strip()
     with _INJECT_LOCK:

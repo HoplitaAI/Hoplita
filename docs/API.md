@@ -48,7 +48,7 @@ paint as it happens.
 | `ack_mode` | `""` | `"stream"` = you read this stream and will answer a `plan_ack`. Anything else means nobody can approve, and a plan resolves without blocking (local runs, remote is cancelled). |
 | `unattended` | `false` | Nobody in front of the screen (a cron). Never blocks on approval. |
 | `orchestrate` | — | Run the multi-agent orchestrator DIRECTLY as this turn, instead of letting the model decide. This is `/multi`. |
-| `council` | — | Run a COUNCIL directly as this turn: `{topic, members[], first, context}` deliberates; `{mode: "chat", message, thread[], members[], first, context}` puts one message to the council's table instead (see the `council` event below). Same idea as `orchestrate` and the same reason — in a conversation the seats are already chosen (the models added to the tab), so no LLM round trip is spent deciding any of it and the router gets no vote on who sits. `members` are pool aliases (`base` = the endpoint this turn is pinned to), `first` is who answers, `context` is a briefing that travels with the matter. Send `messages` with it, as on any turn, and the conversation is filed behind the seats' `search_conversation`; send none and no door is promised. A seat answering a `chat` message is a sub-agent under this turn's `blocked_tools` and `local_only`, and with `code_project` set it works in code mode in that project (the same note and gates as the turn's own model). On a later turn without `council`, a reply in `messages` that pool models signed (`**alias:** …`) reaches the turn's model split by who said it: what its own alias signed stays an assistant message, what the others signed is a user message that says whose answers they are. |
+| `council` | — | Run a COUNCIL directly as this turn: `{topic, members[], first, context}` deliberates; `{mode: "chat", message, thread[], members[], first, context, working[]}` puts one message to the council's table instead (see the `council` event below). Same idea as `orchestrate` and the same reason — in a conversation the seats are already chosen (the models added to the tab), so no LLM round trip is spent deciding any of it and the router gets no vote on who sits. `members` are pool aliases (`base` = the endpoint this turn is pinned to), `first` is who answers, `context` is a briefing that travels with the matter, `working` is what others are doing in the conversation meanwhile (`[{who, text}]`, the words each was asked with). Send `messages` with it, as on any turn, and the conversation is filed behind the seats' `search_conversation`; send none and no door is promised. A seat answering a `chat` message is a sub-agent under this turn's `blocked_tools` and `local_only`, and with `code_project` set it works in code mode in that project (the same note and gates as the turn's own model). On a later turn without `council`, a reply in `messages` that pool models signed (`**alias:** …`) reaches the turn's model split by who said it: what its own alias signed stays an assistant message, what the others signed is a user message that says whose answers they are. |
 | `turn_id` | generated | So you can cancel it. |
 | `log` | `true` | Whether to record this turn in the searchable message log. `false` = an EPHEMERAL conversation: nothing is written, nothing is saved, nothing leaves the machine. |
 | `session` | `""` | Which conversation this turn belongs to, so the searchable message log can group it. Every turn is logged verbatim here in the MCP — not in the face — because the GUI, the CLI, cron and turns arriving from another machine all come through this door. Empty still logs, just ungrouped. |
@@ -359,7 +359,7 @@ watching (`unattended`), it is not asked at all and the same thing happens:
 one round, and the dissent in writing.
 
 ## `POST /agent/stop`
-`{turn_id}` → `{stopped, turn_id, killed, jobs_stopped}` (or `{stopped: false, error}`).
+`{turn_id, jobs, own_jobs}` → `{stopped, turn_id, killed, jobs_stopped}` (or `{stopped: false, error}`).
 A kill, not a stop at the next checkpoint: the turn's open HTTP connections
 are shut (a model's endpoint still thinking among them), every process it
 started is killed with its whole group (a command, the browser of
@@ -368,7 +368,9 @@ new can start inside it. `killed` counts `{sockets, processes, tasks}`. A
 `/call` that carries the `turn_id` of a live turn is part of it. The
 background jobs and watches of the turn's conversation are stopped too, and
 `jobs_stopped` lists them: left alive, one would wake the conversation later
-with a turn nobody asked for. `/agent/turn` takes the `turn_id` from the client, so a Stop can
+with a turn nobody asked for. With `jobs: false` they are left, and with
+`own_jobs: true` besides, only what this turn started is stopped: another turn
+of the same conversation goes on. `/agent/turn` takes the `turn_id` from the client, so a Stop can
 reach the turn before its first event. A client that cuts the stream kills
 the turn the same way.
 
@@ -419,7 +421,9 @@ job's report the face hands to the live turn, framed as such). `{injected: false
 is not running — queue the message instead. `{turn_id, message, withdraw: true}`
 → `{withdrawn}` takes a message of the person's back out of the mailbox while
 the loop has not read it; `withdrawn: false` means it already reached the model
-or the turn is gone.
+or the turn is gone. At a table's turn (`council` with `mode: "chat"`), `seat`
+is the model the words are for: they enter while it is the one answering, and
+`{injected: false}` says it is not.
 
 ## `POST /agent/memory_snapshot`
 `{session, action: "reset"}` → `{reset, held}`. Drops a conversation's MEMORY

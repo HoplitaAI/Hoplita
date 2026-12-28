@@ -220,6 +220,20 @@ is two people disagrees with itself in the same places. Every one is a full
 sub-agent with its tools. What they say stays in the conversation, signed, so
 it can be asked about later.
 
+**Several at work at once.** A message that names a model is that model's
+alone, so it starts now if that model is free, whatever the others are doing:
+give one a long job with `@name`, and go on with another. Each answer appears
+signed when it is ready, next to its question in what the conversation keeps,
+and each one that starts is told who else is at work and on what. Write to one
+that is busy and it reads it on the way (**Ctrl+Enter**, at once). A message for
+everybody waits for the ones at work, and nothing sent after it overtakes it;
+the queue says whom each message waits for. **Stop** stops them all; the button
+of one, in the strip, stops that one and leaves the others. Two that touch the
+same file are told, and a command never goes into a terminal where another
+model's is running: that model gets a terminal of its own, with its name.
+Models on the same server share its speed. In a conversation shared with
+contacts they still go one after another.
+
 **`/vote`**, or the strip's vote button, puts the last thing you said (or
 `/vote <matter>`) to their **deliberation**, below. Its verdict lands in the
 transcript with a link that opens the whole deliberation in a window of its
