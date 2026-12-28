@@ -2021,6 +2021,7 @@ class ChatCtx:
         self.engine_session = ""
         self.engine_model = ""
         self.blocked_tools = set()
+        self.opened_tools = set()
         self.fence = None
         self.code_bufs = {}
         self.code_bufs_order = []
@@ -3715,9 +3716,11 @@ class ChatAssistantWindow(QMainWindow):
         act_review = menu.addAction(t("review.menu"))
         act_tray = menu.addAction(t("review.menu_tray"))
         menu.addSeparator()
-        _nfw = len(getattr(ctx, "blocked_tools", ()) or ()) if ctx else 0
+        _fw_own = [t(k, n=len(s)) for k, s in (
+            ("fwtab.n_opened", getattr(ctx, "opened_tools", None)),
+            ("fwtab.n_blocked", getattr(ctx, "blocked_tools", None))) if s]
         act_fw = menu.addAction(
-            t("fwtab.menu_n", n=_nfw) if _nfw else t("fwtab.menu"))
+            t("fwtab.menu_n", what=", ".join(_fw_own)) if _fw_own else t("fwtab.menu"))
         act_fence = menu.addAction(
             t("fence.menu_on") if ctx is not None and getattr(ctx, "fence", None)
             else t("fence.menu"))
@@ -3781,16 +3784,18 @@ class ChatAssistantWindow(QMainWindow):
             if isinstance(allt, list):
                 allt = {n: "" for n in allt}
             gblocked = set(fw.get("blocked") or ())
+            if "off" not in fw:
+                allt = {k: v for k, v in allt.items() if k not in gblocked}
         except Exception:
             allt = dict(getattr(self, "_all_tools", {}) or {})
             gblocked = set(getattr(self, "blocked_tools", ()) or ())
-        offered = {k: v for k, v in allt.items() if k not in gblocked}
         from tools_firewall import TabFirewallDialog
-        dlg = TabFirewallDialog(self, tab.get("title", ""), offered,
-                                set(getattr(ctx, "blocked_tools", ()) or ()))
+        dlg = TabFirewallDialog(self, tab.get("title", ""), allt, gblocked,
+                                set(getattr(ctx, "blocked_tools", ()) or ()),
+                                set(getattr(ctx, "opened_tools", ()) or ()))
         if not dlg.exec():
             return
-        self._set_tab_firewall(tab_id, dlg.blocked())
+        self._set_tab_firewall(tab_id, dlg.blocked(), dlg.opened())
 
     def _edit_tab_fence(self, tab_id):
         ctx = self._chat_ctxs.get(tab_id)
@@ -3816,6 +3821,7 @@ class ChatAssistantWindow(QMainWindow):
         if (fence or None) == (getattr(ctx, "fence", None) or None):
             return
         ctx.fence = fence or None
+        self._tell_tab_policy(tab_id)
         n = 0
         term = getattr(self, "terminal", None)
         if term is not None:
@@ -3833,15 +3839,39 @@ class ChatAssistantWindow(QMainWindow):
         if getattr(ctx, "session_uuid", None):
             self._persist_tab(tab_id, quiet=True)
 
-    def _set_tab_firewall(self, tab_id, blocked):
+    def _tool_shut(self, name, ctx):
+        from tool_families import shut
+        return shut(name, getattr(self, "blocked_tools", None) or (),
+                    getattr(ctx, "blocked_tools", None) or (),
+                    getattr(ctx, "opened_tools", None) or ())
+
+    def _tell_tab_policy(self, tab_id):
+        ctx = self._chat_ctxs.get(tab_id)
+        if ctx is None:
+            return
+        url = self._tab_url(ctx)
+        body = {"tab": tab_id, "conv": getattr(ctx, "session_uuid", None) or "",
+                "opened": sorted(ctx.opened_tools), "fence": ctx.fence or None,
+                "code_project": getattr(ctx, "code_project", "") or ""}
+
+        def tell():
+            try:
+                requests.post(f"{url}/agent/tab_policy", json=body, timeout=10)
+            except Exception as e:
+                print(f"[FIREWALL] the server was not told the tab's policy: {e}", flush=True)
+        self._bg(tell)
+
+    def _set_tab_firewall(self, tab_id, blocked, opened=()):
         ctx = self._chat_ctxs.get(tab_id)
         if ctx is None:
             return
         ctx.blocked_tools = set(n for n in (blocked or ()) if n)
-        self.add_message(t("fwtab.set", n=len(ctx.blocked_tools))
-                         if ctx.blocked_tools else t("fwtab.cleared"),
-                         "system")
-        if "run_command" in ctx.blocked_tools and \
+        ctx.opened_tools = set(n for n in (opened or ()) if n)
+        from tools_firewall import own_words
+        _own = own_words(ctx.blocked_tools, ctx.opened_tools)
+        self.add_message("🛡 " + _own if _own else t("fwtab.cleared"), "system")
+        self._tell_tab_policy(tab_id)
+        if self._tool_shut("run_command", ctx) and \
                 (getattr(ctx, "verify_cmd", "") or "").strip():
             self.add_message(t("fwtab.verify_warn", cmd=ctx.verify_cmd),
                              "error")
@@ -7162,6 +7192,9 @@ enabled = true
             _nfw = len(getattr(_c, "blocked_tools", ()) or ())
             if _nfw:
                 _mark = " 🛡" + _mark
+            _keys = getattr(_c, "opened_tools", None) or ()
+            if _keys:
+                _mark = " 🔑" + _mark
             _ended = bool(tab.get("ended"))
             if _ended:
                 col = "#8a9898"
@@ -7206,8 +7239,9 @@ enabled = true
             elif _pin:
                 _tips.append(t("pin.current", name=_pin.get("name", "?"),
                                id=_pin.get("id", "?")[:8]))
-            if _nfw:
-                _tips.append(t("fwtab.tip", n=_nfw))
+            if _nfw or _keys:
+                from tools_firewall import own_words
+                _tips.append(own_words(_c.blocked_tools, _keys))
             if _job:
                 _tips.append(t("job.tab_tip", name=_job))
             if _news:
@@ -8245,6 +8279,8 @@ enabled = true
                     foot.append("📍" + str(_pin.get("name", "?")))
                 if getattr(c, "local_only", False):
                     foot.append("🔒")
+                if getattr(c, "opened_tools", None):
+                    foot.append("🔑")
                 if getattr(c, "blocked_tools", None):
                     foot.append("🛡")
                 if getattr(c, "bg_live", 0):
@@ -8857,6 +8893,7 @@ enabled = true
             "local_only": bool(getattr(ctx, "local_only", False)),
             "qa_override": getattr(ctx, "qa_override", "") or "",
             "blocked_tools": sorted(getattr(ctx, "blocked_tools", ()) or ()),
+            "opened_tools": sorted(getattr(ctx, "opened_tools", ()) or ()),
             "fence": getattr(ctx, "fence", None) or None,
             "engine": getattr(ctx, "engine", "") or "",
             "engine_session": getattr(ctx, "engine_session", "") or "",
@@ -9132,6 +9169,7 @@ enabled = true
             ctx.local_only = bool(sess.get("local_only"))
             ctx.qa_override = sess.get("qa_override") or ""
             ctx.blocked_tools = set(sess.get("blocked_tools") or [])
+            ctx.opened_tools = set(sess.get("opened_tools") or [])
             ctx.fence = sess.get("fence") or None
             ctx.session_uuid = sess.get("uuid")
             ctx.job_id = sess.get("job_id") or ""
@@ -9142,6 +9180,8 @@ enabled = true
                 import conv_share as _cs
                 QTimer.singleShot(0, lambda _t=tid: _cs.verify_hosted(self, _t))
             self._chat_ctxs[tid] = ctx
+            if ctx.fence or ctx.opened_tools:
+                self._tell_tab_policy(tid)
             self._tu_restore(sess, tid)
             self._machine_restore(sess, tid)
             self._chat_tabs.append({"id": tid, "kind": "local", "peer": None,
@@ -19237,11 +19277,10 @@ enabled = true
         if not isinstance(arguments, dict):
             arguments = self._parse_tool_arguments(arguments)
         try:
-            _tab_fw = getattr(self._turn_ctx(), "blocked_tools", None) or ()
+            _tab_ctx = self._turn_ctx()
         except Exception:
-            _tab_fw = ()
-        if (tool_name in getattr(self, "blocked_tools", ())
-                or tool_name in _tab_fw):
+            _tab_ctx = None
+        if self._tool_shut(tool_name, _tab_ctx):
             self.thread_msg(t("tools.blocked_run", tool=tool_name), "error")
             return {"error": f"🛡 FIREWALL: '{tool_name}' is blocked"}
         if tool_name == "sticky_note":
@@ -19886,8 +19925,7 @@ enabled = true
             self.add_message(t("verify.cleared"), "system")
             return
         ctx.verify_cmd = arg
-        if "run_command" in (getattr(ctx, "blocked_tools", ()) or ()) \
-                or "run_command" in (getattr(self, "blocked_tools", ()) or ()):
+        if self._tool_shut("run_command", ctx):
             self.add_message(t("fwtab.verify_warn", cmd=arg), "error")
         self._code_verify_mirror(arg)
         self.add_message(t("verify.set", cmd=arg), "system")
@@ -20285,6 +20323,8 @@ enabled = true
                     payload["qa"] = "auto"
         payload.setdefault("blocked_tools",
                            sorted(getattr(_c, "blocked_tools", ()) or ()))
+        payload.setdefault("opened_tools",
+                           sorted(getattr(_c, "opened_tools", ()) or ()))
         payload.setdefault("local_only", bool(getattr(_c, "local_only", False)))
         payload.setdefault("fence", getattr(_c, "fence", None) or None)
         payload.setdefault("code_project", getattr(_c, "code_project", "") or "")

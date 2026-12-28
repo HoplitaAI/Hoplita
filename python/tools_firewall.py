@@ -21,7 +21,7 @@ _SYSTEM = {"run_command", "exec_command", "terminal_open", "terminal_type",
 import kit
 from tool_families import (_EXACT, _PREFIX, _FED_ACCOUNT, _FED_CONTACTS,
                            _FED_INBOX, _SUBJECT, OTHER, _ORDER,
-                           tool_category, group_tools)
+                           tool_category, group_tools, shut, SAME_DOOR)
 
 def category_label(cat):
     if cat.startswith("mcp:"):
@@ -60,8 +60,10 @@ class ToolPicker(QWidget):
 
     changed = pyqtSignal(set)
 
-    def __init__(self, parent=None, compact=False):
+    def __init__(self, parent=None, compact=False, closed=(), doors=False):
         super().__init__(parent)
+        self._closed = frozenset(closed or ())
+        self._doors = doors
         self._tools = {}
         self._on = set()
         self._rows = {}
@@ -235,7 +237,7 @@ class ToolPicker(QWidget):
                 f"padding:1px 6px; }}")
             _bl.addWidget(bg)
         _bl.addStretch()
-        _bw.setFixedWidth(92)
+        _bw.setFixedWidth(210 if self._closed else 92)
         rl.addWidget(_bw)
         d = kit.Elided(desc[:400])
         d.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
@@ -260,6 +262,8 @@ class ToolPicker(QWidget):
             out.append((t("fw.badge_external"), "#c4b5fd", "#241c3a"))
         if name in _SYSTEM:
             out.append((t("fw.badge_system"), "#fca5a5", "#331a1a"))
+        if name in self._closed:
+            out.append((t("fw.badge_closed"), "#f0c674", "#2b2313"))
         return out
 
     def _toggle(self, name, on):
@@ -267,6 +271,12 @@ class ToolPicker(QWidget):
             self._on.add(name)
         else:
             self._on.discard(name)
+        if self._doors:
+            _was, self._quiet = self._quiet, True
+            for n, door in SAME_DOOR.items():
+                if door == name and n in self._rows:
+                    self._rows[n][0].setChecked(on)
+            self._quiet = _was
         if not self._quiet:
             self._paint_count()
             self.changed.emit(set(self._on))
@@ -359,10 +369,12 @@ class ToolPicker(QWidget):
 
 class TabFirewallDialog(QDialog):
 
-    def __init__(self, parent, tab_title, offered, blocked):
+    def __init__(self, parent, tab_title, tools, general, blocked, opened=()):
         super().__init__(parent)
-        self._offered = dict(offered or {})
+        self._offered = dict(tools or {})
+        self._general = set(general or ())
         self._prev = set(blocked or ())
+        self._prev_open = set(opened or ())
         self._cleared = False
         self.setWindowTitle(t("fwtab.title", tab=tab_title or ""))
         self.setModal(True)
@@ -379,8 +391,18 @@ class TabFirewallDialog(QDialog):
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:#a9b6b5; font-size:{_FS_DESC}px;")
         lay.addWidget(hint)
-        self.picker = ToolPicker()
-        self.picker.set_tools(self._offered, set(self._offered) - self._prev)
+        self.differs = QLabel("")
+        self.differs.setWordWrap(True)
+        self.differs.setMinimumHeight(38)
+        self.differs.setStyleSheet(f"color:#e6edf7; font-size:{_FS_NAME}px;")
+        lay.addWidget(self.differs)
+        self.picker = ToolPicker(
+            closed={n for n in self._offered if shut(n, self._general)}, doors=True)
+        self.picker.set_tools(self._offered, {
+            n for n in self._offered
+            if not shut(n, self._general, self._prev, self._prev_open)})
+        self.picker.changed.connect(self._say)
+        self._say()
         if not self._offered:
             self.picker.count.setText(t("tools.mcp_unavailable"))
         lay.addWidget(self.picker, 1)
@@ -407,9 +429,38 @@ class TabFirewallDialog(QDialog):
         self._cleared = True
         self.accept()
 
+    def _say(self, *_a):
+        self.differs.setText(own_words(self.blocked(), self.opened())
+                             or t("fwtab.same"))
+
+    def opened(self):
+        if self._cleared:
+            return set()
+        if not self.picker.has_catalog():
+            return set(self._prev_open)
+        on = self.picker.enabled()
+        return ({n for n in on if shut(n, self._general) or n in self._prev_open}
+                | (self._prev_open - set(self._offered)))
+
     def blocked(self):
         if self._cleared:
             return set()
         if not self.picker.has_catalog():
             return set(self._prev)
-        return set(self._offered) - self.picker.enabled()
+        off = set(self._offered) - self.picker.enabled()
+        opened = self.opened()
+        return ({n for n in off
+                 if n in self._prev or not shut(n, self._general, (), opened)}
+                | (self._prev - set(self._offered)))
+
+
+def own_words(blocked, opened):
+    def names(s):
+        s = sorted(s)
+        return ", ".join(s[:6]) + (t("fwtab.more", n=len(s) - 6) if len(s) > 6 else "")
+    out = []
+    if opened:
+        out.append(t("fwtab.opened", names=names(opened)))
+    if blocked:
+        out.append(t("fwtab.blocked", names=names(blocked)))
+    return "\n".join(out)

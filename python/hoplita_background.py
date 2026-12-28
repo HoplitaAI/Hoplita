@@ -45,17 +45,20 @@ CURRENT = threading.local()
 
 
 def configure(home, run_fn=None, deliver_fn=None, max_fn=None, window_fn=None,
-              fence_fn=None):
-    global _HOME, _RUN, _DELIVER, _MAX, _WINDOW, _FENCE
+              fence_fn=None, may_fn=None):
+    global _HOME, _RUN, _DELIVER, _MAX, _WINDOW, _FENCE, _MAY
     _HOME = home or ""
     _RUN = run_fn
     _DELIVER = deliver_fn
     _MAX = max_fn
     _WINDOW = window_fn
     _FENCE = fence_fn
+    _MAY = may_fn
 
 
 _FENCE = None
+_MAY = None
+_PROBE_DOOR = {"command": "exec_command", "terminal": "terminal_screen"}
 
 
 def _fence_of(where):
@@ -389,7 +392,11 @@ def _hash(obj):
 
 def _probe(probe, where=("", ""), still_s=0, wait_s=0, since=None):
     k = (probe or {}).get("kind")
+    door = _PROBE_DOOR.get(k)
     try:
+        if door and _MAY and not _MAY(door):
+            st = {"error": f"'{door}' is not available here"}
+            return _hash(st), f"error: {st['error']}", st
         if k == "terminal":
             return _probe_terminal(probe, where, still_s, wait_s, since)
         if k == "file":
@@ -495,6 +502,7 @@ def _scheduler():
 
 
 def _round(j):
+    CURRENT.job = j["id"]
     try:
         _term = (j.get("probe") or {}).get("kind") == "terminal"
         h, pv, _full = _probe(j.get("probe") or {}, where=(j.get("conv") or "",

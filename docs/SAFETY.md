@@ -19,12 +19,24 @@ passwords are.
   with it: blocking `run_command` also blocks `exec_command` (the shell without
   the terminal) and the shell probe of the watchers
 - It applies everywhere: chat, CRON, CLI
-- **Per tab**: right-click a chat tab → «This tab's firewall…». The same picker,
-  but what you untick is blocked in that conversation only, sub-agents included,
-  on top of the general list. The tab wears 🛡, the policy travels with the saved
-  session. Mind the shell: blocking the web family does not stop `run_command`
-  from reaching the internet with `curl` — block «System» too when the web must
-  really be off
+- **Per tab**: right-click a chat tab → «This tab's firewall…». A tick there is
+  what that conversation may use, sub-agents included, and it works both ways:
+  - **Open only here**: a tool the general firewall closes (marked *closed in
+    general*), ticked here, is open in this conversation and in no other. Keep
+    `run_command` closed in general and open it in the one tab that needs it.
+    The tab wears 🔑
+  - **Blocked only here**: unticked, this conversation does without it. The tab
+    wears 🛡
+  - What is open or blocked only in the tab is written above the list, by name,
+    and in the tab's tip. It is saved with the conversation and comes back with
+    it; resetting a conversation closes what it had opened
+  - A background job or a watch follows its tab: close the tool in the tab and
+    its next round is refused
+  - Someone you invite to write in a conversation writes with what that
+    conversation has open. The agent of a contact never gets it
+  - Mind the shell: blocking the web family does not stop `run_command` from
+    reaching the internet with `curl`: block «System» too when the web must
+    really be off
 - Tools from external MCPs appear automatically, in a family of their own per
   server
 - Two badges, nothing else painted: «system» for what can run commands or write

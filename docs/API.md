@@ -39,6 +39,7 @@ paint as it happens.
 | `code_project` | `""` | Path of the project the caller has open in its code view. Injected as a `[CODE MODE]` block so the model knows WHERE it is working and uses it as the default path for the `code_*` and `git_*` tools, instead of asking or being told the path on every message. It also states the two habits that keep the work reviewable: `code_apply_patch` over shell redirection (it validates before writing and leaves an undo point), and a branch before a substantial change. In the GUI it is per chat TAB, so two tabs on two projects do not cross. Announced as a `prep` note. |
 | `rag_docs` | `0` | How much the caller's knowledge base holds for this conversation (attached documents, URLs, dumped notes). With something loaded, `search_rag` rides among the hot tools — the tool the cut of a long document points at must not sit on the shelf. |
 | `blocked_tools` | `[]` | Tool names THIS turn may not see or run, on top of the global firewall. The GUI sends the calling tab's own policy (right-click on the tab → firewall): the model is not offered them, a delegated call to one is refused before the `client_tool_call` event leaves, and every sub-agent the turn spawns inherits the same set. Empty keeps the turn on the global firewall alone. |
+| `opened_tools` | `[]` | Tool names the global firewall blocks and THIS conversation may use all the same: offered to the model, run by the loop, by `/call` with this `turn_id` and by the turn's sub-agents. `blocked_tools` wins over it, a local-only turn still has no federation tool, and a turn that comes from another machine never has any. |
 | `window` | `true` | The caller is the HOPLITA window. A face without one (the CLI) sends `false`, and the tools that live in the window (the terminals: `terminal_tabs`, `terminal_open`, `terminal_type`, `terminal_screen`) are added to `blocked_tools` for the turn. |
 | `local_only` | `false` | The calling tab's lock (🔒 on the conversation). A locked turn is offered no `fed_*` tool, its sub-agents neither, and the model is told why; the project folder's own local-only mark has the same effect, and either one suffices. |
 | `engine` | `""` | Who answers: `""` is HOPLITA's loop; `"claude_code"` is the user's own Claude Code through Anthropic's Agent SDK (`hoplita_claude_engine`). Its turn takes the last thing the user said, runs in `code_project` (else the home folder) with Claude Code's own tools, sub-agents and memory, and streams the same events a turn of the loop does: `llm_call`, `thought`, `tool_call`/`tool_result` (never delegated), `intent` from its to-do list, `tokens`, and `reply` carrying `engine_session` and `engine_cost_usd` (the cost Claude Code reports). Every tool it would run is decided by the HOPLITA door it opens (Bash → `run_command`, Edit/Write → the code write tools, Read/Grep/Glob → the readers, WebFetch/WebSearch → the web ones), with `blocked_tools` and the global firewall, in a hook that runs for every tool; an open door is a yes. A local-only turn is refused, as Claude Code sends what it is given to Anthropic. Without the SDK the turn ends in an `error` saying so. |
@@ -592,8 +593,16 @@ platform, tools, tool_count, experience_count, notes_cats, cred_sites}`.
 
 What this machine can do with a tab's commands. `{"ok", "net", "abi", "why"}`: `ok` = it can fence them (Landlock on Linux, Seatbelt on macOS), `net` = a fence can also close the network (macOS; Linux 6.7+, Landlock ABI 4), `abi` = the Landlock version (0 on macOS), `why` = why not. A turn carries the tab's fence as `fence` in `/agent/turn`: `{"write": [folders], "net": bool}`, or null.
 
+## `POST /agent/tab_policy`
+`{tab, conv, opened: [...], fence, code_project}`: what one tab opens over the
+global firewall and the fence of its commands. The GUI sends it when either
+changes and when a saved tab comes back, so a background job or a watch of that
+tab follows it at its next round without waiting for a turn. Turns carry their
+own (`opened_tools`, `fence`).
+
 ## `GET /firewall` · `POST /firewall`
-`{blocked: [...], all_tools: {name: description}}` and, to set it,
+`{blocked: [...], off: [...], all_tools: {name: description}}` (`off`: what is off
+in effect, with the tools that open a blocked door under another name) and, to set it,
 `{blocked: [...]}`. The whole catalogue travels WITH its descriptions because
 the screen that shows it groups by FAMILY — one tri-state tick per family, so
 a policy is a handful of clicks — and searches by what a tool DOES on top of
@@ -837,6 +846,7 @@ above lists the calls of this machine's own lent models in flight
 | `GET /tools` · `GET /health` | See above. |
 | `GET /fence/state` | See above. |
 | `GET /firewall` · `POST /firewall` | See above. |
+| `POST /agent/tab_policy` | See above. |
 | `POST /reload-config` | `{}` → `{reloaded, api_model, api_url, warnings[]}`. Re-reads `config.ini` (see CONFIG.md); `warnings` says when a change needs a restart (`[MCP_SERVERS]`). |
 | `POST /shutdown` | Closes the vault and exits cleanly. From localhost only (403 otherwise). |
 | `POST /vault/password` | `{current, new}` → `{ok, backup, notes, unreadable}`. Changes this machine's vault password with the server running, all or nothing: a copy of the database and of the identity file goes to `backups/` first (it opens with the old password); the identity file sealed under the new password is written beside the old one and read back; the database is re-keyed in one transaction with its note bodies; the identity file takes its new seal in one rename. A step that fails leaves everything under the old password (500 with the reason). Another machine carrying the same identity keeps its own password. Refused with 400 and a code (`wrong_current`, `same`, `empty`, `open_vault`, `busy`, `no_store`); from localhost only (403 otherwise), never across machines, never a tool. The window (Configuration → App) and `python/hoplita_passwd.py` call it. |

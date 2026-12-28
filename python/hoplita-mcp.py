@@ -7187,19 +7187,12 @@ _THIS_SESSION = ("this", "this one", "current", "esta", "esta conversacion",
 
 
 def _set_turn_session(uuid_, code_project="", conv="", rag_docs=0, images=None,
-                      job="", fence=None):
+                      job="", fence=None, opened=()):
     _TURN_SESSION.uuid = (uuid_ or "").strip()
-    if fence:
-        fence = dict(fence, write=list(fence.get("write") or []))
-        _proj = (code_project or "").strip()
-        if _proj and os.path.isdir(_proj) and _proj not in fence["write"]:
-            fence["write"].append(_proj)
-    _TURN_SESSION.fence = fence or None
-    if (conv or "").strip():
-        if fence:
-            _TAB_FENCE[(conv or "").strip()] = fence
-        else:
-            _TAB_FENCE.pop((conv or "").strip(), None)
+    fence = _fence_with_project(fence, code_project)
+    _TURN_SESSION.fence = fence
+    _TURN_SESSION.opened = frozenset(str(n) for n in (opened or ()) if n)
+    _file_tab_policy((conv, uuid_), fence, opened)
     _TURN_SESSION.job = (job or "").strip()
     _TURN_SESSION.project = (code_project or "").strip()
     _TURN_SESSION.rag_docs = int(rag_docs or 0)
@@ -7210,8 +7203,29 @@ def _set_turn_session(uuid_, code_project="", conv="", rag_docs=0, images=None,
 
 _TURN_SNAPSHOTS = {}
 _TURN_SNAPSHOT_FIELDS = ("uuid", "project", "rag_docs", "images", "conv", "tab",
-                         "job", "fence")
+                         "job", "fence", "opened")
 _TAB_FENCE = {}
+_TAB_OPENED = {}
+
+
+def _fence_with_project(fence, project):
+    if not fence:
+        return None
+    fence = dict(fence, write=list(fence.get("write") or []))
+    project = (project or "").strip()
+    if project and os.path.isdir(project) and project not in fence["write"]:
+        fence["write"].append(project)
+    return fence
+
+
+def _file_tab_policy(ids, fence, opened):
+    opened = frozenset(str(n) for n in (opened or ()) if n)
+    for i in filter(None, ((x or "").strip() for x in ids)):
+        for store, value in ((_TAB_FENCE, fence), (_TAB_OPENED, opened)):
+            if value:
+                store[i] = value
+            else:
+                store.pop(i, None)
 
 
 def _turn_snapshot_file(turn_id):
@@ -14642,6 +14656,14 @@ app.include_router(_wb_http.router)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
+class TabPolicyReq(BaseModel):
+    tab: str
+    conv: str = ""
+    opened: list = []
+    fence: dict | None = None
+    code_project: str = ""
+
+
 class ToolCallReq(BaseModel):
     tool: str
     arguments: dict = {}
@@ -15058,7 +15080,8 @@ def agent_background_watch(req: BackgroundWatchReq):
     out = hoplita_background.new_watch(
         req.conv, req.tab, "", req.label.strip(), probe, every_s=req.every_s,
         wake=req.wake or "change", until_s=req.until_s,
-        blocked=lambda n: n not in _allowed_tools())
+        blocked=lambda n: n not in _allowed_tools(
+            _TAB_OPENED.get(req.tab) or _TAB_OPENED.get(req.conv) or ()))
     if out.get("error"):
         return out
     j = out["job"]
@@ -15334,7 +15357,8 @@ def _has_far_agents():
 
 
 def hot_tools(n=None):
-    _key = (n, bool(_turn_project()), bool(_turn_rag()), _has_far_agents(), frozenset(_blocked_tools))
+    _key = (n, bool(_turn_project()), bool(_turn_rag()), _has_far_agents(), frozenset(_blocked_tools),
+            frozenset(_turn_opened()))
     if _key in _HOT_FROZEN:
         return list(_HOT_FROZEN[_key])
     _out = _hot_tools_compute(n)
@@ -15521,38 +15545,54 @@ def _unavailable_tools():
     return set(_PICTURE_TOOLS) if not _image_cfg()[0] else set()
 
 
-_SAME_DOOR = {"exec_command": "run_command", "code_worktree": "git_branch",
-              "terminal_open": "terminal_type"}
-_DOORS = {"hands_steps": ("hands_click", "hands_type", "hands_key", "hands_drag")}
+def _turn_opened():
+    o = getattr(_TURN_SESSION, "opened", None)
+    if o:
+        return o
+    tid = _turn_id_here()
+    while tid:
+        snap = _TURN_SNAPSHOTS.get(tid)
+        if snap is not None:
+            return snap.get("opened") or ()
+        tid = tid.rsplit("~", 1)[0] if "~" in tid else ""
+    return _job_opened(getattr(hoplita_background.CURRENT, "job", "") or "")
 
 
-def _door_of(name):
-    return _SAME_DOOR.get(name, name)
+def _job_opened(job_id):
+    job = hoplita_background._JOBS.get(job_id) if job_id else None
+    if not job:
+        return ()
+    return _TAB_OPENED.get(job.get("tab") or "") or _TAB_OPENED.get(job.get("conv") or "") or ()
 
 
-def _is_off(name, extra=()):
-    return any(n in _blocked_tools or n in extra
-               for n in (name, _door_of(name), *_DOORS.get(name, ())))
+def _is_off(name, extra=(), opened=None):
+    from tool_families import shut
+    if not shut(name, _blocked_tools, extra):
+        return False
+    return shut(name, _blocked_tools, extra, _turn_opened() if opened is None else opened)
 
 
-def _allowed_tools():
+def _allowed_tools(opened=None):
     _unav = _unavailable_tools()
     if not _blocked_tools and not _unav:
         return TOOLS
-    return {k: v for k, v in TOOLS.items() if k not in _unav and not _is_off(k)}
+    if opened is None:
+        opened = _turn_opened()
+    return {k: v for k, v in TOOLS.items() if k not in _unav and not _is_off(k, (), opened)}
 
 
-def _turn_tool_policy(tab_blocked=(), local_only=False):
+def _turn_tool_policy(tab_blocked=(), local_only=False, opened=()):
     _await_external()
     tab = frozenset(str(n) for n in (tab_blocked or ()) if n)
+    opened = frozenset(str(n) for n in (opened or ()) if n)
 
     def is_blocked(name):
-        return _is_off(name, tab)
+        return _is_off(name, tab, opened)
 
     if local_only:
-        allowed = {n for n in _local_only_toolset() if not _is_off(n, tab)}
-    elif tab:
-        allowed = {n for n in _allowed_tools() if not _is_off(n, tab)}
+        allowed = {n for n in _local_only_toolset(opened) if not is_blocked(n)}
+    elif tab or opened:
+        allowed = {n for n in _allowed_tools(opened) if not is_blocked(n)}
     else:
         allowed = None
     return is_blocked, allowed
@@ -15583,6 +15623,7 @@ def fence_state():
 @app.get("/firewall")
 def get_firewall():
     return {"blocked": sorted(_blocked_tools),
+            "off": sorted(n for n in TOOLS if _is_off(n, (), ())),
             "all_tools": {name: t.get("desc", "") for name, t in TOOLS.items()}}
 
 
@@ -15595,11 +15636,17 @@ def set_firewall(req: FirewallReq):
     return {"blocked": sorted(_blocked_tools)}
 
 
+@app.post("/agent/tab_policy")
+def set_tab_policy(req: TabPolicyReq):
+    _file_tab_policy((req.tab, req.conv), _fence_with_project(req.fence, req.code_project), req.opened)
+    return {"ok": True}
+
+
 @app.get("/tools")
 def get_tools():
     defs = []
     for name, t in TOOLS.items():
-        if _is_off(name):
+        if _is_off(name, (), ()):
             continue
         params = TOOL_PARAMS.get(name, {"properties": {}})
         defs.append({
@@ -15750,7 +15797,8 @@ def call_tool(req: ToolCallReq):
                                     "and `arguments` its arguments", _a)}
         req.tool = _real
         req.arguments = _inner if isinstance(_inner, dict) else {}
-    if _is_off(req.tool):
+    _from = _TURN_SNAPSHOTS.get((req.turn_id or "").strip().split("~", 1)[0]) or {}
+    if _is_off(req.tool, (), _from.get("opened") or _job_opened(req.background_job.strip())):
         print(f"[FIREWALL] 🛡 Blocked: {req.tool}")
         return {"tool": req.tool,
                 "result": {"error": f"🛡 FIREWALL: '{req.tool}' blocked"},
@@ -16650,7 +16698,8 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
         _card = current_subtask_id()
     except Exception:
         _card = ""
-    _blocked, allowed = _sub_agent_wall(ctx, set(_profile_tool_names(profile, terminal)))
+    _blocked, allowed = _sub_agent_wall(
+        ctx, set(_profile_tool_names(profile, terminal, opened=ctx.opened)))
 
     def emit(ev):
         et = ev.get("event")
@@ -16702,7 +16751,7 @@ def _sub_agent_wall(ctx, names):
     barred = getattr(ctx, "barred", ())
 
     def is_blocked(n):
-        return _is_off(n, tab) or n in barred or (lock and n.startswith("fed_"))
+        return _is_off(n, tab, ctx.opened) or n in barred or (lock and n.startswith("fed_"))
     allowed = {n for n in names if not is_blocked(n)}
     return is_blocked, allowed
 
@@ -17009,8 +17058,8 @@ class _SensedGate:
 
 
 
-def _local_only_toolset():
-    return {k for k in _allowed_tools() if not k.startswith("fed_")}
+def _local_only_toolset(opened=None):
+    return {k for k in _allowed_tools(opened) if not k.startswith("fed_")}
 
 
 def _project_skills(root):
@@ -17632,9 +17681,9 @@ _SUBAGENT_SHARED_SURFACE_TOOLS = {"render_html", "dashboard_render",
                                   "canvas_eval"}
 
 
-def _profile_tool_names(profile, terminal=False, may_orchestrate=False):
+def _profile_tool_names(profile, terminal=False, may_orchestrate=False, opened=None):
     allowed = TOOL_PROFILES.get(profile, None)
-    _all = set(_allowed_tools())
+    _all = set(_allowed_tools(opened))
     names = _all if allowed is None else set(allowed)
     if may_orchestrate:
         names |= (_SUBAGENT_BANNED_TOOLS & _all)
@@ -17649,21 +17698,21 @@ def _profile_tool_names(profile, terminal=False, may_orchestrate=False):
     return names
 
 
-def _pack_tool_names(pack, terminal=True, may_orchestrate=False):
+def _pack_tool_names(pack, terminal=True, may_orchestrate=False, opened=None):
     from hoplita_orchestrator import capabilities_to_profile
     chosen = [x for x in (pack.get("tools") or []) if x]
     if chosen:
-        names = set(chosen) & set(_allowed_tools())
+        names = set(chosen) & set(_allowed_tools(opened))
         names -= _SUBAGENT_BANNED_TOOLS
         if not terminal:
             names -= _SUBAGENT_SHARED_SURFACE_TOOLS
-        names |= (_ALWAYS_IN_PROFILE & set(_allowed_tools()))
+        names |= (_ALWAYS_IN_PROFILE & set(_allowed_tools(opened)))
         return names
     names = _profile_tool_names(
         capabilities_to_profile(pack.get("capabilities") or []),
-        terminal=terminal, may_orchestrate=may_orchestrate)
+        terminal=terminal, may_orchestrate=may_orchestrate, opened=opened)
     if pack.get("projects"):
-        names |= (_PROJECT_TOOLS & set(_allowed_tools()))
+        names |= (_PROJECT_TOOLS & set(_allowed_tools(opened)))
     return names
 
 
@@ -17704,12 +17753,15 @@ class OrchestrationCtx:
 
     def __init__(self, emit=None, cancel=None, delegate=None, delegate_names=(),
                  endpoint=None, ack_mode="", unattended=False, turn_id="",
-                 code_project="", blocked=(), local_only=False, remote=False, peer=""):
+                 code_project="", blocked=(), local_only=False, remote=False, peer="",
+                 opened=()):
         self.emit = emit or (lambda ev: None)
         self.remote = bool(remote)
         self.barred = _private_from(peer) if peer else frozenset()
         self.local_only = _turn_local_only(local_only, code_project)
         self.blocked = frozenset(str(n) for n in (blocked or ()) if n)
+        self.opened = (frozenset() if remote else
+                       frozenset(str(n) for n in (opened or ()) if n))
         self.cancel = cancel or (lambda: False)
         self.delegate = delegate
         self.delegate_names = tuple(delegate_names or ())
@@ -18110,7 +18162,7 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
     _has_conv = bool(_turn_messages_of(
         (getattr(ctx, "turn_id", "") or "").strip()))
     _names = set(tool_names if tool_names is not None
-                 else _profile_tool_names(profile, terminal))
+                 else _profile_tool_names(profile, terminal, opened=ctx.opened))
     if not _has_conv:
         _names.discard("search_conversation")
     if seat:
@@ -18206,6 +18258,7 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
             endpoint=ctx.endpoint, ack_mode=ctx.ack_mode,
             unattended=ctx.unattended, turn_id=ctx.turn_id,
             code_project=ctx.code_project, blocked=ctx.blocked,
+            opened=ctx.opened,
             local_only=ctx.local_only, remote=getattr(ctx, "remote", False))
     msgs = ([{"role": "system", "content": hoplita_children.system_block(pack)
               + "\n\n" + _tr("prompts.background")}]
@@ -18243,7 +18296,7 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
         out = _subagent_local(message, None, pack.get("model", ""), ctx,
                               sid, terminal=terminal, messages=msgs,
                               given=given, event_sink=event_sink,
-                              tool_names=_pack_tool_names(pack, terminal))
+                              tool_names=_pack_tool_names(pack, terminal, opened=ctx.opened))
         return out
     finally:
         _failed = not out or out.startswith("[sub-agent error")
@@ -18788,6 +18841,7 @@ class AgentTurnReq(BaseModel):
     pinned_skills: List[Dict[str, Any]] = []
     code_project: str = ""
     blocked_tools: List[str] = []
+    opened_tools: List[str] = []
     fence: Optional[Dict[str, Any]] = None
     engine: str = ""
     engine_session: str = ""
@@ -18934,7 +18988,8 @@ def _agent_turn_events(req):
 
     _turn_is_blocked, _turn_allowed = _turn_tool_policy(
         req.blocked_tools,
-        local_only=_turn_local_only(req.local_only, req.code_project))
+        local_only=_turn_local_only(req.local_only, req.code_project),
+        opened=req.opened_tools)
     if req.compact:
         _turn_is_blocked = lambda _n: True
 
@@ -18985,18 +19040,20 @@ def _agent_turn_events(req):
         endpoint=ep, ack_mode=req.ack_mode,
         unattended=req.unattended, turn_id=turn_id,
         code_project=req.code_project, blocked=req.blocked_tools,
-        local_only=req.local_only)
+        opened=req.opened_tools, local_only=req.local_only)
     with _AGENT_TURNS_LOCK:
         _AGENT_TURN_FACTS[turn_id] = {
             "endpoint": ep, "unattended": req.unattended,
             "code_project": req.code_project, "blocked": req.blocked_tools,
+            "opened": req.opened_tools,
             "local_only": req.local_only}
 
     def _worker():
         _set_turn_session(req.session_uuid or "", req.code_project or "",
                           conv=req.session or "", rag_docs=req.rag_docs,
                           images=_attached_images_of(req.messages),
-                          job=req.job_id or "", fence=req.fence)
+                          job=req.job_id or "", fence=req.fence,
+                          opened=req.opened_tools)
         _turn_snapshot_file(turn_id)
         _turn_messages_file(turn_id, req.messages)
         try:
@@ -19325,7 +19382,8 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said):
         return
     _blocked = set(req.blocked_tools or [])
     _set_turn_session(req.session_uuid or "", req.code_project or "",
-                      conv=req.session or "")
+                      conv=req.session or "", fence=req.fence,
+                      opened=req.opened_tools)
     try:
         _top, _tail = _engine_memory(said or "", (req.code_project or "").strip())
         _sib_tools, _sib_after, _sib_mail, _sib_about = _sibling_engine(
@@ -19334,7 +19392,7 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said):
         r = _ce.run_turn(_said, put, cancel_ev.is_set,
                          cwd=(req.code_project or "").strip(),
                          session_id=(req.engine_session or "").strip(),
-                         door_blocked=lambda d: _is_off(d, _blocked),
+                         door_blocked=lambda d: _is_off(d, _blocked, req.opened_tools),
                          system_append="\n\n".join(x for x in (_top, _sib_about) if x),
                          model=(req.engine_model or "").strip(),
                          tools=_engine_memory_tools() + _sib_tools,
@@ -23308,7 +23366,8 @@ if __name__ == "__main__":
             _hb(), run_fn=_background_run_tool,
             deliver_fn=_background_deliver, max_fn=_background_ceiling,
             window_fn=_window_call,
-            fence_fn=lambda conv, tab: _TAB_FENCE.get(tab or "") or _TAB_FENCE.get(conv or ""))
+            fence_fn=lambda conv, tab: _TAB_FENCE.get(tab or "") or _TAB_FENCE.get(conv or ""),
+            may_fn=lambda name: name in _allowed_tools())
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()

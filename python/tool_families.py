@@ -117,3 +117,15 @@ def group_tools(names):
     return [(c, sorted(buckets[c])) for c in known + extra + tail]
 
 
+SAME_DOOR = {"exec_command": "run_command", "code_worktree": "git_branch",
+             "terminal_open": "terminal_type"}
+DOORS = {"hands_steps": ("hands_click", "hands_type", "hands_key", "hands_drag")}
+
+
+def shut(name, general=(), tab=(), opened=()):
+    door = SAME_DOOR.get(name, name)
+    names = (name, door, *DOORS.get(name, ()))
+    if any(n in tab for n in names):
+        return True
+    return any(n in general and n not in opened and not (n == door and name in opened)
+               for n in names)
