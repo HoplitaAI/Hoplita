@@ -2000,6 +2000,9 @@ def _child_kit(model="", base_url="", model_id="", api_key="", search=False):
         else:
             sec = "API"
         url, key, mid = llm.resolve_endpoint(cfg, sec)
+        if llm.lend_of_url(url):
+            return None, (f"'{model or 'base'}' is a contact's model, lent to this machine: a child "
+                          "cannot reach it. Give the child another pool model, or base_url and model_id.")
         api = {"base_url": url, "api_key": key, "model": mid}
         if sec == "API":
             sec = llm.model_section(cfg, llm.base_alias(cfg)) or "API"

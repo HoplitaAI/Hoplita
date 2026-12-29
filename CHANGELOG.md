@@ -7,6 +7,9 @@
 - **Fixed**: a turn's panel and its saved copy kept only the beginning of a long command run by a sub-agent or by the server. They keep it whole.
 - **Fixed**: with several tabs at work, a saved conversation lost the steps of its older turns: the sixty kept were the newest of all the tabs, not of each.
 
+**The server asks who is there**
+- **Fixed**: any web page open in a browser of your machine could send HOPLITA's server an order and have a tool run, with no model in between and without a question. The server now answers only its own window and terminal, which bring a key that only your install has. Nothing to set up; restart HOPLITA whole after updating. A script of yours that asks the server needs the key: see [API.md](docs/API.md) and [SAFETY.md](docs/SAFETY.md#who-can-talk-to-the-server).
+
 **Files in the message box**
 - **New**: any text file goes in (`.log`, `.json`, code…), also in the encodings Windows writes. One that cannot go is said, with why; it used to be ignored in silence.
 - **Fixed**: a text, PDF or Office file put in the message box reached the model cut at its first 8,000 characters, and nobody was told. It goes whole. If it does not fit in the tab's model, the chat says so before anything is sent.

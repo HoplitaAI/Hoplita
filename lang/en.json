@@ -2401,6 +2401,7 @@
   "mcp.vault_cancelled_gui": "The vault password was not given, so the HOPLITA server did not start. Open HOPLITA again to try once more.",
   "mcp.wrong_password_final_gui": "Wrong vault password three times: the HOPLITA server did not start. Open HOPLITA again to try once more.",
   "mcp.wrong_password_try": "❌ Wrong or empty password — attempt {n} of {of}.",
+  "gui.mcp_other": "The server at {url} belongs to another HOPLITA install and does not answer this one. Close it, or give this install another port in [MCP] url.",
   "gui.mcp_gave_up": "The HOPLITA server did not start: {why}",
   "mcp.vault_new": "The password you choose now protects everything HOPLITA keeps on this machine, and it is asked on every start from now on. If you lose it, nothing can be recovered: write it down somewhere safe.",
   "mcp.vault_again": "Type the same password again:",

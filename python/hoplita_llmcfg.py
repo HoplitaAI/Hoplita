@@ -137,9 +137,10 @@ def lend_of_url(url):
 
 
 def _lent_endpoint(cfg, sec):
+    import server_key
     handle = lent_from(cfg, sec)
     alias = (cfg.get(sec, "model", fallback="") or "").strip() or sec.split(":", 1)[-1]
-    return lend_url(cfg, handle, alias), "", alias
+    return lend_url(cfg, handle, alias), server_key.read(), alias
 
 
 def resolve_endpoint(cfg, section):

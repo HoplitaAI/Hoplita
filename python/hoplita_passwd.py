@@ -14,6 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def change(mcp_url, current, new, timeout=600):
     import requests
+    import server_key
+    server_key.use(mcp_url)
     try:
         r = requests.post(mcp_url.rstrip("/") + "/vault/password",
                           json={"current": current, "new": new}, timeout=timeout)

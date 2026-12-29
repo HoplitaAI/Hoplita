@@ -10,6 +10,19 @@ Base URL is `[MCP] url` (default `http://127.0.0.1:9077`). Every endpoint
 takes and returns JSON unless it says otherwise. A complete index is at the
 end: [All endpoints](#all-endpoints).
 
+**Every request brings the install's key**, in the `X-Hoplita-Key` header (or as
+`Authorization: Bearer <key>`). The key is in `server.key`, in the folder of the
+install, made by the server the first time it starts and readable by its user
+alone. Without it the answer is `401`, for reads too; only `GET /health` answers,
+with `{"status": "ok"}` and nothing else.
+
+```
+curl -H "X-Hoplita-Key: $(cat ~/hoplita/server.key)" http://127.0.0.1:9077/tools
+```
+
+A face on another machine (through an ssh tunnel, say) needs a copy of that file in
+its own install's folder.
+
 ---
 
 ## `POST /agent/turn` — one turn, streamed

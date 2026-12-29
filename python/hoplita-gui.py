@@ -43,6 +43,7 @@ import requests
 import compact_ahead
 import attached
 import seat_lanes
+import server_key
 import turn_steps
 
 try:
@@ -2387,6 +2388,7 @@ class ChatAssistantWindow(QMainWindow):
         self.rag_manager = RAGDocumentStore(self.config)
 
         self._mcp_url = self.config.get("MCP", "url", fallback="http://127.0.0.1:9077")
+        server_key.for_views(self._mcp_url)
         self._mcp_available = False
         _BOOT["loaded"] = time.time()
         self._wait_for_mcp(timeout_s=90)
@@ -2485,6 +2487,9 @@ class ChatAssistantWindow(QMainWindow):
         self._check_mcp()
         if self._mcp_available:
             return
+        if getattr(self, "_mcp_other", False):
+            QMessageBox.warning(self, "HOPLITA", t("gui.mcp_other", url=self._mcp_url))
+            return
 
         import sheet
         dlg = sheet.waiting(t("gui.waiting_mcp"), t("gui.waiting_mcp_hint"))
@@ -2530,6 +2535,10 @@ class ChatAssistantWindow(QMainWindow):
             r = requests.get(f"{self._mcp_url}/health", timeout=3)
             if r.status_code == 200:
                 data = r.json()
+                self._mcp_other = "tools" not in data
+                if self._mcp_other:
+                    print(f"[MCP] ❌ {self._mcp_url} is another install's server")
+                    return
                 self._mcp_available = True
                 print(f"[MCP] ✓ {self._mcp_url} — {data.get('tool_count', 0)} tools, "
                       f"{data.get('experience_count', 0)} exp")
@@ -19304,6 +19313,7 @@ enabled = true
                                        fallback="http://127.0.0.1:9077").rstrip("/")
         if new_mcp_url != old_mcp_url:
             self._mcp_url = new_mcp_url
+            server_key.use(new_mcp_url)
             self.todo_manager = MCPManagerProxy(new_mcp_url, "todo")
             self.notes_manager = MCPManagerProxy(new_mcp_url, "notes")
             self.cron_manager = MCPManagerProxy(new_mcp_url, "cron")

@@ -739,6 +739,8 @@ func main() {
 		os.Exit(1)
 	}
 
+	useKey(cfg)
+
 	if spawnMode {
 		os.Exit(runSpawn(cfg, spawnServer, spawnToken, spawnHandle))
 	}

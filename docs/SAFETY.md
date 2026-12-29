@@ -125,6 +125,19 @@ commands».
 family of tool, and hands the ones you tick to another model to judge: whether any was
 dangerous, sent data out, or went beyond what you asked.
 
+## Who can talk to the server
+
+The window and the terminal talk to a server of the same machine, on
+`127.0.0.1`. That address keeps other machines out, not the web pages open in a
+browser of this one: any of them can send a request there. So the server answers
+only who brings its key, a file of the install's folder (`server.key`) that only
+your user can read. The window and the terminal read it by themselves; there is
+nothing to set up. A page in your browser, in the agent's, or on the canvas does not
+have it, and gets nothing: it runs no tool and reads no data.
+
+A program of your own user can read the file, as it can read the rest of your files.
+To change the key, delete the file and restart HOPLITA whole.
+
 ## Encrypted vault
 
 - **SQLCipher**: one encrypted database, `hoplita.db` in the HOPLITA data folder,

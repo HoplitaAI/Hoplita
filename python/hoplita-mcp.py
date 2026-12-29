@@ -14718,7 +14718,7 @@ def tool_edit_my_config(section=None, key=None, value=None, delete=False,
 
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
+import server_key
 from pydantic import BaseModel
 
 hoplita_kill.install()
@@ -14750,7 +14750,7 @@ class _FencedAsker:
 
 
 app.add_middleware(_FencedAsker)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(server_key.Door, key=server_key.make())
 
 
 class TabPolicyReq(BaseModel):
@@ -21288,7 +21288,7 @@ def _cron_run_here(job):
     print(f"[CRON] running {job.get('name')!r} here (turn {turn_id})", file=sys.stderr)
     try:
         url = f"http://{_SERVE['host']}:{_SERVE['port']}/agent/turn"
-        with _cron_http.post(url, json=body, stream=True, timeout=(10, 3600)) as r:
+        with _cron_http.post(url, json=body, headers=server_key.headers(), stream=True, timeout=(10, 3600)) as r:
             for line in r.iter_lines():
                 if not line:
                     continue
@@ -21469,7 +21469,7 @@ def _talk_setup():
 
     def ask(method, handle, path, body):
         r = requests.request(method, f"http://{_SERVE['host']}:{_SERVE['port']}/child/{handle}/{path}",
-                             json=body, timeout=90)
+                             json=body, headers=server_key.headers(), timeout=90)
         try:
             return r.json() if r.status_code == 200 else {"error": r.json().get("error") or r.status_code}
         except ValueError:
@@ -21643,7 +21643,7 @@ def _run_tied_request(r, emit, cancel_flag):
     url = f"http://{_SERVE['host']}:{_SERVE['port']}{path}"
     if r.get("query"):
         url += "?" + str(r["query"])
-    headers = {"content-type": r["ctype"]} if r.get("ctype") else {}
+    headers = {**server_key.headers(), **({"content-type": r["ctype"]} if r.get("ctype") else {})}
     body = _b64.b64decode(r.get("body_b64") or "")
     turn = {"id": None}
     done = threading.Event()

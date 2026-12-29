@@ -2401,6 +2401,7 @@
   "mcp.vault_cancelled_gui": "No se dio la contraseña de la bóveda, así que el servidor de HOPLITA no arrancó. Abre HOPLITA otra vez para volver a intentarlo.",
   "mcp.wrong_password_final_gui": "Contraseña de la bóveda incorrecta tres veces: el servidor de HOPLITA no arrancó. Abre HOPLITA otra vez para volver a intentarlo.",
   "mcp.wrong_password_try": "❌ Contraseña incorrecta o vacía — intento {n} de {of}.",
+  "gui.mcp_other": "El servidor de {url} es de otra instalación de HOPLITA y no responde a esta. Ciérralo, o pon otro puerto a esta instalación en [MCP] url.",
   "gui.mcp_gave_up": "El servidor de HOPLITA no arrancó: {why}",
   "mcp.vault_new": "La contraseña que elijas ahora protege todo lo que HOPLITA guarda en esta máquina, y se te pedirá en cada arranque a partir de ahora. Si la pierdes, no se puede recuperar nada: apúntala en un sitio seguro.",
   "mcp.vault_again": "Escribe la misma contraseña otra vez:",
