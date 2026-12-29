@@ -56,6 +56,8 @@ class _Row(QFrame):
 
     def leave(self):
         self.setEnabled(False)
+        for m in self._moves:
+            m.stop()
         if not kit.ms(1) or not self.isVisible():
             self.hide()
             self.deleteLater()
@@ -76,8 +78,15 @@ class Notices(QObject):
         self._clock = QTimer(self)
         self._clock.setInterval(1000)
         self._clock.timeout.connect(self._tick)
+        self._empty = QTimer(self)
+        self._empty.setSingleShot(True)
+        self._empty.timeout.connect(self._fold)
 
     def put(self, key, text, buttons=()):
+        held = self.rows.get(key)
+        if held is not None and not buttons and not held.asks and held.what.text() == text:
+            held.seen = 0
+            return
         self.drop(key)
 
         def then(fn):
@@ -99,7 +108,11 @@ class Notices(QObject):
             row.leave()
         if not self.rows:
             self._clock.stop()
-            QTimer.singleShot(kit.ms(SLIDE_MS + 60), lambda: self.rows or self.box.hide())
+            self._empty.start(kit.ms(SLIDE_MS + 60))
+
+    def _fold(self):
+        if not self.rows:
+            self.box.hide()
 
     def _tick(self):
         if QGuiApplication.applicationState() != Qt.ApplicationState.ApplicationActive or not self.box.isVisible():

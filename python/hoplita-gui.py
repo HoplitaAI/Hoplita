@@ -991,6 +991,7 @@ class WorkerSignals(QObject):
     message = pyqtSignal(str, str)
     wb_open = pyqtSignal(str, str)
     canvas_painted = pyqtSignal(str)
+    told = pyqtSignal(str, str)
     message_tab = pyqtSignal(str, str, str)
     stream_token = pyqtSignal(str, str)
     stream_done = pyqtSignal(str)
@@ -2552,7 +2553,7 @@ class ChatAssistantWindow(QMainWindow):
         def done(res):
             print(f"[FED-GUI] {tool} → {res if isinstance(res, str) else 'ok'}")
             if isinstance(res, str) and res.startswith("❌"):
-                self.add_message(res, "system")
+                self.tell(res, "federation")
             self._fed_cache_refresh()
         self._bg(lambda: self._mcp_call(tool, args), done)
 
@@ -2577,7 +2578,7 @@ class ChatAssistantWindow(QMainWindow):
             err = s.value("last_push_error")
             if err:
                 s.remove("last_push_error")
-                self.add_message(t("fed.push_failed_boot", err=err), "error")
+                self.tell(t("fed.push_failed_boot", err=err), "sync")
         except Exception:
             pass
 
@@ -2593,7 +2594,7 @@ class ChatAssistantWindow(QMainWindow):
             names = sorted(n for n, v in (st or {}).items()
                            if isinstance(v, dict) and v.get("state") == "sign_in")
             if names:
-                self.add_message(t("mcp.sign_in_waiting", names=", ".join(names)), "system")
+                self.tell(t("mcp.sign_in_waiting", names=", ".join(names)), "mcp")
             elif any(isinstance(v, dict) and v.get("state") == "connecting"
                      for v in (st or {}).values()):
                 QTimer.singleShot(5000, self._warn_mcp_sign_in)
@@ -2637,13 +2638,13 @@ class ChatAssistantWindow(QMainWindow):
         tool = "fed_sync_pull" if pull else "fed_sync_push"
         if getattr(self, "_sync_busy", False):
             if manual:
-                self.add_message(t("fed.sync_busy"), "system")
+                self.tell(t("fed.sync_busy"), "sync")
             self._sync_enqueue(pull, manual)
             return
         self._sync_busy = True
         if manual:
-            self.add_message(t("fed.sync_pulling") if pull
-                             else t("fed.sync_pushing"), "system")
+            self.tell(t("fed.sync_pulling") if pull
+                             else t("fed.sync_pushing"), "sync")
 
         def work():
             _wait = 1800
@@ -2667,12 +2668,12 @@ class ChatAssistantWindow(QMainWindow):
         def report(res):
             if isinstance(res, dict) and res.get("skipped"):
                 if manual:
-                    self.add_message(t("fed.not_registered"), "system")
+                    self.tell(t("fed.not_registered"), "sync")
                 return
             if isinstance(res, dict) and res.get("error"):
                 localized = self._fmt_sync_error(res)
                 if manual:
-                    self.add_message(localized, "error")
+                    self.tell(localized, "sync")
                 elif not pull:
                     self._mark_push_failed(localized)
                 return
@@ -2682,20 +2683,20 @@ class ChatAssistantWindow(QMainWindow):
                 self.refresh_all_views()
                 self._reopen_pinned()
                 if manual:
-                    self.add_message(t("fed.sync_merged", n=res['merged'],
-                                       v=res.get('version', '?')), "system")
+                    self.tell(t("fed.sync_merged", n=res['merged'],
+                                       v=res.get('version', '?')), "sync")
                 else:
                     print(f"[SYNC] {res['merged']} row(s) merged "
                           f"(v{res.get('version', '?')})", file=sys.stderr)
             elif manual:
                 if pull:
-                    self.add_message(t("fed.sync_nothing"), "system")
+                    self.tell(t("fed.sync_nothing"), "sync")
                 elif res.get("unchanged"):
-                    self.add_message(t("fed.sync_unchanged", v=res.get('version', '?'),
-                                       rows=res.get('rows', '?')), "system")
+                    self.tell(t("fed.sync_unchanged", v=res.get('version', '?'),
+                                       rows=res.get('rows', '?')), "sync")
                 else:
-                    self.add_message(t("fed.sync_uploaded", v=res.get('version', '?'),
-                                       rows=res.get('rows', '?')), "system")
+                    self.tell(t("fed.sync_uploaded", v=res.get('version', '?'),
+                                       rows=res.get('rows', '?')), "sync")
 
         self._bg(work, done)
 
@@ -2732,15 +2733,12 @@ class ChatAssistantWindow(QMainWindow):
                     latest_motd = n
                     if nid in seen_ids:
                         continue
-                    self.add_message(
-                        t("motd.chat_line", text=n.get("text", "")), "system")
+                    self.tell(t("motd.chat_line", text=n.get("text", "")))
                     seen_ids.add(nid)
                 else:
                     body = self._render_notice_body(n)
                     if body:
-                        self.add_message(
-                            body, "error" if n.get("level") == "critical"
-                            else "system")
+                        self.tell(body)
             if latest_motd is not None:
                 try:
                     from PyQt6.QtCore import QSettings
@@ -2848,32 +2846,32 @@ class ChatAssistantWindow(QMainWindow):
                 return
             for a in (r.get("applied") or []):
                 if a.get("materialized"):
-                    self.add_message(t("code.rail_materialized",
+                    self.tell(t("code.rail_materialized",
                                        project=a.get("project", "?"),
-                                       path=a.get("path", "?")), "system")
+                                       path=a.get("path", "?")))
                     self._fed_cache_refresh()
                 elif a.get("error"):
-                    self.add_message(t("code.rail_failed",
+                    self.tell(t("code.rail_failed",
                                        project=a.get("project", "?"),
-                                       err=str(a["error"])[:160]), "error")
+                                       err=str(a["error"])[:160]))
                 elif a.get("ref"):
-                    self.add_message(t("code.rail_quarantined",
+                    self.tell(t("code.rail_quarantined",
                                        project=a.get("project", "?"),
                                        who=a.get("from", "?"),
-                                       n=len(a.get("commits") or [])), "system")
+                                       n=len(a.get("commits") or [])))
                     if getattr(self, "code_cowork_where", None) is not None \
                             and self._code_project:
                         self._code_cowork_paint(t("code.cowork_arrived",
                                                   who=a.get("from", "?")))
             for s in (r.get("served") or []):
                 if s.get("error"):
-                    self.add_message(t("code.rail_serve_failed",
+                    self.tell(t("code.rail_serve_failed",
                                        project=s.get("project", "?"),
-                                       err=str(s["error"])[:160]), "error")
+                                       err=str(s["error"])[:160]))
                 elif s.get("parts"):
-                    self.add_message(t("code.rail_served",
+                    self.tell(t("code.rail_served",
                                        project=s.get("project", "?"),
-                                       who=s.get("to", "?")), "system")
+                                       who=s.get("to", "?")))
 
         self._bg(lambda: self._mcp_try("fed_code_pull", {}, timeout=600), done)
 
@@ -3340,7 +3338,7 @@ class ChatAssistantWindow(QMainWindow):
     def _export_canvas(self):
         html = self._canvas(self._active_tab_id)["html"]
         if not html.strip():
-            self.add_message(t("canvas.nothing"), "system")
+            self.tell(t("canvas.nothing"), "canvas")
             return
         from PyQt6.QtWidgets import QFileDialog
         pics = self._canvas_local_pictures(html)
@@ -3360,9 +3358,9 @@ class ChatAssistantWindow(QMainWindow):
         try:
             saved = self._export_canvas_files(html, dest)
         except Exception as e:
-            self.add_message(t("canvas.export_fail", err=e), "error")
+            self.tell(t("canvas.export_fail", err=e), "canvas")
             return
-        self.add_message(t("canvas.exported", n=len(saved), path=saved[-1]), "system")
+        self.tell(t("canvas.exported", n=len(saved), path=saved[-1]), "canvas")
 
     def _canvas(self, tab_id):
         rec = self._canvases.get(tab_id)
@@ -3860,7 +3858,7 @@ class ChatAssistantWindow(QMainWindow):
         except Exception as e:
             st = {"ok": False, "why": str(e)}
         if not st.get("ok"):
-            self.add_message(t("fence.not_auto", why=st.get("why") or "?"), "error")
+            self.tell(t("fence.not_auto", why=st.get("why") or "?"), "fence")
             return
         term = getattr(self, "terminal", None)
         busy = []
@@ -3871,10 +3869,10 @@ class ChatAssistantWindow(QMainWindow):
             except Exception:
                 busy.append(term.label(e))
         if busy:
-            self.add_message(t("fence.not_auto_busy", names=", ".join(busy)), "error")
+            self.tell(t("fence.not_auto_busy", names=", ".join(busy)), "fence")
             return
         self._set_tab_fence(tab_id, {"write": [], "net": True})
-        self.add_message(t("fence.auto"), "system")
+        self.tell(t("fence.auto"), "fence")
 
     def _edit_tab_fence(self, tab_id):
         ctx = self._chat_ctxs.get(tab_id)
@@ -3910,12 +3908,11 @@ class ChatAssistantWindow(QMainWindow):
                 n = term.renew(tab_id) or 0
             except Exception:
                 n = 0
-        self.add_message(
-            (t("fence.set", what=t(
+        self.tell((t("fence.set", what=t(
                 "fence.what", folders="".join(f"{d}, " for d in ctx.fence.get("write") or []),
                 net=t("fence.what_net" if ctx.fence.get("net", True) else "fence.what_nonet"))) if ctx.fence
              else t("fence.cleared"))
-            + ("\n" + t("fence.terminals_renewed", n=n) if n else ""), "system")
+            + ("\n" + t("fence.terminals_renewed", n=n) if n else ""), "fence")
         self._render_chat_tabs()
         if getattr(ctx, "session_uuid", None):
             self._persist_tab(tab_id, quiet=True)
@@ -3974,12 +3971,11 @@ class ChatAssistantWindow(QMainWindow):
         ctx.opened_tools = set(n for n in (opened or ()) if n)
         from tools_firewall import own_words
         _own = own_words(ctx.blocked_tools, ctx.opened_tools)
-        self.add_message("🛡 " + _own if _own else t("fwtab.cleared"), "system")
+        self.tell("🛡 " + _own if _own else t("fwtab.cleared"), "firewall")
         self._tell_tab_policy(tab_id)
         if self._tool_shut("run_command", ctx) and \
                 (getattr(ctx, "verify_cmd", "") or "").strip():
-            self.add_message(t("fwtab.verify_warn", cmd=ctx.verify_cmd),
-                             "error")
+            self.tell(t("fwtab.verify_warn", cmd=ctx.verify_cmd))
         self._render_chat_tabs()
         if getattr(ctx, "session_uuid", None):
             self._persist_tab(tab_id, quiet=True)
@@ -4001,7 +3997,7 @@ class ChatAssistantWindow(QMainWindow):
         self._render_chat_tabs()
         if getattr(ctx, "session_uuid", None):
             self._persist_tab(tab_id, name, quiet=True)
-        self.add_message(t("chat.tab_renamed", name=name), "system")
+        self.tell(t("chat.tab_renamed", name=name), "tab")
 
     def _set_log_mode(self, tab_id, mode):
         ctx = self._chat_ctxs.get(tab_id)
@@ -4009,9 +4005,9 @@ class ChatAssistantWindow(QMainWindow):
             return
         ctx.no_log = (mode == "incognito")
         ctx.local_only = (mode == "local")
-        self.add_message(t("log.set_full") if mode == "full"
+        self.tell(t("log.set_full") if mode == "full"
                          else t("log.set_local") if mode == "local"
-                         else t("log.set_incognito"), "system")
+                         else t("log.set_incognito"), "log")
         self._render_chat_tabs()
 
     def _toggle_tab_logging(self, tab_id):
@@ -4019,8 +4015,7 @@ class ChatAssistantWindow(QMainWindow):
         if ctx is None:
             return
         ctx.no_log = not getattr(ctx, "no_log", False)
-        self.add_message(t("log.now_off") if ctx.no_log else t("log.now_on"),
-                         "system")
+        self.tell(t("log.now_off") if ctx.no_log else t("log.now_on"), "log")
         self._render_chat_tabs()
 
     def _tab_by_sync_id(self, sync_id):
@@ -4103,10 +4098,10 @@ class ChatAssistantWindow(QMainWindow):
         box.exec()
         self._approval_boxes.pop(aid, None)
         if box.property("expired"):
-            self.thread_msg(t("session.incoming_expired", peer=peer), "system")
+            self.tell(t("session.incoming_expired", peer=peer), "session")
             return
         if box.property("withdrawn"):
-            self.thread_msg(t("session.incoming_withdrawn", peer=peer), "system")
+            self.tell(t("session.incoming_withdrawn", peer=peer), "session")
             return
         approved = box.clickedButton() == yes
         landed = True
@@ -4116,17 +4111,15 @@ class ChatAssistantWindow(QMainWindow):
                               timeout=5)
             landed = bool((r.json() or {}).get("ok", True))
         except Exception as e:
-            self.thread_msg(f"❌ resolve approval: {e}", "error")
+            self.tell(f"❌ resolve approval: {e}", "session")
         if not landed:
-            self.thread_msg(t("session.incoming_expired", peer=peer), "system")
+            self.tell(t("session.incoming_expired", peer=peer), "session")
             return
         if approved:
-            self.thread_msg("↘ " + t("fed.session_inbound_running", peer=peer),
-                            "system")
+            self.tell("↘ " + t("fed.session_inbound_running", peer=peer), "session")
 
     def _on_session_incoming_auto(self, peer):
-        self.thread_msg("↘ " + t("fed.session_inbound_running", peer=peer),
-                        "system")
+        self.tell("↘ " + t("fed.session_inbound_running", peer=peer), "session")
 
     _WAKE_COALESCE_MS = 1500
     _WAKE_MIN_GAP_S = 20
@@ -4307,6 +4300,7 @@ class ChatAssistantWindow(QMainWindow):
         from notices import Notices
         self.notices = Notices(self)
         self._away_place.addWidget(self.notices.box)
+        self.signals.told.connect(lambda text, about: self.notices.put(("told", about), text))
         import kit
         kit.watch_app(self)
         self._setup_shortcuts()
@@ -4426,10 +4420,8 @@ class ChatAssistantWindow(QMainWindow):
         self._mcp_feedback(goal=rec["goal"], steps=steps,
                            result=rec["result"], feedback=verdict,
                            tags=["gui"], note=note, good_steps=good or [])
-        self.add_message(
-            t("rate.thanks_partial", n=len(good)) if verdict == "partial"
-            else t("rate.thanks_ok" if verdict == "ok" else "rate.thanks_bad"),
-            "system")
+        self.tell(t("rate.thanks_partial", n=len(good)) if verdict == "partial"
+            else t("rate.thanks_ok" if verdict == "ok" else "rate.thanks_bad"), "rating")
         if verdict != "ok":
             _rctx = self._chat_ctxs.get(rec.get("tab"))
             _hist = list(getattr(_rctx, "history", []) or [])
@@ -4448,7 +4440,7 @@ class ChatAssistantWindow(QMainWindow):
                             session=getattr(_rctx, "session_uuid", "") or "")
         _cjid = rec.get("cron_job_id")
         if _cjid and verdict != "ok" and (note or "").strip():
-            self.add_message(t("cron.regen_started"), "system")
+            self.tell(t("cron.regen_started"))
             self._current_cron_job_id = _cjid
             self._mcp_call("set_cron_context", {"job_id": _cjid})
             self._spawn_turn(CRON_TAB_ID, self._cron_supervisor_turn,
@@ -5207,10 +5199,10 @@ class ChatAssistantWindow(QMainWindow):
         try:
             r = requests.get(f"{self._wb_url()}/wb/api/{wid}/file", params=params, timeout=15).json()
         except Exception as e:
-            self.add_message(t("msg.error", e=str(e)), "error")
+            self.tell(t("msg.error", e=str(e)), "board")
             return
         if r.get("error"):
-            self.add_message(t("msg.error", e=r["error"]), "error")
+            self.tell(t("msg.error", e=r["error"]), "board")
             return
         root, commit, text = r.get("root", ""), r.get("commit", ""), r.get("text", "")
         disk = os.path.join(root, file)
@@ -5429,7 +5421,7 @@ class ChatAssistantWindow(QMainWindow):
         if hud is not None:
             hud.set_state("paused")
             hud.set_action(t("hands.stopped"))
-        self.add_message(t("hands.stopped"), "system")
+        self.tell(t("hands.stopped"), "hands")
 
     def _hands_pause(self, pause):
         self._hands_post("pause" if pause else "resume")
@@ -5509,6 +5501,9 @@ class ChatAssistantWindow(QMainWindow):
             except Exception:
                 pass
         threading.Thread(target=_go, daemon=True).start()
+
+    def tell(self, text, about=""):
+        self.signals.told.emit(str(text), str(about or text))
 
     def thread_msg(self, text, sender="system", keep=False, more=""):
         tid = getattr(self._tls, "tab_id", None) or ""
@@ -8532,7 +8527,7 @@ enabled = true
         ctx = self._chat_ctxs.get(self._active_tab_id)
         evs = list((getattr(ctx, "council_runs", None) or {}).get(rid) or [])
         if not evs:
-            self.add_message(t("council.run_gone"), "system")
+            self.tell(t("council.run_gone"), "council")
             return
         dlg = QDialog(self)
         dlg.setWindowTitle(t("council.title"))
@@ -8567,7 +8562,7 @@ enabled = true
         if tab == self._active_tab_id:
             self._render_participants()
         else:
-            self.add_message(t("council.ack_waiting_tab"), "system")
+            self.tell(t("council.ack_waiting_tab"), "council")
         self._render_chat_tabs()
 
     def _council_show_gate(self, box):
@@ -8607,9 +8602,8 @@ enabled = true
 
         def done(res):
             if not (res or {}).get("accepted"):
-                self.add_message(t("council.gate_lost",
-                                   why=str((res or {}).get("error", ""))[:160]),
-                                 "error")
+                self.tell(t("council.gate_lost",
+                                   why=str((res or {}).get("error", ""))[:160]), "council")
         self._bg(work, done)
 
     def _cancel_council_ack(self, tab_id):
@@ -9018,7 +9012,7 @@ enabled = true
     def _save_current_session(self):
         act = self._tab_by_id(self._active_tab_id)
         if not act or act.get("kind") != "local":
-            self.add_message(t("sess.only_local"), "system")
+            self.tell(t("sess.only_local"), "saved")
             return
         ctx = self._chat_ctxs.get(self._active_tab_id)
         if ctx is None:
@@ -9080,7 +9074,7 @@ enabled = true
             return
         if getattr(ctx, "no_log", False):
             if not quiet:
-                self.add_message(t("log.wont_save"), "system")
+                self.tell(t("log.wont_save"), "saved")
             return
         if quiet and tab_id == CRON_TAB_ID and not ctx.session_uuid and not ctx.history:
             return
@@ -9124,10 +9118,10 @@ enabled = true
                 act["title"] = name
                 self._render_chat_tabs()
                 if not quiet:
-                    self.add_message(t("sess.saved", title=name), "system")
+                    self.tell(t("sess.saved", title=name), "saved")
             elif not quiet:
                 err = res if isinstance(res, str) else (res or {}).get("error", "?")
-                self.add_message(t("sess.save_fail", err=err), "error")
+                self.tell(t("sess.save_fail", err=err), "saved")
 
         self._bg(work, done)
 
@@ -9302,7 +9296,7 @@ enabled = true
             if not sess:
                 if then is not None:
                     return then(None)
-                self.add_message(t("sess.load_fail"), "error")
+                self.tell(t("sess.load_fail"), "saved")
                 return
             if sess.get("peer"):
                 return self._reopen_session_chat(sess)
@@ -9317,8 +9311,8 @@ enabled = true
                     self._tu_restore(sess, CRON_TAB_ID)
                     if not quiet:
                         self._switch_chat_tab(CRON_TAB_ID)
-                        self.add_message(t("sess.restored",
-                                           title=t("cron.tab_title")), "system")
+                        self.tell(t("sess.restored",
+                                           title=t("cron.tab_title")), "saved")
                 if then is not None:
                     then(None)
                 return
@@ -9372,7 +9366,7 @@ enabled = true
                 return then(tid)
             if not quiet:
                 self._switch_chat_tab(tid)
-                self.add_message(t("sess.restored", title=title), "system")
+                self.tell(t("sess.restored", title=title), "saved")
                 if sess.get("compacted_n"):
                     self.add_message(
                         t("sess.restored_compacted",
@@ -9459,7 +9453,7 @@ enabled = true
         _tab = self._active_tab_id
         html = self._canvas(_tab)["html"]
         if not html.strip():
-            self.add_message(t("canvas.nothing"), "system")
+            self.tell(t("canvas.nothing"), "canvas")
             return
         from PyQt6.QtWidgets import QInputDialog
         default = self._canvas_default_title(html)
@@ -9477,10 +9471,10 @@ enabled = true
         def done(res):
             if isinstance(res, dict) and res.get("ok"):
                 self._canvas(_tab)["uuid"] = res.get("uuid")
-                self.add_message(t("canvas.saved", title=name), "system")
+                self.tell(t("canvas.saved", title=name), "canvas")
             else:
                 err = res if isinstance(res, str) else (res or {}).get("error", "?")
-                self.add_message(t("canvas.save_fail", err=err), "error")
+                self.tell(t("canvas.save_fail", err=err), "canvas")
 
         self._bg(work, done)
 
@@ -9534,11 +9528,11 @@ enabled = true
         def done(res):
             c = (res or {}).get("canvas") if isinstance(res, dict) else None
             if not c or not (c.get("html") or "").strip():
-                self.add_message(t("canvas.load_fail"), "error")
+                self.tell(t("canvas.load_fail"), "canvas")
                 return
             self._canvas(self._active_tab_id)["uuid"] = c.get("uuid")
             self._render_canvas_html(c["html"], origin="")
-            self.add_message(t("canvas.restored", title=c.get("title", "")), "system")
+            self.tell(t("canvas.restored", title=c.get("title", "")), "canvas")
 
         self._bg(work, done)
 
@@ -9583,7 +9577,7 @@ enabled = true
         try:
             st = requests.get(f"{self._mcp_url}/agent/engine/claude/status", timeout=15).json()
         except Exception as e:
-            self.add_message(t("claude.status_fail", e=e), "error")
+            self.tell(t("claude.status_fail", e=e), "claude")
             return
         if not st.get("sdk"):
             yes = QMessageBox.question(
@@ -9592,7 +9586,7 @@ enabled = true
                 QMessageBox.StandardButton.No)
             if yes != QMessageBox.StandardButton.Yes:
                 return
-            self.add_message(t("claude.installing"), "system")
+            self.tell(t("claude.installing"), "claude")
 
             def work():
                 try:
@@ -9604,10 +9598,10 @@ enabled = true
             def done(r):
                 r = r if isinstance(r, dict) else {}
                 if not r.get("ok"):
-                    self.add_message(t("claude.install_failed",
-                                       out=str(r.get("output", ""))[-400:]), "error")
+                    self.tell(t("claude.install_failed",
+                                       out=str(r.get("output", ""))[-400:]), "claude")
                     return
-                self.add_message(t("claude.installed"), "system")
+                self.tell(t("claude.installed"), "claude")
                 self._make_claude_tab(st)
             self._bg(work, done)
             return
@@ -9639,7 +9633,7 @@ enabled = true
             self._claude_sign_in_open = False
         self._claude_ready_cache = None
         if d.signed_in:
-            self.add_message(t("claude.signed_in", who=d.account or "Claude"), "system")
+            self.tell(t("claude.signed_in", who=d.account or "Claude"), "claude")
 
     def _engine_model_command(self, arg):
         import hoplita_claude_engine as _ce
@@ -12463,7 +12457,7 @@ enabled = true
                                         t("code.memory_tpl_rules"))
             self.notes_manager.add_note(cat, "spec",
                                         t("code.memory_tpl_spec"))
-            self.add_message(t("code.memory_started", name=cat), "system")
+            self.tell(t("code.memory_started", name=cat), "code")
         self.refresh_notes_lists()
         nb = getattr(self, "_notes_tab_widget", None)
         if nb is not None:
@@ -13296,29 +13290,26 @@ enabled = true
             p = path or ""
             _st = self._proj_stat([p]).get(p) or {}
             if not p or not _st.get("isdir"):
-                return
+                return None
             if self._proj_post("git", {"path": p, "action": "check"}).get("is_git"):
-                return
+                return None
             _empty = bool(_st.get("empty"))
         except Exception:
-            return
+            return None
         _msg = (t("code.git_offer_empty", path=p) if _empty
                 else t("code.git_offer", path=p))
         if QMessageBox.question(
                 self, t("code.git_offer_title"), _msg,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes) != QMessageBox.StandardButton.Yes:
-            self._code_say(t("code.git_declined"), bad=False)
-            return
+            return t("code.git_declined"), False
         try:
             _r = self._proj_post("git", {"path": p, "action": "init"})
         except Exception as e:
-            self._code_say(t("code.git_failed", err=str(e)[:120]), bad=True)
-            return
+            return t("code.git_failed", err=str(e)[:120]), True
         if not _r.get("ok"):
-            self._code_say(t("code.git_failed", err=(_r.get("out") or "?")[:120]), bad=True)
-            return
-        self._code_say(t("code.git_done", path=p))
+            return t("code.git_failed", err=(_r.get("out") or "?")[:120]), True
+        return t("code.git_done", path=p), False
 
     def _code_open_project(self):
         p = self.code_project_edit.text().strip()
@@ -13337,7 +13328,6 @@ enabled = true
         self._code_board_paint(force=True)
         self._code_verify_load_list()
         self._code_run_paint()
-        self._code_refresh()
 
         def _knock():
             _args = {"path": p}
@@ -13351,8 +13341,10 @@ enabled = true
                     "system")
         threading.Thread(target=_knock, daemon=True,
                          name="code-open-knock").start()
-        self._code_offer_git(p)
+        _git_said = self._code_offer_git(p)
         self._code_activity(0, force=True)
+        self._code_refresh(then=lambda: _git_said and self._code_say(
+            _git_said[0], bad=_git_said[1], big=True))
         ok, tc, _ = self._mcp_try("code_toolchain", {"path": p}, timeout=30)
         self._code_toolchain = tc if ok else {}
         self.code_mode_badge.setVisible(bool(ok and tc.get("languages")))
@@ -13434,12 +13426,12 @@ enabled = true
                                                      "name": title, "others": others},
                                    timeout=60)
         if not ok:
-            self.add_message(t("code.wt_failed", err=err), "system")
+            self.tell(t("code.wt_failed", err=err), "code")
             return p
         if r.get("worktree"):
             self.code_project_edit.setText(r["path"])
-            self.add_message(t("code.wt_claimed", path=r["path"], branch=r.get("branch", ""),
-                               base=r.get("base", ""), main=r.get("main", "")), "system")
+            self.tell(t("code.wt_claimed", path=r["path"], branch=r.get("branch", ""),
+                               base=r.get("base", ""), main=r.get("main", "")), "code")
             return r["path"]
         return p
 
@@ -13483,13 +13475,11 @@ enabled = true
         def done(res):
             ok, r, err = res if isinstance(res, tuple) else (False, {}, "")
             if ok:
-                self.add_message(t("code.wt_merged", branch=r.get("branch", ""),
-                                   base=r.get("into", ""), n=len(r.get("commits") or [])),
-                                 "system")
+                self.tell(t("code.wt_merged", branch=r.get("branch", ""),
+                                   base=r.get("into", ""), n=len(r.get("commits") or [])), "code")
             else:
                 extra = ", ".join((r or {}).get("conflicts") or (r or {}).get("main_dirty") or [])
-                self.add_message(t("code.wt_failed", err=err + (f" ({extra})" if extra else "")),
-                                 "system")
+                self.tell(t("code.wt_failed", err=err + (f" ({extra})" if extra else "")), "code")
             self._code_refresh()
         self._bg(lambda: self._mcp_try("code_worktree", {"op": "merge", "path": project},
                                        timeout=60), done)
@@ -13509,9 +13499,9 @@ enabled = true
         ok, r, err = self._mcp_try("code_worktree", {"op": "discard", "path": project,
                                                      "force": True}, timeout=60)
         if not ok:
-            self.add_message(t("code.wt_failed", err=err), "system")
+            self.tell(t("code.wt_failed", err=err), "code")
             return
-        self.add_message(t("code.wt_discarded", path=project), "system")
+        self.tell(t("code.wt_discarded", path=project), "code")
         self._code_wt_paint(None)
         self._code_close_project(silent=True)
 
@@ -13564,7 +13554,7 @@ enabled = true
             self._code_save_light()
         self._code_welcome()
         if not silent and had:
-            self.add_message(t("code.closed_msg"), "system")
+            self.tell(t("code.closed_msg"), "code")
         return had
 
     def _code_say(self, msg, bad=False, big=False):
@@ -13693,6 +13683,10 @@ enabled = true
 
     def _code_refresh_paint(self, r):
         st = r.get("st") or {}
+        if r.get("stage") == "status" and str(r.get("err", "")).startswith("Not a git repository"):
+            self.code_branch.setText("")
+            self._code_say(t("code.git_declined"), big=True)
+            return
         if r.get("stage") == "status":
             self.code_branch.setText("")
             self._code_say(t("code.status_fail", err=r.get("err", "")),
@@ -15403,7 +15397,7 @@ enabled = true
 
         def go(names):
             if not isinstance(names, list) or not names:
-                self.add_message(t("tools.mcp_unavailable"), "error")
+                self.tell(t("tools.mcp_unavailable"), "mcp")
                 return
             tid = self._make_local_tab(t("ran.e_title", title=title), switch=False)
             ctx = self._chat_ctxs[tid]
@@ -15685,7 +15679,7 @@ enabled = true
         self.browser_headless = not self.browser_headless
         self._update_headless_button()
         mode = "headless (oculto)" if self.browser_headless else "visible"
-        self.add_message(f"🌐 Browser: {mode}", "system")
+        self.tell(f"🌐 Browser: {mode}", "browser")
 
     def _update_headless_button(self):
         if self.browser_headless:
@@ -17131,8 +17125,8 @@ enabled = true
             self.notes_manager.set_skill_cat(cat, not _is_skill)
             self._notes_snapshot = None
             self.refresh_notes_lists()
-            self.add_message(t("notes.skills_off", cat=cat) if _is_skill
-                             else t("notes.skills_on", cat=cat), "system")
+            self.tell(t("notes.skills_off", cat=cat) if _is_skill
+                             else t("notes.skills_on", cat=cat), "notes")
             return
         if realm_action is not None and action == realm_action:
             self.notes_manager.set_realm(cat, "personal" if _is_dev else "dev")
@@ -17143,12 +17137,11 @@ enabled = true
             _is_pub = any(p.get("folder_name") == cat for p in
                           ((self._fed_cache or {}).get("public") or []))
             if not _is_locked and (_is_pub or info):
-                self.add_message(t("notes.lock_shared_first", cat=cat),
-                                 "system")
+                self.tell(t("notes.lock_shared_first", cat=cat), "notes")
                 return
             self.notes_manager.set_local_only(cat, not _is_locked)
-            self.add_message(t("notes.unlocked" if _is_locked
-                               else "notes.locked", cat=cat), "system")
+            self.tell(t("notes.unlocked" if _is_locked
+                               else "notes.locked", cat=cat), "notes")
             self._notes_snapshot = None
             self.refresh_notes_lists()
             return
@@ -17837,7 +17830,7 @@ enabled = true
             print(f"[SESS] autosave: {e}", file=sys.stderr)
             if not getattr(ctx, "_autosave_warned", False):
                 ctx._autosave_warned = True
-                self.thread_msg(t("sess.autosave_failed", e=str(e)[:120]), "error")
+                self.tell(t("sess.autosave_failed", e=str(e)[:120]), "saved")
 
     def _rescue_injected(self, tab_id):
         ctx = self._chat_ctxs.get(tab_id)
@@ -18344,12 +18337,12 @@ enabled = true
             if _s != "BROWSER" and self.config.has_option(_s, "num_ctx") \
                     and not getattr(self, "_ctx_alias_said", False):
                 self._ctx_alias_said = True
-                self.add_message(t("chat.ctx_alias_dead", sec=_s), "error")
+                self.tell(t("chat.ctx_alias_dead", sec=_s))
         if 0 < cl < self._MIN_SANE_CONTEXT:
             if not getattr(self, "_ctx_absurd_said", False):
                 self._ctx_absurd_said = True
-                self.add_message(t("chat.ctx_absurd", n=cl,
-                                   min=self._MIN_SANE_CONTEXT), "error")
+                self.tell(t("chat.ctx_absurd", n=cl,
+                                   min=self._MIN_SANE_CONTEXT))
             print(f"[CTX] context_length={cl} is not a window; ignoring it",
                   file=sys.stderr)
             cl = 0
@@ -19234,7 +19227,7 @@ enabled = true
             got = r.json()
             n = sum(int(got.get(k, 0) or 0) for k in kinds)
             if n:
-                self.thread_msg(t("msg.memory_distilled", n=n), "system")
+                self.tell(t("msg.memory_distilled", n=n), "memory")
         except Exception as e:
             print(f"[DISTILL] {e}", file=sys.stderr)
 
@@ -19254,7 +19247,7 @@ enabled = true
             with open(config_path, "w", encoding="utf-8") as f:
                 f.write(new_content)
         except Exception as e:
-            self.add_message(t("err.saving", e=str(e)), "error")
+            self.tell(t("err.saving", e=str(e)), "config")
             return False
         self.reload_config(push_to_mcp=True)
         return True
@@ -19344,7 +19337,6 @@ enabled = true
                     return
                 self._cfg_sig = _sig
                 self.reload_config(push_to_mcp=True)
-                self.add_message(t("cfg.reloaded_from_disk"), "system")
                 if getattr(self, "settings_page", None) is not None:
                     self.settings_page.file_changed()
             except Exception as e:
@@ -19374,7 +19366,7 @@ enabled = true
             self.notes_manager = MCPManagerProxy(new_mcp_url, "notes")
             self.cron_manager = MCPManagerProxy(new_mcp_url, "cron")
             self.cred_manager = MCPManagerProxy(new_mcp_url, "cred")
-            self.add_message(t("msg.mcp_url_changed", old=old_mcp_url, new=new_mcp_url), "system")
+            self.tell(t("msg.mcp_url_changed", old=old_mcp_url, new=new_mcp_url), "mcp")
 
         self._apply_effects()
         self.asker.listen()
@@ -19383,9 +19375,7 @@ enabled = true
         self._update_headless_button()
         model = self._base_model_name()
         self.api_button.setToolTip(t("ui.api_button_tip", model=model))
-        max_iter = self.config.getint("CHAT", "agentic_max_iterations", fallback=5)
-        self.add_message(
-            t("msg.config_reloaded", model=model, max_iter=max_iter), "system")
+        self.tell(t("cfg.applied"), "config")
 
         if push_to_mcp:
             threading.Thread(target=self._push_reload_to_mcp, daemon=True).start()
@@ -19396,21 +19386,19 @@ enabled = true
         try:
             r = requests.post(f"{mcp_url}/reload-config", timeout=5)
             if r.status_code != 200:
-                self.thread_msg(
-                    t("msg.reload_http", code=r.status_code), "system")
+                self.tell(
+                    t("msg.reload_http", code=r.status_code), "config")
                 return
             data = r.json()
             if "error" in data:
-                self.thread_msg(t("msg.mcp_reload_fail", e=data["error"]), "system")
+                self.tell(t("msg.mcp_reload_fail", e=data["error"]), "config")
                 return
-            api_model = data.get("api_model", "?")
-            self.thread_msg(t("msg.mcp_reloaded", model=api_model), "system")
             for w in (data.get("warnings") or []):
-                self.thread_msg(f"⚠ {w}", "system")
+                self.tell(f"⚠ {w}")
         except requests.exceptions.Timeout:
-            self.thread_msg(t("msg.reload_timeout"), "system")
+            self.tell(t("msg.reload_timeout"), "config")
         except Exception as e:
-            self.thread_msg(t("msg.mcp_no_reload", e=e), "system")
+            self.tell(t("msg.mcp_no_reload", e=e), "config")
 
 
     def _scrape_url(self, url):
@@ -22238,17 +22226,17 @@ enabled = true
                 daily_times=daily_times, weekdays=weekdays, target=tgt,
                 model=f.get("model", ""), context=cctx,
                 own_tab=bool(f.get("own_tab")), **({"fence": None} if f.get("unfence") else {}))
-            self.add_message(t("cron.job_updated", name=name), "system")
+            self.tell(t("cron.job_updated", name=name), "cron")
         else:
             self.cron_manager.add_job(name, instr, stype, interval, fixed_dt,
                                       daily_times, weekdays, target=tgt,
                                       model=f.get("model", ""), context=cctx,
                                       own_tab=bool(f.get("own_tab")))
-            self.add_message(t("cron.job_created", name=name, type=stype), "system")
+            self.tell(t("cron.job_created", name=name, type=stype), "cron")
         if cctx:
-            self.add_message(t("cron.ctx_attached", name=name,
+            self.tell(t("cron.ctx_attached", name=name,
                                title=cctx["title"],
-                               date=(cctx.get("dated") or "?")[:10]), "system")
+                               date=(cctx.get("dated") or "?")[:10]))
 
         self._clear_cron_form()
         self.refresh_cron_list()
@@ -22483,7 +22471,7 @@ enabled = true
     def _purge_cron_history(self, confirm=True):
         ctx = self._chat_ctxs.get(CRON_TAB_ID)
         if ctx is None:
-            self.add_message(t("cron.purge_nothing"), "system")
+            self.tell(t("cron.purge_nothing"), "cron")
             return
         if confirm:
             box = QMessageBox(self)
@@ -22500,7 +22488,7 @@ enabled = true
         self._chat_view(CRON_TAB_ID).clear()
         if getattr(ctx, "session_uuid", None):
             self._persist_tab(CRON_TAB_ID, ctx.title, quiet=True)
-        self.add_message(t("cron.purge_done"), "system")
+        self.tell(t("cron.purge_done"), "cron")
 
     def _cron_supervisor_turn(self, msg, prefix=""):
         try:
@@ -22896,7 +22884,7 @@ enabled = true
                        mail_smtp_e):
                 _w.clear()
             otp_display.setText("")
-            self.add_message(t("cred.saved", site=site), "system")
+            self.tell(t("cred.saved", site=site), "credentials")
 
         def on_delete():
             rows = table.selectedItems()

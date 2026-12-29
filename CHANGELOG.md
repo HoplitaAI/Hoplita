@@ -2,6 +2,9 @@
 
 ## Changelog — December 2026
 
+**An empty folder opened in Code**
+- **Fixed**: with the repository just made for you, the page still said in red that there was none. What changed in the project is read after the question about the repository, not before. A folder left without one is told as what it is, not as a failure.
+
 **Background jobs are kept in the vault**
 - **Fixed**: what a watch runs and the start of what it last saw were kept in `background.json`, unencrypted, with any key its address carried. They are in the encrypted database with everything else. The old file is not used any more: delete it.
 
@@ -32,6 +35,8 @@
 - **Fixed**: an invitation to a conversation whose tab had no name of its own said "Local". It says its first words, or none.
 
 **Notices from outside**
+- **Fixed**: the block of notices could bring the program down as its window closed.
+- **Fixed**: what HOPLITA says of itself was still written into whatever conversation was on screen: the configuration being reloaded (up to five lines each time), the sync, a session or a canvas saved, a tab renamed, a scheduled job changed, a note folder locked. They are rows over the conversation that go by themselves, one for each matter. In the conversation stay what its turns do and the answers to the commands typed in it.
 - **New**: an invitation, a shared folder, a session turned away or a contact using your model no longer write into the conversation on screen, nor open a window over it. Each is a row over the conversation: it slides in and goes when you answer; one that only tells you something goes by itself once you have had it in front for a while.
 - **Fixed**: how a child's update ended was written there too. It is on the child's row in Contacts.
 

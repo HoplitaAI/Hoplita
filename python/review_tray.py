@@ -87,22 +87,22 @@ def ask_note(w, title):
 def _queued(w, res, now, where_tab=None):
     if not isinstance(res, dict) or not res.get("ok"):
         err = (res or {}).get("error", "?") if isinstance(res, dict) else "?"
-        w.add_message(t("review.mark_fail", err=err), "system")
+        w.tell(t("review.mark_fail", err=err), "review")
         return
     if now:
         r2 = _mcp(w, "/review/now", {"item": res.get("id", "")})
         if not r2.get("started"):
-            w.add_message(t("review.now_fail", err=r2.get("error", "?")), "system")
+            w.tell(t("review.now_fail", err=r2.get("error", "?")), "review")
             return
-        w.add_message(t("review.started"), "system")
+        w.tell(t("review.started"), "review")
     else:
-        w.add_message(t("review.queued"), "system")
+        w.tell(t("review.queued"), "review")
 
 
 def mark_tab(w, tab_id):
     ctx = w._chat_ctxs.get(tab_id)
     if ctx is None or not any(m.get("role") == "user" for m in ctx.history or []):
-        w.add_message(t("review.nothing"), "system")
+        w.tell(t("review.nothing"), "review")
         return
     got = ask_note(w, getattr(ctx, "title", "") or "")
     if got is None:
@@ -371,8 +371,7 @@ class ReviewPanel(QWidget):
 
         def fin(res):
             if isinstance(res, dict) and not res.get("ok"):
-                self.w.add_message(t("review.decide_fail", err=res.get("error", "?")),
-                                   "system")
+                self.w.tell(t("review.decide_fail", err=res.get("error", "?")), "review")
             self.refresh()
             _att = getattr(self.w, "_attention_poll", None)
             if _att:
@@ -394,7 +393,7 @@ class ReviewPanel(QWidget):
     def _now(self):
         def fin(res):
             if isinstance(res, dict) and not res.get("started"):
-                self.w.add_message(t("review.now_fail", err=res.get("error", "?")), "system")
+                self.w.tell(t("review.now_fail", err=res.get("error", "?")), "review")
             self.refresh()
         self.w._bg(lambda: _mcp(self.w, "/review/now", {}), fin)
 
