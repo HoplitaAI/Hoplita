@@ -10,6 +10,9 @@
 **The server asks who is there**
 - **Fixed**: any web page open in a browser of your machine could send HOPLITA's server an order and have a tool run, with no model in between and without a question. The server now answers only its own window and terminal, which bring a key that only your install has. Nothing to set up; restart HOPLITA whole after updating. A script of yours that asks the server needs the key: see [API.md](docs/API.md) and [SAFETY.md](docs/SAFETY.md#who-can-talk-to-the-server).
 
+**Remote MCP servers**
+- **Fixed**: a recent install connected to no remote MCP server: it had picked up version 2 of the MCP library, which HOPLITA does not work with yet. New installs take version 1, and `--update` corrects the ones that have the other.
+
 **Files in the message box**
 - **New**: any text file goes in (`.log`, `.json`, code…), also in the encodings Windows writes. One that cannot go is said, with why; it used to be ignored in silence.
 - **Fixed**: a text, PDF or Office file put in the message box reached the model cut at its first 8,000 characters, and nobody was told. It goes whole. If it does not fit in the tab's model, the chat says so before anything is sent.

@@ -1090,6 +1090,19 @@ def in_place(py, reqs):
     return run([py, "-c", _IN_PLACE, *reqs], capture_output=True).returncode == 0
 
 
+def mcp_sdk(prefix):
+    py = venv_python(os.path.join(prefix, "venv"))
+    with open(os.path.join(SRC_DIR, "requirements.txt"), encoding="utf-8") as fh:
+        want = [ln.split("#")[0].strip() for ln in fh if ln.startswith("mcp")]
+    if not os.path.exists(py) or in_place(py, want):
+        return
+    step("MCP library")
+    if pip_install(py, want, quiet=True).returncode == 0:
+        ok("The MCP library is now the version HOPLITA works with")
+    else:
+        warn(f'Remote MCP servers will not connect. Run by hand: "{py}" -m pip install "{want[0]}"')
+
+
 def chromium_in_place(py):
     r = run([py, "-m", "playwright", "install", "--dry-run", "chromium"],
             capture_output=True, text=True)
@@ -1589,6 +1602,7 @@ def main():
             err(f"{prefix} does not exist: for a fresh install, run without --update.")
             sys.exit(1)
         copy_payload(prefix)
+        mcp_sdk(prefix)
         binname = "hoplita-cli.exe" if IS_WINDOWS else "hoplita-cli"
         has_cli = os.path.exists(os.path.join(prefix, "cli", "dist", binname))
         if args.cli or has_cli:

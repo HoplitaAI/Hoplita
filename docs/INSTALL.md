@@ -247,7 +247,8 @@ python3 install.py --update
 ```
 
 `--update` replaces the program and keeps your configuration and data. It does
-not install new Python libraries; when a version adds one to
+not install new Python libraries (it only puts back the version of the MCP
+library HOPLITA works with, if yours is another); when a version adds one to
 `requirements.txt`, install it into HOPLITA's own Python (the optional parts are added by name:
 `--update --browser`, `--desktop`, `--lsp`, `--diffr`, or `--full` for the four;
 a part that is already in place is not downloaded again):
