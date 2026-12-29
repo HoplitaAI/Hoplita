@@ -428,7 +428,7 @@ class RanView(QWidget):
         f.addLayout(k)
         lay.addWidget(foot)
 
-    LAST = -1
+    LAST = "last"
 
     def show_calls(self, tab, heading, calls, turn=0):
         self.every = calls

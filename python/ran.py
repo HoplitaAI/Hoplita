@@ -199,7 +199,9 @@ def gather(history, records, said):
         c.asked = asked = c.asked or of.get(c.rid) or (asked if c.who else "") or (
             newest if i > ended and (whole or not c.cut) else "")
         if c.turn:
-            c.turn = own.get(c.turn, c.turn)
+            h, c.turn = c.turn, c.rid or own.get(c.turn, c.turn)
+            if c.rid:
+                own[h] = c.rid
         elif c.who and turn:
             c.turn = turn
         else:

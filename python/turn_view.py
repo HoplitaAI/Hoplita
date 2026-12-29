@@ -447,7 +447,7 @@ class TurnView(QWidget):
     closed = pyqtSignal()
     full_toggled = pyqtSignal()
     save_chain = pyqtSignal(str)
-    ran = pyqtSignal(int)
+    ran = pyqtSignal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
