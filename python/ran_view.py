@@ -403,7 +403,6 @@ class RanView(QWidget):
         f.setContentsMargins(0, 10, 10, 2)
         f.setSpacing(8)
         self.question = QLineEdit()
-        self.question.textChanged.connect(self._count)
         self.question.returnPressed.connect(self._ask)
         self.question.setFixedHeight(36)
         self.question.setPlaceholderText(t("ran.question_hint"))
@@ -531,7 +530,7 @@ class RanView(QWidget):
         size = f"{size / 1000:.0f}k" if size >= 9500 else f"{size / 1000:.1f}k" if size >= 1000 else str(size)
         self.count.setText(t("ran.ticked", n=n) + "  ·  " + t("ran.tokens", n=size) if n else t("ran.tick_some"))
         self.copy_button.setEnabled(bool(n))
-        self.ask_button.setEnabled(bool(n and self.question.text().strip()))
+        self.ask_button.setEnabled(bool(n))
 
     def _reveal(self):
         for y, h, c, _cs in self.runs.rows:
@@ -559,7 +558,7 @@ class RanView(QWidget):
     def ask(self, name):
         calls = self.chosen()
         question = self.question.text().strip()
-        if calls and question:
+        if calls:
             self.evaluate.emit(self.text(), question, len(calls), name)
 
     def keyPressEvent(self, ev):

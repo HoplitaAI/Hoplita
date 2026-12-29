@@ -3988,7 +3988,7 @@
   "ran.before": "De antes de lo que conserva la conversación",
   "ran.none": "Ninguna así.",
   "ran.nothing": "Este turno no ha ejecutado nada.",
-  "ran.question_hint": "Escribe tu pregunta sobre las llamadas marcadas",
+  "ran.question_hint": "Tu pregunta sobre las marcadas (o déjalo vacío y la escribes en la pestaña que se abre)",
   "ran.with_back": "Con lo que respondieron",
   "ran.copy": "Copiar",
   "ran.copied": "Copiado",

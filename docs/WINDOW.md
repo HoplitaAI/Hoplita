@@ -176,7 +176,8 @@ of the tab. It works backwards too: open a conversation of another day from
 - **Tick** a family, a tool, a turn or single calls, and at the foot: **Copy** them as
   text, or write your question and **Analyze with…** one of your models. It
   opens a tab where that model gets those calls, whole, and your question as you
-  wrote it. Ask what you want: what was dangerous, wrong, inefficient. That tab
+  wrote it; with no question, the tab opens with the calls attached and you ask
+  there. Ask what you want: what was dangerous, wrong, inefficient. That tab
   has no tools:
   nothing written in a command or in a result can make the judge do anything.
 

@@ -15356,6 +15356,13 @@ enabled = true
             ctx.local_only = bool(getattr(src, "local_only", False))
             self._nav_to_chat()
             self._switch_chat_tab(tid)
+            if not question:
+                raw = text.encode("utf-8")
+                self.entry.pending_files.append(
+                    ("what-it-ran.txt", base64.b64encode(raw).decode(), "text/plain", len(raw)))
+                self.entry._show_indicator()
+                self.entry.setFocus()
+                return
             msg = f"[File what-it-ran.txt]\n{text}\n\n---\n\n{question}"
             self._run_queued_in_tab(tid, (msg, []), shown=t("ran.e_shown", question=question, n=n, title=title))
         self._bg(tools, go)

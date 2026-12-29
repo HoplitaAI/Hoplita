@@ -3988,7 +3988,7 @@
   "ran.before": "From before what the conversation keeps",
   "ran.none": "None like that.",
   "ran.nothing": "This turn has run nothing.",
-  "ran.question_hint": "Write your question about the ticked calls",
+  "ran.question_hint": "Your question about the ticked ones (or leave it empty and write it in the tab that opens)",
   "ran.with_back": "With what came back",
   "ran.copy": "Copy",
   "ran.copied": "Copied",
