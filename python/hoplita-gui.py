@@ -3633,20 +3633,11 @@ class ChatAssistantWindow(QMainWindow):
                     self._on_model_lent(peer, ev)
                     continue
                 if ev.get("event") == "child_version":
-                    said = t("child.said_" + str(ev.get("state")), name=peer, build=ev.get("build") or "",
-                             was=ev.get("from") or "?")
-                    if ev.get("why"):
-                        said += " " + t("child.why_" + str(ev["why"]))
-                    if ev.get("tail"):
-                        said += "\n" + str(ev["tail"])
-                    self.add_message(said, "system")
+                    self._schedule_wake_refresh("cache")
                     continue
                 if ev.get("event") == "session_refused":
                     _why = str(ev.get("why") or "no_permission")
-                    if self._active_tab_id:
-                        self._append_html_to_tab(self._active_tab_id, self._chat_frag(
-                            t("fed.session_refused_" + _why, peer=peer),
-                            "#f59e0b", t("label.system")))
+                    self.notices.put(("refused", peer, _why), t("fed.session_refused_" + _why, peer=peer))
                     continue
                 if ev.get("event") == "session_closed":
                     self.signals.session_closed.emit(peer, direction)
@@ -3735,12 +3726,16 @@ class ChatAssistantWindow(QMainWindow):
         import conv_share as _cs
         act_copy = menu.addAction(t("conv.menu_copy"))
         act_invite = menu.addAction(t("conv.menu_invite"))
-        acts_rm = {}
+        acts_rm, act_show = {}, None
         if ctx is not None and _cs.guests(ctx):
             pm = menu.addMenu(t("conv.menu_guests", n=len(_cs.guests(ctx))))
             for _g, _md in sorted(_cs.guests(ctx).items()):
                 acts_rm[pm.addAction(t("conv.menu_remove", who=_g, mode=t(
                     "conv.mode_write" if _md == "write" else "conv.mode_read")))] = _g
+            pm.addSeparator()
+            act_show = pm.addAction(t("conv.menu_tools"))
+            act_show.setCheckable(True)
+            act_show.setChecked(_cs.shows_tools(ctx))
         import review_tray as _rv
         menu.addSeparator()
         act_review = menu.addAction(t("review.menu"))
@@ -3803,6 +3798,8 @@ class ChatAssistantWindow(QMainWindow):
                 _cs.invite(self, tab_id)
             elif chosen in acts_rm:
                 _cs.remove_guest(self, tab_id, acts_rm[chosen])
+            elif act_show is not None and chosen is act_show:
+                _cs.set_shows_tools(self, tab_id, act_show.isChecked())
             elif chosen is act_review:
                 _rv.mark_tab(self, tab_id)
             elif chosen is act_tray:
@@ -4182,18 +4179,9 @@ class ChatAssistantWindow(QMainWindow):
                                                  info.get("kind", "folder"))
 
     def _on_share_incoming(self, sender, folder_name, kind):
-        from PyQt6.QtWidgets import QMessageBox
         is_project = (kind == "project")
         noun = t("share.project") if is_project else t("share.folder")
-        box = QMessageBox(self)
-        box.setWindowTitle(t("share.incoming_title"))
-        box.setText(t("share.incoming_ask", who=sender, noun=noun, name=folder_name))
-        box.setIcon(QMessageBox.Icon.Question)
-        yes = box.addButton(t("share.accept"), QMessageBox.ButtonRole.AcceptRole)
-        box.setDefaultButton(box.addButton(t("share.reject"), QMessageBox.ButtonRole.RejectRole))
-        box.exec()
-        if box.clickedButton() != yes:
-            return
+        key = ("share", sender, kind, folder_name)
         tool, args = (("fed_accept_project", {"project_name": folder_name, "handle": sender})
                       if is_project else
                       ("fed_accept_folder", {"handle": sender, "folder_name": folder_name}))
@@ -4203,16 +4191,17 @@ class ChatAssistantWindow(QMainWindow):
 
         def done(res):
             if isinstance(res, str) and res.startswith("❌"):
-                self.add_message(t("share.accept_fail", err=res), "error")
+                self.notices.put(key, t("share.accept_fail", err=res))
                 return
-            self.add_message(t("share.accepted", noun=noun, name=folder_name), "system")
+            self.notices.put(key, t("share.accepted", noun=noun, name=folder_name))
             try:
                 self._fed_cache_refresh()
                 self.refresh_all_views()
             except Exception:
                 pass
 
-        self._bg(work, done)
+        self.notices.put(key, t("share.incoming_ask", who=sender, noun=noun, name=folder_name), (
+            (t("share.accept"), "plain", lambda: self._bg(work, done)),))
 
     def _mcp_feedback(self, goal, steps, result, feedback, tags=None, duration=0,
                       good_steps=None, note=""):
@@ -4315,6 +4304,9 @@ class ChatAssistantWindow(QMainWindow):
         self.talks = Talks(self)
         self._talk_place.addWidget(self.talks.bar)
         self._away_place.addWidget(self.away.line)
+        from notices import Notices
+        self.notices = Notices(self)
+        self._away_place.addWidget(self.notices.box)
         import kit
         kit.watch_app(self)
         self._setup_shortcuts()
@@ -15326,8 +15318,10 @@ enabled = true
         rec = self._tu_store().get(rid)
         if rec is None:
             if event is not None:
+                import conv_share as _cs
                 QToolTip.showText(event.globalPosition().toPoint(),
-                                  t("tu.gone"), self.chat_display)
+                                  _cs.why_no_record(self, self._active_tab_id),
+                                  self.chat_display, self.chat_display.rect(), 8000)
             return
         shown = getattr(self, "_tu_shown", 0)
         if shown and shown != rid:
@@ -15529,7 +15523,11 @@ enabled = true
             return False
         if href.startswith("hoplita:tu-hide:"):
             try:
-                self._collapse_tool_usage(int(href.rsplit(":", 1)[1]))
+                rid = int(href.rsplit(":", 1)[1])
+                if getattr(self, "_tu_shown", 0) == rid:
+                    self._collapse_tool_usage(rid)
+                else:
+                    self._expand_tool_usage(rid, event)
             except ValueError:
                 return False
             return True
@@ -15557,10 +15555,6 @@ enabled = true
         if href.startswith("hoplita:conv:keep:"):
             import conv_share as _cs
             _cs.keep_copy(self, _cs.shared_id(href.rsplit(":", 1)[1]))
-            return True
-        if href.startswith(("hoplita:conv:open:", "hoplita:conv:decline:")):
-            import conv_share as _cs
-            _cs.take(self, href.rsplit(":", 1)[1], accept=":open:" in href)
             return True
         if href.startswith("hoplita:council:"):
             try:
@@ -18029,8 +18023,8 @@ enabled = true
         today = self.__dict__.setdefault("_lend_today", {})
         if ev.get("event") == "model_lent":
             told.add(key)
-            self.add_message(t("lend.notice_start", peer=peer, alias=alias,
-                               model=ev.get("model") or "?"), "system")
+            self.notices.put(("lent",) + key, t("lend.notice_start", peer=peer, alias=alias,
+                                                model=ev.get("model") or "?"))
             return
         row = today.setdefault(key, {"calls": 0, "prompt": 0, "completion": 0})
         row["calls"] += 1
@@ -18038,11 +18032,10 @@ enabled = true
         row["completion"] += int(ev.get("completion_tokens") or 0)
         if key in told:
             told.discard(key)
-            self.add_message(t("lend.notice_done", peer=peer, alias=alias,
-                               prompt=ev.get("prompt_tokens", 0),
-                               completion=ev.get("completion_tokens", 0),
-                               seconds=ev.get("seconds", 0), status=ev.get("status", "?")),
-                             "system")
+            self.notices.put(("lent",) + key, t("lend.notice_done", peer=peer, alias=alias,
+                                                prompt=ev.get("prompt_tokens", 0),
+                                                completion=ev.get("completion_tokens", 0),
+                                                seconds=ev.get("seconds", 0), status=ev.get("status", "?")))
         self._paint_lend_live(getattr(self, "_lend_live_rows", []))
 
     def _paint_lend_live(self, rows):

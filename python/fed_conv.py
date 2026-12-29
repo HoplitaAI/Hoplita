@@ -74,11 +74,13 @@ def unpack(s):
 
 
 def _fit(body):
-    for drop in ((), ("canvas",), ("canvas", "history")):
+    if not body.get("tools"):
+        body = {k: v for k, v in body.items() if k != "tools"}
+    for drop in ((), ("tools",), ("tools", "canvas"), ("tools", "canvas", "history")):
         b = {k: v for k, v in body.items() if k not in drop}
         p = pack(b)
         if len(p) <= MAX_PACKED:
-            return p, list(drop)
+            return p, [k for k in drop if k in body]
     return None, ["canvas", "history", "html"]
 
 
@@ -90,19 +92,19 @@ def _send(to, kind, payload, conv):
 
 
 
-def send_copy(to, title, history, html, canvas=""):
+def send_copy(to, title, history, html, canvas="", tools=None):
     body, dropped = _fit({"history": history or [], "html": html or "",
-                          "canvas": canvas or ""})
+                          "canvas": canvas or "", "tools": tools})
     if body is None:
         return {"ok": False, "error": "the conversation is too big to send in one piece"}
     _send(to, COPY, {"title": title, "body": body}, "copy-" + uuid.uuid4().hex[:12])
     return {"ok": True, "dropped": dropped}
 
 
-def invite(conv, to, mode, title, html, canvas="", history=None):
+def invite(conv, to, mode, title, html, canvas="", history=None, tools=None):
     mode = "write" if mode == "write" else "read"
     body, dropped = _fit({"html": html or "", "canvas": canvas or "",
-                          "history": history or []})
+                          "history": history or [], "tools": tools})
     if body is None:
         return {"ok": False, "error": "the conversation is too big to send in one piece"}
     with _lock:
@@ -116,12 +118,12 @@ def invite(conv, to, mode, title, html, canvas="", history=None):
             "dropped": dropped}
 
 
-def push_state(conv, html, canvas="", title="", history=None):
+def push_state(conv, html, canvas="", title="", history=None, tools=None):
     h = hosted(conv)
     if not h.get("guests"):
         return {"ok": True, "sent": 0}
     body, _d = _fit({"html": html or "", "canvas": canvas or "",
-                     "history": history or []})
+                     "history": history or [], "tools": tools})
     if body is None:
         return {"ok": False, "error": "too big"}
     sent = 0
@@ -281,8 +283,8 @@ def collect():
         p = o.payload or {}
         conv = p.get("conv", "")
         if o.type == STATE:
-            _emit(o.sender, {"event": "conv_state", "conv": conv,
-                             "title": p.get("title", ""), **unpack(p.get("body"))})
+            _emit(o.sender, {**unpack(p.get("body")), "event": "conv_state", "conv": conv,
+                             "title": p.get("title", "")})
         elif o.type == SAY:
             _emit(o.sender, {"event": "conv_say", "conv": conv, "from": o.sender,
                              "text": p.get("text", "")})

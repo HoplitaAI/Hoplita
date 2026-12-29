@@ -19,6 +19,14 @@
 - **New**: **Ignore SSL errors** when adding one, for a server of your own whose certificate cannot be checked. It covers that server alone, and its row says so. In the terminal, `/mcp add … --insecure`.
 - **Fixed**: a recent install connected to no remote MCP server: it had picked up version 2 of the MCP library, which HOPLITA does not work with yet. New installs take version 1, and `--update` corrects the ones that have the other.
 
+**Shared conversations**
+- **Fixed**: a guest saw each turn's *tool usage* line and a click on it opened nothing. It opens what the tools did: each call and the start of what it returned, with keys covered. The host decides, with a tick in the invitation or later in the tab's menu. Both machines have to be updated. See [FEDERATION.md](docs/FEDERATION.md), 5.9.
+- **Fixed**: an invitation to a conversation whose tab had no name of its own said "Local". It says its first words, or none.
+
+**Notices from outside**
+- **New**: an invitation, a shared folder, a session turned away or a contact using your model no longer write into the conversation on screen, nor open a window over it. Each is a row over the conversation: it slides in and goes when you answer; one that only tells you something goes by itself once you have had it in front for a while.
+- **Fixed**: how a child's update ended was written there too. It is on the child's row in Contacts.
+
 **Changing the configuration from the chat**
 - **Fixed**: `edit_my_config` refused a model whose name has spaces or accents.
 - **Fixed**: extra options given as an object were written in a form no request carried, and the answer said all was well. They are written as they should be, and options that are not valid are refused before anything is saved.
@@ -51,7 +59,7 @@
 - **Fixed**: an agent that tried to tell or look at a child on another machine without a card was answered that nobody had that name. It is told how to ask it, and `agents_lookup` finds it by its name.
 
 **Children say which version they run**
-- **New**: each child's row in Contacts has its version, and whether it is behind this window. *Update it* now says how it goes and how it ends (from which version to which, or why it failed, with what the install printed), there and in the chat.
+- **New**: each child's row in Contacts has its version, and whether it is behind this window. *Update it* now says how it goes and how it ends (from which version to which, or why it failed, with what the install printed).
 
 **The memory graph**
 - **New**: *Forget*, on a fact or on a package with everything in it, also with the Delete key, and *Undo* at the foot of the page.

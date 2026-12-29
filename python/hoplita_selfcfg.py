@@ -16,6 +16,8 @@ _SECRET_QUERY = re.compile(
     r"([?&](?:api_?key|key|token|access_token|secret|password|auth)=)([^&\s]+)",
     re.I)
 
+_FIELD_IN_TEXT = re.compile(r"""(\\*["'])([\w\-]+)\1(\s*:\s*)(\\*["'])([^"'\\]+)""")
+
 MASK = "••••"
 
 
@@ -27,6 +29,12 @@ def mask_text(text):
     s = str(text or "")
     s = _SECRET_QUERY.sub(lambda m: m.group(1) + MASK, s)
     return _SECRET_IN_TEXT.sub(lambda m: m.group(0)[:3] + MASK, s)
+
+
+def mask_result(text):
+    return _FIELD_IN_TEXT.sub(
+        lambda m: m.group(1) + m.group(2) + m.group(1) + m.group(3) + m.group(4) + MASK
+        if is_secret_key(m.group(2)) else m.group(0), mask_text(text))
 
 
 def mask_value(key, value):

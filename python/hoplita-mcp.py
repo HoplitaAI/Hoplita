@@ -19642,6 +19642,7 @@ class ConvReq(BaseModel):
     history: List[Dict[str, Any]] = []
     html: str = ""
     canvas: str = ""
+    tools: Dict[str, Any] = {}
     text: str = ""
     handle: str = ""
     id: Any = ""
@@ -19659,7 +19660,7 @@ def _conv_call(fn):
 def agent_conv_copy(req: ConvReq):
     import fed_conv
     return _conv_call(lambda: fed_conv.send_copy(req.to.strip().lower(), req.title,
-                                                 req.history, req.html, req.canvas))
+                                                 req.history, req.html, req.canvas, req.tools))
 
 
 @app.post("/agent/conv/invite")
@@ -19667,14 +19668,15 @@ def agent_conv_invite(req: ConvReq):
     import fed_conv
     conv = req.conv.strip() or uuid.uuid4().hex
     return _conv_call(lambda: fed_conv.invite(conv, req.to.strip().lower(), req.mode,
-                                              req.title, req.html, req.canvas, req.history))
+                                              req.title, req.html, req.canvas, req.history,
+                                              req.tools))
 
 
 @app.post("/agent/conv/state")
 def agent_conv_state(req: ConvReq):
     import fed_conv
     return _conv_call(lambda: fed_conv.push_state(req.conv, req.html, req.canvas, req.title,
-                                                  req.history))
+                                                  req.history, req.tools))
 
 
 @app.post("/agent/conv/say")

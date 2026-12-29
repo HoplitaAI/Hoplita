@@ -414,13 +414,13 @@ Work that goes on without the turn (`hoplita_background.py`): a tool started wit
 
 | Endpoint | Body | What it does |
 |---|---|---|
-| `POST /agent/conv/copy` | `to`, `title`, `history`, `html`, `canvas` | Sends a copy. Over one envelope (about 3.4 MB packed), the canvas and then the history are left out, and `dropped` says which. |
-| `POST /agent/conv/invite` | `conv` (new if empty), `to`, `mode` (`write`/`read`), `title`, `html`, `canvas` | Invites a contact to a conversation hosted here. Returns `conv` and `guests`. |
-| `POST /agent/conv/state` | `conv`, `html`, `canvas`, `title` | The whole conversation to every guest, after a turn. |
+| `POST /agent/conv/copy` | `to`, `title`, `history`, `html`, `canvas`, `tools` | Sends a copy. `tools` is what the tools did, by turn, as a saved conversation keeps it. Over one envelope (about 3.4 MB packed), the tools, the canvas and then the history are left out, and `dropped` says which. |
+| `POST /agent/conv/invite` | `conv` (new if empty), `to`, `mode` (`write`/`read`), `title`, `html`, `canvas`, `history`, `tools` | Invites a contact to a conversation hosted here. Returns `conv` and `guests`. |
+| `POST /agent/conv/state` | `conv`, `html`, `canvas`, `title`, `history`, `tools` | The whole conversation to every guest, after a turn. |
 | `POST /agent/conv/say` | `conv`, `text` | A guest writing; refused when invited only to watch. |
 | `POST /agent/conv/remove` · `POST /agent/conv/leave` · `POST /agent/conv/end` | `conv` (+ `handle` to remove) | The host takes a guest out, a guest leaves, the host ends it. |
 | `GET /agent/conv/offers` | — | Copies and invitations waiting in the mailbox: `id`, `kind`, `from`, `title`, `mode`. |
-| `POST /agent/conv/take` | `id`, `accept` | Opens one (its `history`, `html`, `canvas`; an invitation also joins, giving `conv`, `host`, `mode`) or declines it. Either way it leaves the mailbox. |
+| `POST /agent/conv/take` | `id`, `accept` | Opens one (its `history`, `html`, `canvas`, `tools`; an invitation also joins, giving `conv`, `host`, `mode`) or declines it. Either way it leaves the mailbox. |
 | `GET /agent/conv/hosted` | `conv` | Its title and guests. |
 
 What arrives comes through `GET /agent/session-events`: `conv_offer`, `conv_state` (`html`, `canvas`), `conv_event` (`ev`, a turn event of the host's), `conv_say` (`from`, `text`) and `conv_end` (`from`, `why`: `removed`, `left` or `ended`).

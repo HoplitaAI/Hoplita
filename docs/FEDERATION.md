@@ -505,17 +505,22 @@ Right-click a chat tab:
 
 - **Send a copy to a contact…** sends the conversation as it stands: what was
   said, the transcript and the canvas. What the tools returned (files read,
-  notes, searches) goes only when you tick it. The contact gets a notice with
-  **Open** and **Decline**; opened, the copy is a conversation of theirs and
+  notes, searches) goes only when you tick it. The contact gets a notice over
+  the conversation on screen, never in it, with **Open** and **Decline**; closed,
+  it is asked again the next time HOPLITA starts; opened, the copy is a conversation of theirs and
   goes on with their own model.
 - **Invite a contact to this conversation…** shares it live, to write in it or
   only to watch. It stays on your machine and runs with your model, memory,
   skills and firewall. The contact opens it in a tab of theirs, sees each turn
-  as it runs and the whole conversation after it. A contact invited to write
+  as it runs and the whole conversation after it. With **Let them see what the
+  tools do** ticked (it is, unless you untick it), a click on a turn's *tool
+  usage* line opens on their side too: each call and the start of what it
+  returned, with keys covered; what the model thought is not sent. A contact invited to write
   types in that tab, and what they type runs here as a turn of yours, signed
   with their name (the model reads it as `[name] text`). Nothing runs on their
   machine and none of their tools are used.
 - **In this conversation (n)** lists who is in it; choosing one removes them.
+  *Let them see what the tools do* is there too, to change it later.
   Closing the tab ends it for everyone; a guest closing theirs leaves it.
 - With other models or your local children in the conversation (`/add`), a
   guest's message is answered by all of them in turn, as yours is, and the
@@ -678,7 +683,8 @@ anything on the network, and their key never leaves their machine.
    request uses), *no*.
 3. You see every use: the federation line shows «lending qwen → alice» while
    a call is in flight, otherwise *lent: N call(s) today*, and on hover each
-   contact and model since this window opened; the chat says when a
+   contact and model since this window opened; a notice over
+   the conversation says when a
    contact starts using a model (once, then again after ten minutes); the 📊
    meter has a row `qwen → alice`; **Contacts** → right-click the contact →
    **Models you lend them…** lists what you granted, what they used per day,
@@ -987,8 +993,7 @@ its service starts again: it is offline for the minute or two that takes.
 - The install runs outside the child's own service (under systemd, a unit of
   its own), so restarting the service does not cut it.
 - **How it goes** is on the child's row in Contacts: told, updating since when,
-  updated, already on the current version, or failed; and a line in the chat
-  when it ends. If it failed, right-click → **📄 What its update said…** has the
+  updated, already on the current version, or failed. If it failed, right-click → **📄 What its update said…** has the
   last lines the install printed. A child told to update that gives no word in
   15 minutes says that too.
 - Linux children only. A child on Windows or macOS, or one that runs from a
@@ -1265,7 +1270,7 @@ permission: a pool line of theirs with `via = your handle`, no URL and no key.
 Their requests reach your machine sealed inside the federation, your HOPLITA
 asks the model, the answer goes back the same way. Nobody opens a port,
 nothing is handed to a VPN or over SSH, your key never leaves. You see every
-use (the federation line, a notice in the chat, a row on the meter) and take
+use (the federation line, a notice over the conversation, a row on the meter) and take
 it back in one click; their side leaves the model out while you are offline
 and never sends a local-only conversation to it. On their side it is a model
 like any other: `/model` pins it, the router may pick it, a council may seat
