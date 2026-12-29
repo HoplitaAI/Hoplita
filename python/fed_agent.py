@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import sys
 import threading
 import time
 
@@ -2714,6 +2715,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     break
                 if getattr(e, "no_retry", False) or is_cancelled() or hoplita_kill.was_cut():
                     break
+                print(f"[TURN] {turn_id}: the call to {model_label or 'the model'} failed "
+                      f"after {time.time() - _t_llm:.1f}s: {str(e)[:200]}", file=sys.stderr)
                 if _try < 2:
                     emit({"event": "tool_progress", "key": "chat.llm_retry",
                           "args": {"n": _try + 1, "e": str(e)[:80]}})

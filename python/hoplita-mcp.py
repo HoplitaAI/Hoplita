@@ -1260,11 +1260,17 @@ class NotesManager(EncryptedStorageManager):
 
     _NOTE_FIXED_SALT = b"apita_notes_salt_v1"
     _NOTE_KDF_ITERATIONS = 100_000
+    _NOTE_KEY_LOCK = threading.Lock()
 
     def _note_content_key(self):
         if not self._password:
             raise Exception("Password no inicializada")
-        return self._note_content_key_for(self._password)
+        with self._NOTE_KEY_LOCK:
+            held = getattr(self, "_note_key_held", None)
+            if held is None or held[0] != self._password:
+                held = (self._password, self._note_content_key_for(self._password))
+                self._note_key_held = held
+            return held[1]
 
     def _note_content_key_for(self, password):
         kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32,
@@ -2730,7 +2736,8 @@ _JSON_CALLERS = {"pick_skill_for": "SKILL-PICK", "pick_for_turn": "SKILL-PICK", 
 
 
 _NO_THINK_EXTRA = {"response_format": {"type": "json_object"},
-                   "chat_template_kwargs": {"enable_thinking": False}}
+                   "chat_template_kwargs": {"enable_thinking": False},
+                   "thinking_budget_tokens": 0}
 _EXTRA_REJECTED = {}
 _EXTRA_NAMED = {}
 _JSON_MODE_BROKEN = {}
@@ -19392,8 +19399,14 @@ def _agent_turn_events(req):
             _set_turn_session("", "")
 
     def _worker_scoped():
-        with hoplita_kill.enter(turn_id):
-            _worker()
+        import turn_stall
+        _moved_on = (turn_stall.watch(turn_id) if not (req.orchestrate or req.council)
+                     else lambda: None)
+        try:
+            with hoplita_kill.enter(turn_id):
+                _worker()
+        finally:
+            _moved_on()
     threading.Thread(target=_worker_scoped, daemon=True,
                      name=f"agent-turn-{turn_id}").start()
     return _turn_stream(req, events, turn_id, cancel_ev, _said)

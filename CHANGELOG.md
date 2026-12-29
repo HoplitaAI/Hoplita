@@ -2,6 +2,11 @@
 
 ## Changelog — December 2026
 
+**A message no longer waits before its model is asked**
+- **Fixed**: with many skills and notes, every message waited for seconds before anything was asked of the model, and longer the more notes there were. The key that opens the notes was worked out again for each one of them. It is worked out once.
+- **Fixed**: choosing the skill for a message took as long as an answer on a llama.cpp model that reasons at its highest effort by default. That question, and the others HOPLITA asks on its own, now go without reasoning on those too.
+- **New**: a turn that stands still for more than three seconds, waiting for neither its model nor a tool, writes in the log at which point of the code it is. A failed call to the model is written there too.
+
 **What it ran**
 - **New**: every call of a turn on one page (or of the whole conversation, if you ask for it), by family of tool (`terminal_*`, `git_*`, `fed_*`), just as it was made. Search them, tick a family or single ones, copy them, or ask another model what you want about them, in a tab of its own with no tools. The button is beside the chat, and it works with conversations of other days. See [WINDOW.md](docs/WINDOW.md#what-it-ran).
 - **Fixed**: a turn's panel and its saved copy kept only the beginning of a long command run by a sub-agent or by the server. They keep it whole.
