@@ -7469,7 +7469,8 @@ def _cron_when(w):
 
 def tool_add_cron(name, instruction, stype, interval=0, fixed_dt="", daily_times=None,
                   target="local", context_session="", model="",
-                  context_live=None, context_current=None, own_tab=False, weekdays=None):
+                  context_live=None, context_current=None, own_tab=False, weekdays=None,
+                  this_tab=False):
     wrong = _cron_when({"schedule_type": stype, "interval_minutes": interval,
                         "fixed_datetime": fixed_dt, "daily_times": daily_times,
                         "weekdays": weekdays})
@@ -7477,6 +7478,18 @@ def tool_add_cron(name, instruction, stype, interval=0, fixed_dt="", daily_times
         return {"error": wrong + ". Nothing was created."}
     interval = int(interval or 0)
     ctx = None
+    if this_tab:
+        if (target or "local") != "local":
+            return {"error": "this_tab is for a job that runs here: a job for a child or a "
+                             "friend runs on their machine, in their tabs"}
+        if not _turn_conv():
+            return {"error": "this turn has no tab a job could go on in: use own_tab. "
+                             "Nothing was created."}
+        row = _session_resolve(_turn_session())[0] if _turn_session() else None
+        ctx = {"session": _turn_session(), "key": _turn_conv(), "title": (row or {}).get("title", ""),
+               "dated": (row or {}).get("updated_at", ""), "source": "tab", "text": "",
+               "live": True, "tab": True}
+        own_tab, context_session, context_current = True, "", False
     if context_current is True and not (context_session or "").strip() \
             and not _turn_session():
         return {"error": ("you asked for THIS conversation's context and there "
@@ -7503,6 +7516,8 @@ def tool_add_cron(name, instruction, stype, interval=0, fixed_dt="", daily_times
     out = {"added": True, "id": j["id"], "next": j.get("next_run"),
            "target": j.get("target", "local"),
            "own_tab": j.get("own_tab", False)}
+    if this_tab:
+        out["this_tab"] = True
     if ctx:
         out["context"] = {"title": ctx["title"], "dated": ctx["dated"],
                           "source": ctx["source"],
@@ -7517,6 +7532,8 @@ def tool_cron_set_context(job_id, session="", live=True):
     ctx, err = _cron_context_from_session(session, live)
     if err:
         return {"error": err}
+    if any(x["id"] == job_id and x.get("own_tab") for x in cron_mgr.get_jobs()):
+        ctx["tab"] = True
     j = cron_mgr.update_job(job_id, context=ctx)
     if not j:
         return {"error": "No encontrado"}
@@ -12429,7 +12446,10 @@ def register_tools():
                                     "a tab of its own (a worker: a mail watcher, a feed "
                                     "follower): every run is a turn in that tab, the person can "
                                     "open it and talk to it between runs, and it runs in "
-                                    "parallel with other tabs. With 'startup' it opens and "
+                                    "parallel with other tabs; that tab starts empty. "
+                                    "this_tab=true instead goes on in THE TAB YOU ARE IN: "
+                                    "every run is the next turn of this conversation («do this "
+                                    "every hour», «keep an eye on it here»). With 'startup' it opens and "
                                     "starts working when HOPLITA starts.",
                                    "fn": lambda a: tool_add_cron(a["name"], a["instruction"], a["schedule_type"],
                                                                   a.get("interval_minutes", 0), a.get("fixed_datetime", ""),
@@ -12439,7 +12459,8 @@ def register_tools():
                                                                   a.get("context_live", True),
                                                                   a.get("context_current", False),
                                                                   a.get("own_tab", False),
-                                                                  a.get("weekdays"))},
+                                                                  a.get("weekdays"),
+                                                                  a.get("this_tab", False))},
         "load_tools":             {"desc": "Get the full schema (parameters) of tools you can see "
                                     "listed by name but not yet expanded. Pass the exact names. "
                                     "Call this the moment you know which tool you need — the list "
@@ -13112,7 +13133,7 @@ def register_tool_params():
         "add_todo_project":       {"properties": {"name": {"type": "string"}}, "required": ["name"]},
         "delete_todo_project":    {"properties": {"name": {"type": "string"}}, "required": ["name"]},
         "list_cron":              {"properties": {}},
-        "add_cron":               {"properties": {"name": {"type": "string"}, "instruction": {"type": "string"}, "schedule_type": {"type": "string", "enum": ["interval", "daily", "weekly", "fixed", "startup"]}, "interval_minutes": {"type": "integer"}, "fixed_datetime": {"type": "string"}, "daily_times": {"type": "array", "items": {"type": "string"}}, "weekdays": {"type": "array", "items": {"type": "integer"}, "description": "0 = Monday ... 6 = Sunday"}, "target": {"type": "string", "description": "local | child:<handle> | friend:<handle>. A LOCAL child (child_list) is written the same way and is the most reliable target there is: a remote peer only runs the job when it happens to be online, a local child always does."}, "context_current": {"type": "boolean", "description": "true = attach THE CONVERSATION YOU ARE IN RIGHT NOW. This is the normal case: the user says «set up a cron with this conversation and follow it up yourself» and means the one you are both in. You do not need its title — you do not have it. Pair it with context_live=true when they ask you to keep working on it."}, "context_session": {"type": "string", "description": "ANOTHER conversation, by title or uuid, when they mean a different one than this. Leave empty and use context_current for the current one. Title or uuid of a saved conversation this job CONTINUES: each run loads the whole chat, follows the instruction as its next turn and writes its findings back into it."}, "context_live": {"type": "boolean", "description": "Default true: the job CONTINUES the attached conversation — every run reads the whole chat (compacted when it outgrows the window, like a tab), works, and appends its findings to it, so reopening the tab shows the whole watch. false = remember only a frozen summary taken at attach time, for a job that must never touch the conversation."}, "model": {"type": "string", "description": "The job's own model: empty = the router decides per run, 'base' = the [API] model pinned, or a pool alias."}, "own_tab": {"type": "boolean", "description": "true = the job gets a tab of its own: each run is a turn there, the person can talk to it between runs, and it runs in parallel. For standing workers (watch my mail, follow a feed)."}}, "required": ["name", "instruction", "schedule_type"]},
+        "add_cron":               {"properties": {"name": {"type": "string"}, "instruction": {"type": "string"}, "schedule_type": {"type": "string", "enum": ["interval", "daily", "weekly", "fixed", "startup"]}, "interval_minutes": {"type": "integer"}, "fixed_datetime": {"type": "string"}, "daily_times": {"type": "array", "items": {"type": "string"}}, "weekdays": {"type": "array", "items": {"type": "integer"}, "description": "0 = Monday ... 6 = Sunday"}, "target": {"type": "string", "description": "local | child:<handle> | friend:<handle>. A LOCAL child (child_list) is written the same way and is the most reliable target there is: a remote peer only runs the job when it happens to be online, a local child always does."}, "context_current": {"type": "boolean", "description": "true = attach THE CONVERSATION YOU ARE IN RIGHT NOW. This is the normal case: the user says «set up a cron with this conversation and follow it up yourself» and means the one you are both in. You do not need its title — you do not have it. Pair it with context_live=true when they ask you to keep working on it."}, "context_session": {"type": "string", "description": "ANOTHER conversation, by title or uuid, when they mean a different one than this. Leave empty and use context_current for the current one. Title or uuid of a saved conversation this job CONTINUES: each run loads the whole chat, follows the instruction as its next turn and writes its findings back into it."}, "context_live": {"type": "boolean", "description": "Default true: the job CONTINUES the attached conversation — every run reads the whole chat (compacted when it outgrows the window, like a tab), works, and appends its findings to it, so reopening the tab shows the whole watch. false = remember only a frozen summary taken at attach time, for a job that must never touch the conversation."}, "model": {"type": "string", "description": "The job's own model: empty = the router decides per run, 'base' = the [API] model pinned, or a pool alias."}, "own_tab": {"type": "boolean", "description": "true = the job gets a tab of its own: each run is a turn there, the person can talk to it between runs, and it runs in parallel. For standing workers (watch my mail, follow a feed)."}, "this_tab": {"type": "boolean", "description": "true = every run is the next turn of THIS conversation, in this same tab. For turning what you are doing here into something that repeats."}}, "required": ["name", "instruction", "schedule_type"]},
         "load_tools":             {"properties": {"names": {"type": "array", "items": {"type": "string"}, "description": "Exact tool names from the catalogue."}}, "required": ["names"]},
         "pdf_info":               {"properties": {"source": {"type": "string", "description": "Path to the PDF."},
                                                   "password": {"type": "string", "description": "To open an encrypted source."},

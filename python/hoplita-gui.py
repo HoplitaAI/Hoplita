@@ -2024,6 +2024,7 @@ class ChatCtx:
         self.job_id = ""
         self.job_name = ""
         self.job_alert = False
+        self.job_waiting = {}
         self.job_session = None
         self.lanes = []
         self.lanes_kept = []
@@ -3756,6 +3757,9 @@ class ChatAssistantWindow(QMainWindow):
         menu.addSeparator()
         act_why = menu.addAction(t("why.menu"))
         act_ran = menu.addAction(t("ran.menu"))
+        act_job = (menu.addAction(t("cron.menu_schedule"))
+                   if getattr(ctx, "session_uuid", None) and not pin
+                   and tab_id != CRON_TAB_ID and not getattr(ctx, "no_log", False) else None)
         menu.addSeparator()
         act_close = menu.addAction(
             t("chat.tab_reset") if tab_id == "local" else t("chat.tab_close"))
@@ -3765,6 +3769,9 @@ class ChatAssistantWindow(QMainWindow):
         if chosen is act_ran:
             self._switch_chat_tab(tab_id)
             self._ran_open()
+            return
+        if act_job is not None and chosen is act_job:
+            self._schedule_tab(tab_id)
             return
         prev, self._active_tab_id = self._active_tab_id, tab_id
         try:
@@ -3888,8 +3895,8 @@ class ChatAssistantWindow(QMainWindow):
         if not dlg.exec():
             return
         self._set_tab_fence(tab_id, dlg.fence())
-        if getattr(ctx, "job_id", ""):
-            self.cron_manager.update_job(ctx.job_id, fence=dlg.fence())
+        for jid in {getattr(ctx, "job_id", ""), *getattr(ctx, "job_waiting", {})} - {""}:
+            self.cron_manager.update_job(jid, fence=dlg.fence())
 
     def _set_tab_fence(self, tab_id, fence):
         ctx = self._chat_ctxs.get(tab_id)
@@ -9320,6 +9327,8 @@ enabled = true
                         self._switch_chat_tab(CRON_TAB_ID)
                         self.add_message(t("sess.restored",
                                            title=t("cron.tab_title")), "system")
+                if then is not None:
+                    then(None)
                 return
             self._local_tab_seq += 1
             tid = f"local:{self._local_tab_seq}"
@@ -9700,6 +9709,15 @@ enabled = true
 
     def _run_job_in_tab(self, job):
         jid = job.get("id") or ""
+        where = job.get("context") or {}
+        if where.get("tab"):
+            tid = self._job_place(where)
+            if tid is not None:
+                return self._job_feed(tid, job)
+            if where.get("session"):
+                self._restore_session(where["session"], quiet=True,
+                                      then=lambda t_: self._job_feed(t_, job))
+                return
         tid = next((k for k, c in self._chat_ctxs.items()
                     if jid and getattr(c, "job_id", "") == jid
                     and self._tab_by_id(k) is not None), None)
@@ -9715,26 +9733,70 @@ enabled = true
             return
         self._job_feed(None, job)
 
+    def _job_place(self, where):
+        tid = self._tab_for_conversation(where.get("session"), where.get("key"))
+        tab = self._tab_by_id(tid) if tid is not None else None
+        return tid if tab and tab.get("kind") == "local" and tid != CRON_TAB_ID else None
+
+    def _job_starts(self, ctx, msg):
+        for jid, (name, alert) in list(getattr(ctx, "job_waiting", {}).items()):
+            if str(msg).startswith(t("job.run_msg", name=name, id=jid)):
+                del ctx.job_waiting[jid]
+                ctx.job_id, ctx.job_name, ctx.job_alert = jid, name, alert
+                return
+
+    def _jobs_on_tabs(self, jobs):
+        by_id = {j.get("id"): j for j in jobs}
+        changed = False
+        for ctx in self._chat_ctxs.values():
+            if not getattr(ctx, "job_id", "") or ctx.job_id in ctx.job_waiting:
+                continue
+            j = by_id.get(ctx.job_id)
+            where = (j or {}).get("context") or {}
+            if j is None or not j.get("own_tab") or (
+                    where.get("tab") and where.get("session") and ctx.session_uuid
+                    and where["session"] != ctx.session_uuid):
+                ctx.job_id = ctx.job_name = ""
+                ctx.job_session = None
+                ctx.title_given = True
+                changed = True
+        for j in jobs:
+            where = j.get("context") or {}
+            if not (j.get("own_tab") and where.get("tab")):
+                continue
+            tid = self._job_place(where)
+            ctx = self._chat_ctxs.get(tid) if tid is not None else None
+            if ctx is not None and not ctx.job_id:
+                ctx.job_id, ctx.job_name = j.get("id") or "", j.get("name") or ""
+                ctx.job_session = where.get("session") or None
+                changed = True
+                self._job_link_session(tid)
+        if changed:
+            self._render_chat_tabs()
+
     def _job_feed(self, tid, job):
         name = job.get("name") or "job"
         if tid is None or self._chat_ctxs.get(tid) is None:
             tid = self._make_local_tab(name, switch=False)
+            self._chat_ctxs[tid].model_override = job.get("model") or ""
         ctx = self._chat_ctxs[tid]
         _tab = self._tab_by_id(tid)
         if _tab is not None and getattr(ctx, "job_name", "") \
                 and _tab.get("title") == ctx.job_name and name != ctx.job_name:
             _tab["title"] = ctx.title = name
-        ctx.job_id = job.get("id") or ""
-        ctx.job_name = name
+        jid = job.get("id") or ""
+        if not ctx.task_running or not ctx.job_id:
+            ctx.job_id, ctx.job_name = jid, name
         if job.get("fence"):
             self._set_tab_fence(tid, job["fence"])
         instr = job.get("instruction") or ""
-        if instr.startswith(self._ALERT_MARK):
+        alert = instr.startswith(self._ALERT_MARK)
+        if alert:
             instr = instr[len(self._ALERT_MARK):]
-            ctx.job_alert = True
-        head = t("job.run_msg", name=name, id=ctx.job_id)
+        head = t("job.run_msg", name=name, id=jid)
         if any(str(m[0]).startswith(head) for m in ctx.msg_queue):
             return tid
+        ctx.job_waiting[jid] = (name, alert)
         msg = head + "\n\n" + instr
         ctx.msg_queue.append((msg, []))
         self._render_chat_tabs()
@@ -9769,7 +9831,7 @@ enabled = true
                 return self.cron_manager.update_job(jid, context={
                     "session": uuid, "title": title,
                     "dated": datetime.now().isoformat(timespec="seconds"),
-                    "source": "tab", "text": "", "live": True})
+                    "source": "tab", "text": "", "live": True, "tab": True})
             self._bg(work, lambda _r: None)
 
     def _ensure_cron_ctx(self):
@@ -17812,6 +17874,7 @@ enabled = true
             self._flush_background(tab_id)
             return
         item = ctx.msg_queue.pop(at)
+        self._job_starts(ctx, item[0])
         if tab_id == self._active_tab_id:
             self._update_queue_label()
         if tab_id == self._active_tab_id \
@@ -21915,9 +21978,6 @@ enabled = true
 
         self.cron_alert_check = QCheckBox(t("cron.alert_done")); self.cron_alert_check.setChecked(True)
         fl.addWidget(self.cron_alert_check)
-        self.cron_own_tab_check = QCheckBox(t("cron.own_tab"))
-        self.cron_own_tab_check.setToolTip(t("cron.own_tab_tip"))
-        fl.addWidget(self.cron_own_tab_check)
         self.cron_fence_check = QCheckBox(t("fence.on_job"))
         self.cron_fence_check.hide()
         fl.addWidget(self.cron_fence_check)
@@ -21936,11 +21996,11 @@ enabled = true
         self._populate_cron_targets()
 
         mdl_row = QHBoxLayout()
-        mdl_row.addWidget(_name(t("cron.model")))
+        self.cron_model_label = _name(t("cron.model"))
+        mdl_row.addWidget(self.cron_model_label)
         self.cron_model_combo = QComboBox()
         self.cron_model_combo.setToolTip(t("cron.model_tip"))
         mdl_row.addWidget(self.cron_model_combo, 1)
-        fl.addLayout(mdl_row)
         self._populate_cron_models()
 
         ctx_row = QHBoxLayout()
@@ -21953,7 +22013,15 @@ enabled = true
         _ctxlbl.setWordWrap(True)
         _ctxlbl.setStyleSheet("QLabel { color:#e6edf7; font-size:12px; }")
         fl.addWidget(_ctxlbl)
+        self.cron_own_tab_check = QCheckBox(t("cron.own_tab"))
+        fl.addWidget(self.cron_own_tab_check)
+        fl.addLayout(mdl_row)
+        self.cron_own_tab_check.toggled.connect(lambda _on: self._cron_place_words())
+        self.cron_ctx_combo.currentIndexChanged.connect(lambda _i: self._cron_place_words())
+        self.cron_ctx_combo.activated.connect(
+            lambda _i: self.cron_own_tab_check.setChecked(bool(self.cron_ctx_combo.currentData())))
         self._populate_cron_sessions()
+        self._cron_place_words()
 
         btn_row = QHBoxLayout()
         self.cron_save_btn = QPushButton(t("cron.add_job")); self.cron_save_btn.setIcon(self._svg_icon("plus", UI["ink2"], 16)); self.cron_save_btn.clicked.connect(self._save_cron_job)
@@ -22045,6 +22113,30 @@ enabled = true
         combo.setCurrentIndex(idx if idx >= 0 else 0)
         combo.blockSignals(False)
 
+    def _cron_place_words(self):
+        chosen = bool(self.cron_ctx_combo.currentData())
+        box = self.cron_own_tab_check
+        box.setText(t("cron.in_its_tab" if chosen else "cron.own_tab"))
+        box.setToolTip(t("cron.in_its_tab_tip" if chosen else "cron.own_tab_tip"))
+        for w_ in (self.cron_model_label, self.cron_model_combo):
+            w_.setVisible(not (chosen and box.isChecked()))
+
+    def _schedule_tab(self, tab_id):
+        ctx = self._chat_ctxs.get(tab_id)
+        if ctx is None:
+            return
+        self.tabs.setCurrentWidget(self._cron_page)
+        self.cron_jobs_list.setCurrentRow(-1)
+        self._clear_cron_form()
+        i = self.cron_ctx_combo.findData(ctx.session_uuid)
+        if i < 0:
+            self.cron_ctx_combo.addItem(ctx.title, ctx.session_uuid)
+            i = self.cron_ctx_combo.count() - 1
+        self.cron_ctx_combo.setCurrentIndex(i)
+        self.cron_own_tab_check.setChecked(True)
+        self.cron_name_entry.setText(ctx.title)
+        self.cron_instruction_text.setFocus()
+
     def _populate_cron_sessions(self):
         combo = getattr(self, "cron_ctx_combo", None)
         if combo is None:
@@ -22062,6 +22154,8 @@ enabled = true
         i = combo.findData(prev)
         combo.setCurrentIndex(i if i >= 0 else 0)
         combo.blockSignals(False)
+        if getattr(self, "cron_own_tab_check", None) is not None:
+            self._cron_place_words()
 
     def _save_cron_job(self):
         name = self.cron_name_entry.text().strip()
@@ -22134,6 +22228,7 @@ enabled = true
                                   "dated": b.get("dated", ""),
                                   "source": b.get("source", "?"),
                                   "text": b.get("text", ""),
+                                  "tab": fields["own_tab"],
                                   "live": True}, fields)
 
         self._bg(work, done)
@@ -22248,6 +22343,7 @@ enabled = true
         jobs = self.cron_manager.get_jobs()
         if jobs is None:
             return
+        self._jobs_on_tabs(jobs)
         self.cron_jobs_list.clear()
         for job in jobs:
             info = ""
@@ -22272,10 +22368,17 @@ enabled = true
                 except: pass
             tgt = job.get("target", "local")
             _cx = (job.get("context") or {}).get("title") or ""
+            _in = ""
+            if job.get("own_tab"):
+                _in = t("cron.own_tab_mark")
+                if (job.get("context") or {}).get("tab"):
+                    if _cx and _cx != job["name"]:
+                        _in = t("cron.in_tab_mark", title=_cx)
+                    _cx = ""
             line = [t("cron.paused") if not job.get("enabled") else "", info, nr,
                     t("cron.runs", n=job.get("run_count", 0)),
                     t("cron.on_target", who=tgt.split(":", 1)[-1]) if tgt != "local" else "",
-                    t("cron.own_tab_mark") if job.get("own_tab") else "",
+                    _in,
                     t("cron.with_context", title=_cx) if _cx else ""]
             item = QListWidgetItem(job["name"] + "\n" + " · ".join(x for x in line if x))
             item.setToolTip(str(job.get("instruction") or ""))

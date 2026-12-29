@@ -47,6 +47,11 @@ minutes, in its own tab») and the job becomes a worker:
   (`update_cron`); the next run follows the new task;
 - each run is an ordinary turn, so it has what any tab has: tools, delegating
   to other models, the council, children;
+- it can also be **the tab you are already in**: right-click it and pick
+  **Schedule this work…**, choose its conversation under **Context** in the
+  job's form, or ask for it there («do this every hour, here»). Each run is
+  then that conversation's next turn, with everything said before it and with
+  the tab's model;
 - the tab is saved as it works; close it and the next run reopens the same
   conversation. With **On start** it opens and gets to work when HOPLITA
   starts.

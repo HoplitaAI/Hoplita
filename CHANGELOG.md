@@ -10,6 +10,11 @@
 **The server asks who is there**
 - **Fixed**: any web page open in a browser of your machine could send HOPLITA's server an order and have a tool run, with no model in between and without a question. The server now answers only its own window and terminal, which bring a key that only your install has. Nothing to set up; restart HOPLITA whole after updating. A script of yours that asks the server needs the key: see [API.md](docs/API.md) and [SAFETY.md](docs/SAFETY.md#who-can-talk-to-the-server).
 
+**Scheduled jobs**
+- **New**: a job works in the tab of a conversation you already have: right-click the tab, **Schedule this work…**, or ask for it there. Each run is its next turn.
+- **Fixed**: a job with a tab, set to go on with a conversation that was open, started an empty tab of its own instead.
+- **Fixed**: a job's own tab did not use the model chosen for the job.
+
 **Remote MCP servers**
 - **New**: **Ignore SSL errors** when adding one, for a server of your own whose certificate cannot be checked. It covers that server alone, and its row says so. In the terminal, `/mcp add … --insecure`.
 - **Fixed**: a recent install connected to no remote MCP server: it had picked up version 2 of the MCP library, which HOPLITA does not work with yet. New installs take version 1, and `--update` corrects the ones that have the other.
