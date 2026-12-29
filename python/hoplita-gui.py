@@ -2072,6 +2072,7 @@ class ChatCtx:
 
 
 MACHINE_SAVE_KEEP = 1200
+WHOLE_TEXT = "text/plain; whole"
 TU_BACK_SAVED = 1500
 
 UI = {"bg": "#070c0d", "panel": "#0b1214", "panel2": "#0e171a",
@@ -15013,7 +15014,7 @@ enabled = true
 
     def _tu_put(self, rec, kind, text, more=""):
         lines, at = rec["lines"], rec.setdefault("at", [])
-        if more and len(more) > 200:
+        if more and (len(more) > 200 or more not in text):
             rec.setdefault("more", {})[len(lines)] = more[:self.TU_MORE]
         at.append(round(time.time() - rec.get("t0", time.time()), 2))
         lines.append((datetime.now().strftime("%H:%M:%S"), kind, text))
@@ -15359,7 +15360,7 @@ enabled = true
             if not question:
                 raw = text.encode("utf-8")
                 self.entry.pending_files.append(
-                    ("what-it-ran.txt", base64.b64encode(raw).decode(), "text/plain", len(raw)))
+                    ("what-it-ran.txt", base64.b64encode(raw).decode(), WHOLE_TEXT, len(raw)))
                 self.entry._show_indicator()
                 self.entry.setFocus()
                 return
@@ -18599,7 +18600,8 @@ enabled = true
                     text_parts.append(f"[PDF: {name}]\n{pdf_text}")
                 else:
                     try:
-                        text_parts.append(f"[{name}]\n{base64.b64decode(b64).decode('utf-8', errors='replace')[:8000]}")
+                        _txt = base64.b64decode(b64).decode("utf-8", errors="replace")
+                        text_parts.append(f"[{name}]\n{_txt if fmime == WHOLE_TEXT else _txt[:8000]}")
                     except:
                         text_parts.append(f"[{name}] (error reading)")
 
