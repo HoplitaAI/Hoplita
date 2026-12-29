@@ -14615,7 +14615,10 @@ def tool_edit_my_config(section=None, key=None, value=None, delete=False,
             if v is None:
                 return {"error": f"[{sect}] {k}: pass `value`, or delete=true "
                                  "to remove the key"}
-            v = str(v)
+            v = hoplita_selfcfg.value_text(v)
+            why = hoplita_selfcfg.value_problem(k, v)
+            if why:
+                return {"error": f"[{sect}] {k}: {why}; nothing was written"}
             if hoplita_selfcfg.looks_masked(v):
                 return {"error": f"[{sect}] {k}: that is the mask you were "
                                  "shown, not a value: writing it would replace "

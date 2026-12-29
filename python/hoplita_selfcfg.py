@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import json
 import re
 
 
@@ -58,17 +59,37 @@ def section_values(cfg, section):
                   for k in cfg.options(real)}
 
 
-_NAME_OK = re.compile(r"^[A-Za-z0-9_.\-]+$")
-_SECTION_OK = re.compile(r"^[A-Za-z0-9_.\-]+(:[A-Za-z0-9_.\-]+)?$")
+_SECTION_BREAKS = re.compile(r"[\[\]\r\n]|(?:^|\s)[;#]")
+_KEY_BREAKS = re.compile(r"[=:\r\n]|^\[|(?:^|\s)[;#]")
 
 
 def bad_name(section, key):
-    if not section or not _SECTION_OK.match(section):
-        return ("the section name must be letters, digits, '_', '.' or '-' "
-                "(and one ':' as in MODEL:<alias>)")
-    if not key or not _NAME_OK.match(key):
-        return "the key must be letters, digits, '_', '.' or '-'"
+    if not section or _SECTION_BREAKS.search(section):
+        return ("the section name cannot be empty, hold '[' or ']' or a line "
+                "break, or have a word that starts with ';' or '#'")
+    if not key or _KEY_BREAKS.search(key):
+        return ("the key cannot be empty, hold '=', ':' or a line break, start "
+                "with '[', or have a word that starts with ';' or '#'")
     return None
+
+
+def value_text(value):
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def value_problem(key, value):
+    if (key or "").strip().lower() != "extra_body" or not str(value or "").strip():
+        return None
+    try:
+        got = json.loads(value)
+    except ValueError as e:
+        return (f"it must be a JSON object, with double quotes, and this is not "
+                f"valid JSON ({e})")
+    return None if isinstance(got, dict) else "it must be a JSON object, like {\"name\": value}"
 
 
 _YES_NO = {"1", "0", "true", "false", "yes", "no", "on", "off"}

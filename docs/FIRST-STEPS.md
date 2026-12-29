@@ -35,6 +35,18 @@ What the model must have:
   stop without acting. For Ollama, `extra_body = {"reasoning_effort": "none"}`
   on that model's line turns the thinking off.
 
+**OpenRouter: who runs the model.** With only the model's name, OpenRouter
+picks a provider for each request, and it need not be the fastest. To choose,
+fill in **Extra options (JSON)** on that model's line (✎), or ask for it in the
+chat:
+
+- the fastest: `{"provider": {"sort": "throughput"}}`
+- only one: `{"provider": {"only": ["deepinfra"]}}`; if it is down, there is no answer
+- in your order, then any other: `{"provider": {"order": ["deepinfra", "together"]}}`
+
+The provider's exact name is on the model's page at OpenRouter, and
+[its logs](https://openrouter.ai/logs) say which one served each request.
+
 The URL goes **up to `/v1`**; HOPLITA adds the rest. A local server usually
 needs no key.
 

@@ -19,6 +19,11 @@
 - **New**: **Ignore SSL errors** when adding one, for a server of your own whose certificate cannot be checked. It covers that server alone, and its row says so. In the terminal, `/mcp add … --insecure`.
 - **Fixed**: a recent install connected to no remote MCP server: it had picked up version 2 of the MCP library, which HOPLITA does not work with yet. New installs take version 1, and `--update` corrects the ones that have the other.
 
+**Changing the configuration from the chat**
+- **Fixed**: `edit_my_config` refused a model whose name has spaces or accents.
+- **Fixed**: extra options given as an object were written in a form no request carried, and the answer said all was well. They are written as they should be, and options that are not valid are refused before anything is saved.
+- **New**: how to choose the provider at OpenRouter, in [FIRST-STEPS.md](docs/FIRST-STEPS.md).
+
 **Files in the message box**
 - **New**: any text file goes in (`.log`, `.json`, code…), also in the encodings Windows writes. One that cannot go is said, with why; it used to be ignored in silence.
 - **Fixed**: a text, PDF or Office file put in the message box reached the model cut at its first 8,000 characters, and nobody was told. It goes whole. If it does not fit in the tab's model, the chat says so before anything is sent.
