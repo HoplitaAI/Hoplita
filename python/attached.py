@@ -11,11 +11,50 @@ OFFICE = {
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
+PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+MOST = 20 * 1024 * 1024
 WHOLE = sys.maxsize
 KEPT = 32
 
 _lock = threading.Lock()
 _texts = collections.OrderedDict()
+
+
+def decode(raw):
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16")
+        except UnicodeDecodeError:
+            return None
+    if b"\0" in raw:
+        return None
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    odd = sum(1 for b in raw[:65536] if b < 32 and b not in (8, 9, 10, 12, 13, 27))
+    return None if odd else raw.decode("cp1252", errors="replace")
+
+
+def take(path):
+    name = os.path.basename(path.rstrip("/\\"))
+    if os.path.isdir(path):
+        return None, "folder"
+    try:
+        size = os.path.getsize(path)
+        if size > MOST:
+            return None, "big"
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return None, "unread"
+    ext = os.path.splitext(name)[1].lower()
+    mime = PICTURES.get(ext) or OFFICE.get(ext) or ("application/pdf" if ext == ".pdf" else "")
+    if not mime:
+        if decode(raw) is None:
+            return None, "kind"
+        mime = "text/plain"
+    return (name, base64.b64encode(raw).decode(), mime, len(raw)), ""
 
 
 def _key(f):
@@ -50,7 +89,7 @@ def _read(f):
     try:
         raw = base64.b64decode(b64)
         if mime != "application/pdf" and mime not in OFFICE.values():
-            return f"[{name}]\n{raw.decode('utf-8', errors='replace')}"
+            return f"[{name}]\n{decode(raw) or raw.decode('utf-8', errors='replace')}"
         ext = ".pdf" if mime == "application/pdf" else next(e for e, m in OFFICE.items() if m == mime)
         fd, path = tempfile.mkstemp(suffix=ext)
         try:

@@ -1,4 +1,8 @@
 {
+  "attach.no_folder": "{file} is a folder and cannot go in a message. Write its path: the agent looks inside.",
+  "attach.no_big": "{file} is over 20 MB and cannot go in a message. Write its path: the agent reads it in parts.",
+  "attach.no_unread": "{file} could not be read.",
+  "attach.no_kind": "{file} is not text, a PDF, an Office file or a picture the model can see, so it was not added.",
   "attach.reading": "Reading {files}…",
   "attach.too_big": "{files} does not fit in this tab's model: it takes at least {n} tokens and the model holds {limit}. Nothing was sent. Press Enter again to send it all the same, or take it off and write its path in the message: the agent reads it in parts.",
   "attach.drop": "Take the files off",

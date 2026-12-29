@@ -1,4 +1,8 @@
 {
+  "attach.no_folder": "{file} es una carpeta y no puede ir en un mensaje. Escribe su ruta: el agente mira dentro.",
+  "attach.no_big": "{file} pasa de 20 MB y no puede ir en un mensaje. Escribe su ruta: el agente lo lee por partes.",
+  "attach.no_unread": "No se ha podido leer {file}.",
+  "attach.no_kind": "{file} no es texto, PDF, Office ni una imagen que el modelo pueda ver, así que no se ha añadido.",
   "attach.reading": "Leyendo {files}…",
   "attach.too_big": "{files} no cabe en el modelo de esta pestaña: ocupa al menos {n} tokens y al modelo le caben {limit}. No se ha enviado nada. Pulsa Enter otra vez para enviarlo igualmente, o quítalo y escribe su ruta en el mensaje: el agente lo lee por partes.",
   "attach.drop": "Quitar los ficheros",

@@ -613,6 +613,7 @@ class CurtainGrip(QWidget):
 class ChatInput(QTextEdit):
 
     returnPressed = pyqtSignal()
+    fileRefused = pyqtSignal(str, str)
     nowPressed = pyqtSignal()
 
     def __init__(self, *args, **kwargs):
@@ -693,12 +694,15 @@ class ChatInput(QTextEdit):
                     self._show_indicator()
                     return
             if mime.hasUrls():
+                taken = False
                 for url in mime.urls():
                     path = url.toLocalFile()
                     if path:
                         self._attach_file(path)
+                        taken = True
                 if self.pending_files:
                     self._show_indicator()
+                if taken:
                     return
         if (event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)
                 and event.modifiers() == Qt.KeyboardModifier.NoModifier):
@@ -728,7 +732,8 @@ class ChatInput(QTextEdit):
         added = False
         for url in event.mimeData().urls():
             path = url.toLocalFile()
-            if path and self._attach_file(path):
+            if path:
+                self._attach_file(path)
                 added = True
         if added:
             self._show_indicator()
@@ -737,24 +742,12 @@ class ChatInput(QTextEdit):
             super().dropEvent(event)
 
     def _attach_file(self, path):
-        ext = os.path.splitext(path)[1].lower()
-        mimes = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-                 '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf',
-                 '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv',
-                 **attached.OFFICE}
-        mime = mimes.get(ext)
-        if not mime:
+        got, why = attached.take(path)
+        if got is None:
+            self.fileRefused.emit(os.path.basename(path.rstrip("/\\")) or path, why)
             return False
-        try:
-            with open(path, 'rb') as f:
-                raw = f.read()
-            if len(raw) > 20 * 1024 * 1024:
-                return False
-            b64 = base64.b64encode(raw).decode()
-            self.pending_files.append((os.path.basename(path), b64, mime, len(raw)))
-            return True
-        except:
-            return False
+        self.pending_files.append(got)
+        return True
 
     def _show_indicator(self):
         n = len(self.pending_files)
@@ -10194,6 +10187,8 @@ enabled = true
         self.entry.setPlaceholderText(t("gui.chat_placeholder"))
         self.entry.default_placeholder = self._placeholder_text
         self.entry.returnPressed.connect(self.send_message)
+        self.entry.fileRefused.connect(
+            lambda name, why: self.add_message(t("attach.no_" + why, file=name), "error"))
         self.entry.nowPressed.connect(self._say_now)
         il.addWidget(self.entry, 1)
 

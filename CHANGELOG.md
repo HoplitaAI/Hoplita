@@ -8,6 +8,7 @@
 - **Fixed**: with several tabs at work, a saved conversation lost the steps of its older turns: the sixty kept were the newest of all the tabs, not of each.
 
 **Files in the message box**
+- **New**: any text file goes in (`.log`, `.json`, code…), also in the encodings Windows writes. One that cannot go is said, with why; it used to be ignored in silence.
 - **Fixed**: a text, PDF or Office file put in the message box reached the model cut at its first 8,000 characters, and nobody was told. It goes whole. If it does not fit in the tab's model, the chat says so before anything is sent.
 - **Fixed**: a message with a file, queued while its tab worked, was sent without the file if you were looking at another tab by then.
 

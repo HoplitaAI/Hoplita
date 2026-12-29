@@ -194,7 +194,8 @@ keep them whole, the newest 60 of each conversation.
 - **Ctrl+V screenshot** → image to the vision LLM
 - **Multiple Ctrl+V** → a queue of files, all sent when you press Enter
 - **Drag & drop** → same effect
-- Supported: PNG, JPG, GIF, WEBP, PDF, TXT, MD, CSV, DOCX, XLSX and PPTX, up to 20 MB each
+- Supported: PNG, JPG, GIF, WEBP, PDF, DOCX, XLSX, PPTX and any text file (a log,
+  JSON, code…), up to 20 MB each. One that cannot go is said, with why
 - Images → `image_url` data URI to the chat model. A model declared blind never
   receives an image: when a model that sees is at hand (`[CHAT] vision_model`,
   «Vision» on the Models tab), it describes each picture first and the
