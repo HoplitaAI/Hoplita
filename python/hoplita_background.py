@@ -45,8 +45,8 @@ CURRENT = threading.local()
 
 
 def configure(home, run_fn=None, deliver_fn=None, max_fn=None, window_fn=None,
-              fence_fn=None, may_fn=None):
-    global _HOME, _RUN, _DELIVER, _MAX, _WINDOW, _FENCE, _MAY
+              fence_fn=None, may_fn=None, sql_fn=None):
+    global _HOME, _RUN, _DELIVER, _MAX, _WINDOW, _FENCE, _MAY, _SQL
     _HOME = home or ""
     _RUN = run_fn
     _DELIVER = deliver_fn
@@ -54,10 +54,13 @@ def configure(home, run_fn=None, deliver_fn=None, max_fn=None, window_fn=None,
     _WINDOW = window_fn
     _FENCE = fence_fn
     _MAY = may_fn
+    _SQL = sql_fn
 
 
 _FENCE = None
 _MAY = None
+_SQL = None
+_KEPT = "background_jobs"
 _PROBE_DOOR = {"command": "exec_command", "terminal": "terminal_screen"}
 
 
@@ -66,10 +69,6 @@ def _fence_of(where):
         return _FENCE(*(where or ("", ""))) if _FENCE else None
     except Exception:
         return None
-
-
-def _path():
-    return os.path.join(_HOME, "background.json") if _HOME else ""
 
 
 def _out_dir():
@@ -129,30 +128,34 @@ def _public(j):
     return out
 
 
+def _vault():
+    try:
+        return _SQL() if _SQL else None
+    except Exception:
+        return None
+
+
 def _save():
-    p = _path()
-    if not p:
+    sql = _vault()
+    if sql is None:
         return
     with _LOCK:
         jobs = [{k: v for k, v in j.items() if k not in ("busy",)}
                 for j in _JOBS.values()]
     try:
-        tmp = p + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"jobs": jobs}, fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, p)
-    except Exception:
-        pass
+        sql.meta_set(_KEPT, json.dumps(jobs, ensure_ascii=False, default=str))
+    except Exception as e:
+        print(f"[BACKGROUND] the jobs could not be kept: {e}")
 
 
 def _load():
-    p = _path()
-    if not p or not os.path.exists(p):
+    sql = _vault()
+    if sql is None:
         return []
     try:
-        with open(p, encoding="utf-8") as fh:
-            return (json.load(fh) or {}).get("jobs") or []
-    except Exception:
+        return json.loads(sql.meta_get(_KEPT) or "[]") or []
+    except Exception as e:
+        print(f"[BACKGROUND] the jobs of last time could not be read: {e}")
         return []
 
 

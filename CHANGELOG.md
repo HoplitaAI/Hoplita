@@ -2,6 +2,9 @@
 
 ## Changelog — December 2026
 
+**Background jobs are kept in the vault**
+- **Fixed**: what a watch runs and the start of what it last saw were kept in `background.json`, unencrypted, with any key its address carried. They are in the encrypted database with everything else. The old file is not used any more: delete it.
+
 **A message no longer waits before its model is asked**
 - **Fixed**: with many skills and notes, every message waited for seconds before anything was asked of the model, and longer the more notes there were. The key that opens the notes was worked out again for each one of them. It is worked out once.
 - **Fixed**: choosing the skill for a message took as long as an answer on a llama.cpp model that reasons at its highest effort by default. That question, and the others HOPLITA asks on its own, now go without reasoning on those too.

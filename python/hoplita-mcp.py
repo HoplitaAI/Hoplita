@@ -23638,7 +23638,7 @@ if __name__ == "__main__":
             deliver_fn=_background_deliver, max_fn=_background_ceiling,
             window_fn=_window_call,
             fence_fn=lambda conv, tab: _TAB_FENCE.get(tab or "") or _TAB_FENCE.get(conv or ""),
-            may_fn=lambda name: name in _allowed_tools())
+            may_fn=lambda name: name in _allowed_tools(), sql_fn=_get_sql)
         _fa_bg.configure_background(_BackgroundAdapter)
         hoplita_background.start()
         _enroll_from_env()
