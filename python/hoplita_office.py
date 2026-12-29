@@ -1127,14 +1127,15 @@ def plain_text(path, cap=10000):
         elif k == "xlsx":
             import openpyxl
             wb = openpyxl.load_workbook(p, data_only=True, read_only=True)
-            out = []
+            out, size = [], 0
             for ws in wb.worksheets:
                 out.append(f"## {ws.title}")
                 for row in ws.iter_rows(values_only=True):
                     if any(v is not None for v in row):
                         out.append("\t".join("" if v is None else str(_xl_value(v))
                                              for v in row))
-                    if sum(len(x) for x in out) > cap:
+                        size += len(out[-1])
+                    if size > cap:
                         break
             text = "\n".join(out)
         else:

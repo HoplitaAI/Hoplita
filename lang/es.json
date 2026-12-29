@@ -1,4 +1,7 @@
 {
+  "attach.reading": "Leyendo {files}…",
+  "attach.too_big": "{files} no cabe en el modelo de esta pestaña: ocupa al menos {n} tokens y al modelo le caben {limit}. No se ha enviado nada. Pulsa Enter otra vez para enviarlo igualmente, o quítalo y escribe su ruta en el mensaje: el agente lo lee por partes.",
+  "attach.drop": "Quitar los ficheros",
   "_meta": {
     "author": "HOPLITA",
     "code": "es",

@@ -199,9 +199,12 @@ keep them whole, the newest 60 of each conversation.
   receives an image: when a model that sees is at hand (`[CHAT] vision_model`,
   «Vision» on the Models tab), it describes each picture first and the
   description stands in its place
-- PDFs → text extracted with `pdftotext` where it is installed, PyPDF2 otherwise (first 8,000 characters)
-- Office files → their text (first 8,000 characters)
-- Text → inline in the context (first 8,000 characters)
+- PDFs → text extracted with `pdftotext` where it is installed, PyPDF2 otherwise, whole
+- Office files → their text, whole
+- Text → inline in the context, whole
+- A document that does not fit in the tab's model is not sent: the chat says how
+  much it takes and how much the model holds, and the message stays in the box.
+  A second Enter sends it all the same; a link takes the files off
 
 ## The notes editor: rich on screen, plain in the store — and honest about it
 

@@ -41,6 +41,7 @@ from typing import Dict, List, Set
 from hoplita_search import find_passages
 import requests
 import compact_ahead
+import attached
 import seat_lanes
 import turn_steps
 
@@ -151,11 +152,6 @@ def urgency_labels():
 
 
 
-_OFFICE_MIMES = {
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-}
 
 
 class RAGDocumentStore:
@@ -745,7 +741,7 @@ class ChatInput(QTextEdit):
         mimes = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
                  '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf',
                  '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv',
-                 **_OFFICE_MIMES}
+                 **attached.OFFICE}
         mime = mimes.get(ext)
         if not mime:
             return False
@@ -2072,7 +2068,6 @@ class ChatCtx:
 
 
 MACHINE_SAVE_KEEP = 1200
-WHOLE_TEXT = "text/plain; whole"
 TU_BACK_SAVED = 1500
 
 UI = {"bg": "#070c0d", "panel": "#0b1214", "panel2": "#0e171a",
@@ -15360,7 +15355,7 @@ enabled = true
             if not question:
                 raw = text.encode("utf-8")
                 self.entry.pending_files.append(
-                    ("what-it-ran.txt", base64.b64encode(raw).decode(), WHOLE_TEXT, len(raw)))
+                    ("what-it-ran.txt", base64.b64encode(raw).decode(), "text/plain", len(raw)))
                 self.entry._show_indicator()
                 self.entry.setFocus()
                 return
@@ -15489,6 +15484,9 @@ enabled = true
                 self._expand_qa_review(int(href.rsplit(":", 1)[1]), event)
             except ValueError:
                 return False
+            return True
+        if href.startswith("hoplita:files:drop:"):
+            self._documents_drop(href[len("hoplita:files:drop:"):])
             return True
         if href.startswith("hoplita:conv:keep:"):
             import conv_share as _cs
@@ -17819,9 +17817,9 @@ enabled = true
             self._run_queued_in_tab(tab_id, item)
 
     def _run_queued_in_tab(self, tab_id, item, shown=""):
-        msg, _pending = item
+        msg, files = item
         ctx = self._chat_ctxs.get(tab_id)
-        if ctx is None or not msg:
+        if ctx is None or not (msg or files):
             return
         _c = _canon_cmd(msg)
         if re.fullmatch(r"/[a-z]+", _c) or (
@@ -17833,22 +17831,23 @@ enabled = true
             self._append_html_to_tab(tab_id, self._background_event_line(msg))
         else:
             self._append_html_to_tab(tab_id, self._chat_frag(
-                shown or msg, "#0ea5e9", "👤 " + t("label.user")))
-        seats = seat_lanes.named(self, ctx, msg)
+                shown or (attached.line(msg, files) if files else msg), "#0ea5e9", "👤 " + t("label.user")))
+        seats = seat_lanes.named(self, ctx, msg) if not files else []
         if seats and not seat_lanes.shared(ctx):
             if not seat_lanes.start(self, tab_id, ctx, seats, msg):
                 ctx.msg_queue.insert(0, (msg, []))
             else:
                 self._drain_tab_queue(tab_id)
             return
-        ctx.history.append({"role": "user", "content": msg})
+        ctx.history.append({"role": "user", "content": attached.content(
+            msg or t("prompts.analyze_files"), files) if files else msg})
         if not (self._spawn_turn(tab_id, self._handle_table_message, msg, True)
                 if self._table_active(tab_id) else
                 self._spawn_turn(tab_id, self.call_normal_ai, msg)):
             if msg.startswith(BG_EVENT_PREFIX):
                 ctx.bg_pending[:0] = getattr(ctx, "bg_started", None) or []
             else:
-                ctx.msg_queue.insert(0, (msg, []))
+                ctx.msg_queue.insert(0, (msg, files))
                 self._update_queue_label()
 
     def _bg_tab_key(self, tab_id, ctx):
@@ -18420,6 +18419,69 @@ enabled = true
             ctx.ctx_measured = False
 
 
+    def _documents_first(self, files, msg):
+        if not attached.documents(files):
+            return False
+        tid, ctx = self._active_tab_id, self._view_ctx()
+        ids = [(f[0], f[1]) for f in files]
+        if getattr(ctx, "files_warned", None) == ids:
+            ctx.files_warned = None
+            return False
+        if getattr(ctx, "files_reading", None) == ids:
+            return True
+        measured = not getattr(ctx, "engine", "")
+        lim = self._context_limit(measured_only=True) if measured else 0
+        if attached.ready(files) and (lim or not measured or getattr(ctx, "files_read", None) == ids):
+            return not self._documents_fit(tid, ctx, files, ids, lim)
+        ctx.files_reading = ids
+        self.add_message(t("attach.reading", files=", ".join(f[0] for f in attached.documents(files))), "system")
+        remote = self._tab_runs_remotely(ctx)[1]
+        base, key, _m = (None, None, None) if remote else self._chat_base_endpoint()
+        url = self._tab_url(ctx)
+
+        def read():
+            attached.tokens(files)
+            return lim or (self._detect_context_length(base, key, url=url) if measured else 0)
+
+        def done(n):
+            ctx.files_reading, ctx.files_read = None, ids
+            here = self._active_tab_id == tid
+            text_ = self.entry.text().strip() if here else str(getattr(ctx, "draft", "") or "").strip()
+            held = self.entry.pending_files if here else getattr(ctx, "draft_files", None) or []
+            if self._tab_by_id(tid) is None or text_ != msg or [(f[0], f[1]) for f in held] != ids:
+                return
+            if not self._documents_fit(tid, ctx, files, ids, int(n or 0)):
+                return
+            if here:
+                ctx.files_warned = ids
+                self.send_message()
+                return
+            ctx.draft, ctx.draft_files = "", []
+            ctx.msg_queue.append((msg, files))
+            if not ctx.task_running:
+                self._drain_tab_queue(tid)
+        self._bg(read, done)
+        return True
+
+    def _documents_fit(self, tab_id, ctx, files, ids, limit):
+        n = attached.tokens(files)
+        if not limit or n + min(self._max_tokens(), limit // 4) <= limit:
+            return True
+        ctx.files_warned = ids
+        k = lambda x: f"{x / 1000:.0f}k" if x >= 1000 else str(x)
+        self.add_message(t("attach.too_big", files=", ".join(f[0] for f in attached.documents(files)),
+                           n=k(n), limit=k(limit)), "error", tab_id)
+        self._append_html_to_tab(tab_id, f'<a href="hoplita:files:drop:{tab_id}">{t("attach.drop")}</a>')
+        return False
+
+    def _documents_drop(self, tab_id):
+        ctx = self._chat_ctxs.get(tab_id)
+        if ctx is not None:
+            ctx.files_warned, ctx.draft_files = None, []
+        if tab_id == self._active_tab_id:
+            self.entry.clear_pending()
+            self.entry.setFocus()
+
     def send_message(self, _queued=None):
         if isinstance(_queued, (tuple, list)) and len(_queued) == 2:
             msg, pending = _queued
@@ -18435,6 +18497,9 @@ enabled = true
         if _to.get("kind") in ("green", "red") and pending and not msg.startswith("/") \
                 and (_to["kind"] == "red" or any(not str(f[2]).startswith("image/") for f in pending)):
             self.add_message(t("fed.session_no_files" if _to["kind"] == "red" else "fed.session_only_pictures"), "error")
+            return
+        if _queued is None and _to.get("kind") not in ("green", "red", "shared") \
+                and not msg.startswith("/") and self._documents_first(pending, msg):
             return
         if _queued is None and self._marks_waiting() and not msg.startswith("/"):
             _pics, _words = self.dashboard.marks.message()
@@ -18524,9 +18589,7 @@ enabled = true
             return
         display_msg = msg or ""
         if pending:
-            names = ", ".join(f[0] for f in pending)
-            total_kb = sum(f[3] for f in pending) / 1024
-            display_msg = f"📎 {len(pending)} file(s): {names} ({total_kb:.0f}KB)" + (f"\n{msg}" if msg else "")
+            display_msg = attached.line(msg, pending)
         self._chat_follow = True
         if _in_session:
             self._append_html_to_tab(active["id"], self._chat_frag(
@@ -18565,58 +18628,8 @@ enabled = true
             if not _is_cmd and not _seats:
                 self.conversation_history.append({"role": "user", "content": msg})
         else:
-            images_b64 = []
-            text_parts = []
-
-            for name, b64, fmime, _ in pending:
-                if fmime.startswith("image/"):
-                    images_b64.append((name, b64, fmime))
-                elif fmime in _OFFICE_MIMES.values():
-                    try:
-                        import hoplita_office as _ho
-                        import tempfile
-                        _ext = next(e for e, m in _OFFICE_MIMES.items() if m == fmime)
-                        with tempfile.NamedTemporaryFile(suffix=_ext, delete=False) as tmp:
-                            tmp.write(base64.b64decode(b64)); tmp_path = tmp.name
-                        try:
-                            _otext = _ho.plain_text(tmp_path, 8000)
-                        finally:
-                            os.unlink(tmp_path)
-                    except Exception as _e:
-                        _otext = f"(could not read: {_e})"
-                    text_parts.append(f"[{name}]\n{_otext}")
-                elif fmime == "application/pdf":
-                    try:
-                        raw = base64.b64decode(b64)
-                        import tempfile
-                        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-                            tmp.write(raw); tmp_path = tmp.name
-                        import hoplita_pdf
-                        _txt, _err = hoplita_pdf.plain_text(tmp_path, 8000)
-                        pdf_text = _txt if not _err else f"(could not extract text: {_err})"
-                        os.unlink(tmp_path)
-                    except:
-                        pdf_text = "(error reading PDF)"
-                    text_parts.append(f"[PDF: {name}]\n{pdf_text}")
-                else:
-                    try:
-                        _txt = base64.b64decode(b64).decode("utf-8", errors="replace")
-                        text_parts.append(f"[{name}]\n{_txt if fmime == WHOLE_TEXT else _txt[:8000]}")
-                    except:
-                        text_parts.append(f"[{name}] (error reading)")
-
-            prompt = msg or t("prompts.analyze_files")
-            if text_parts:
-                prompt = "\n\n".join(text_parts) + f"\n\n{prompt}"
-
-            if images_b64:
-                content = [{"type": "text", "text": prompt}]
-                for name, b64, fmime in images_b64:
-                    content.append({"type": "image_url",
-                                    "image_url": {"url": f"data:{fmime};base64,{b64}"}})
-                self.conversation_history.append({"role": "user", "content": content})
-            else:
-                self.conversation_history.append({"role": "user", "content": prompt})
+            self.conversation_history.append(
+                {"role": "user", "content": attached.content(msg or t("prompts.analyze_files"), pending)})
 
         _tab = self._active_tab_id
         _bare = re.fullmatch(r"[@/]([a-z]+)", msg.strip())
