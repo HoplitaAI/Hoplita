@@ -11,11 +11,9 @@ import kit
 import ran
 import turn_steps as TS
 from hoplita_i18n import t
-from tools_firewall import category_label
 from turn_view import _Detail
 
-INKS = {"do": kit.INK, "word": "#a9bcba", "join": kit.DIM, "write": kit.AMBER}
-LINES = 5
+LINES = 6
 
 
 def _tick(p, x, y, state):
@@ -49,12 +47,9 @@ class Rail(QWidget):
     def set(self, tree, every, on, ticked):
         self.on, self.ticked = on, ticked
         self.rows = [((), t("ran.everything"), every)]
-        for fam, cs, groups in tree:
-            self.rows.append(((fam,), t("ran.commands") if fam == ran.SHELL else category_label(fam), cs))
-            for g, gs, verbs in groups:
-                self.rows.append(((fam, g), g, gs))
-                if on[:2] == (fam, g):
-                    self.rows += [((fam, g, v), v, vs) for v, vs in verbs.items()]
+        for fam, cs, tools in tree:
+            self.rows.append(((fam,), fam, cs))
+            self.rows += [((fam, tool), tool, ts) for tool, ts in tools]
         self.setFixedHeight(len(self.rows) * self.ROW + 12)
         self.update()
 
@@ -126,27 +121,36 @@ class Runs(QWidget):
         self.at, self._over, self.empty = "", -1, ""
         self.f_do = kit.font(13, 600, mono=True)
         self.f_word = kit.font(13, mono=True)
+        self.em = max(1, QFontMetrics(self.f_word).horizontalAdvance("0"))
         self.f_small = kit.font(12)
         self.f_head = kit.font(13, 600)
         self.step = QFontMetrics(self.f_word).lineSpacing() + 3
 
-    @staticmethod
-    def told(c):
-        said = c.said
-        telling = [s for s in said if not s.quiet] or said
-        where = next((s.bits[1][1] for s in said if s.quiet and len(s.bits) > 1
-                      and s.bits[0][1] in ("cd", "pushd", "Set-Location")), "")
-        gone = len(said) - min(len(telling), LINES) - (1 if where and len(telling) < len(said) else 0)
-        return telling[:LINES], max(0, gone), where if len(telling) < len(said) else ""
+    def _wide(self):
+        return self.parentWidget().parentWidget().width() - 14
 
-    def _under(self, c):
-        out = []
-        if c.command:
-            _s, gone, where = self.told(c)
-            if where:
-                out.append(t("ran.in", folder=where))
-            if gone:
-                out.append(t("ran.left_out_one") if gone == 1 else t("ran.left_out", n=gone))
+    def lines(self, c):
+        cols = max(20, (self._wide() - self.X - 120) // self.em)
+        out, n, first = [], 0, max(8, cols - len(c.tool) - 2)
+        for ln in (c.command.strip("\n") or c.others()).split("\n"):
+            ln = ln.expandtabs(4).rstrip()
+            while True:
+                room = first if not n else cols
+                if len(ln) > room:
+                    at = ln.rfind(" ", 0, room) + 1
+                    room = at if at > room // 2 else room
+                if n < LINES:
+                    out.append(ln[:room])
+                n += 1
+                ln = ln[room:]
+                if not ln:
+                    break
+        return out, max(0, n - LINES)
+
+    def _under(self, c, left):
+        out = [t("ran.more_lines", n=left)] if left else []
+        if c.command and c.rest:
+            out.append(c.others())
         if c.who:
             out.append(c.who)
         if c.cut:
@@ -155,6 +159,7 @@ class Runs(QWidget):
 
     def set(self, calls, ticked):
         self.calls, self.ticked = calls, ticked
+        self.X = 140 if any(c.at for c in calls) else 84
         keys = {c.key for c in calls}
         for k in [k for k in self.open if k not in keys]:
             self._shut(k)
@@ -162,7 +167,7 @@ class Runs(QWidget):
 
     def lay(self):
         y, self.rows, asked, i, n = 4, [], None, 0, len(self.calls)
-        full = max(80, self.width() - self.X - 20)
+        full = max(80, self._wide() - self.X - 20)
         while i < n:
             c = self.calls[i]
             if c.asked != asked:
@@ -172,8 +177,8 @@ class Runs(QWidget):
                     j += 1
                 self.rows.append((y + 8, 30, None, self.calls[i:j]))
                 y += 40
-            h = 12 + self.step * (max(1, len(self.told(c)[0])) if c.command else 1)
-            h += 18 if self._under(c) else 0
+            said, left = self.lines(c)
+            h = 12 + self.step * len(said) + (18 if self._under(c, left) else 0)
             fs = self.open.get(c.key)
             if fs:
                 fy = y + h + 4
@@ -190,7 +195,7 @@ class Runs(QWidget):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
-        if ev.size().width() != ev.oldSize().width() and self.open:
+        if ev.size().width() != ev.oldSize().width():
             QTimer.singleShot(0, lambda: None if sip.isdeleted(self) else self.lay())
 
     def _shut(self, key):
@@ -289,14 +294,18 @@ class Runs(QWidget):
         p.setPen(QColor(kit.INK2 if c.ok else kit.RED))
         p.drawText(QRect(self.width() - ew - 14, y + 6, ew, self.step), Mid | Qt.AlignmentFlag.AlignRight, end)
         room, ty = self.width() - self.X - ew - 28, y + 6
-        if c.command:
-            for s in self.told(c)[0]:
-                self._bits(p, s.bits, self.X, ty, room)
-                ty += self.step
-        else:
-            self._bits(p, [("do", c.tool), ("word", c.line())], self.X, ty, room)
+        p.setFont(self.f_do)
+        p.setPen(QColor(kit.INK))
+        tw = QFontMetrics(self.f_do).horizontalAdvance(c.tool)
+        p.drawText(QRect(self.X, ty, tw + 2, self.step), Mid, c.tool)
+        said, left = self.lines(c)
+        p.setFont(self.f_word)
+        p.setPen(QColor(kit.TEXT))
+        for i, ln in enumerate(said):
+            x = self.X + (0 if i else tw + 2 * self.em)
+            p.drawText(QRect(x, ty, self.X + room - x, self.step), Mid, ln)
             ty += self.step
-        under = self._under(c)
+        under = self._under(c, left)
         if under:
             p.setFont(self.f_small)
             p.setPen(QColor(kit.INK2))
@@ -308,21 +317,6 @@ class Runs(QWidget):
             p.setPen(QColor(kit.INK2))
             for head, f in zip((t("tu.asked"), t("tu.came")), fs):
                 p.drawText(QRect(self.X, f.y() - 19, room, 18), Mid, head)
-
-    def _bits(self, p, bits, x, y, room):
-        Mid, end = Qt.AlignmentFlag.AlignVCenter, x + room
-        for kind, text in bits:
-            f = self.f_do if kind == "do" else self.f_word
-            fm = QFontMetrics(f)
-            w = fm.horizontalAdvance(text) if len(text) < 400 else room + 1
-            p.setFont(f)
-            p.setPen(QColor(INKS[kind]))
-            if x + w > end:
-                p.drawText(QRect(x, y, end - x + 2, self.step), Mid,
-                           fm.elidedText(text[:400], Qt.TextElideMode.ElideRight, end - x))
-                return
-            p.drawText(QRect(x, y, w + 2, self.step), Mid, text)
-            x += w + 8
 
 
 def _scroll(widget):
@@ -374,7 +368,7 @@ class RanView(QWidget):
         self.search.left.connect(self.closed.emit)
         self.search.down.connect(lambda: self.runs.setFocus())
         row.addWidget(self.search, 1)
-        self.only = kit.Choice(["all", "bad", "write", "ticked"])
+        self.only = kit.Choice(["all", "bad", "ticked"])
         self.only.setCurrentText("all")
         self.only.currentTextChanged.connect(self._filter)
         row.addWidget(self.only)
@@ -431,27 +425,22 @@ class RanView(QWidget):
             self.ticked.clear()
             self.search.clear()
             self.only.setCurrentText("all")
-            self.on = (ran.SHELL,) if any(c.command for c in calls) else ()
+            self.on = ()
         self.ticked &= {c.key for c in calls}
         self.tree = ran.tree(calls)
-        known = {()} | {(f,) for f, _c, _g in self.tree} | {(f, g) for f, _c, gs in self.tree for g, _x, _v in gs} \
-            | {(f, g, v) for f, _c, gs in self.tree for g, _x, vs in gs for v in vs}
+        known = {()} | {(f,) for f, _c, _t in self.tree} | {(f, x) for f, _c, ts in self.tree for x, _s in ts}
         while self.on not in known:
             self.on = self.on[:-1]
-        n, cmds, bad = len(calls), sum(bool(c.command) for c in calls), sum(not c.ok for c in calls)
-        self.numbers.setText(t("ran.numbers", n=n, commands=cmds) + (t("ran.numbers_bad", n=bad) if bad else ""))
+        bad = sum(not c.ok for c in calls)
+        self.numbers.setText(t("ran.numbers", n=len(calls)) + (t("ran.numbers_bad", n=bad) if bad else ""))
         self._filter()
         if fresh:
             self.scroll.verticalScrollBar().setValue(0)
 
     def _of(self, path):
-        for fam, cs, groups in self.tree:
+        for fam, cs, tools in self.tree:
             if path[:1] == (fam,):
-                if len(path) == 1:
-                    return cs
-                for g, gs, verbs in groups:
-                    if g == path[1]:
-                        return gs if len(path) == 2 else verbs.get(path[2], [])
+                return dict(tools).get(path[1], []) if len(path) == 2 else cs
         return self.calls
 
     def _filter(self, *_):
@@ -461,13 +450,11 @@ class RanView(QWidget):
         only = self.only.currentText()
         self.shown = [c for c in self._of(self.on)
                       if (not nums or c.n in nums) and (only != "bad" or not c.ok) and (only != "ticked" or c.key in self.ticked)
-                      and (only != "write" or any(b[0] == "write" for s in c.said for b in s.bits))
                       and (not words or all(w in f"{c.tool} {c.whole()} {c.back}".lower() for w in words))]
         self.runs.empty = t("ran.none") if self.calls else t("ran.nothing")
         self.rail.set(self.tree, self.calls, self.on, self.ticked)
         self.runs.set(self.shown, self.ticked)
-        self.only.set_names({"all": t("ran.f_all"), "bad": t("ran.f_bad"), "write": t("ran.f_write"),
-                             "ticked": t("ran.f_ticked", n=len(self.ticked))})
+        self.only.set_names({"all": t("ran.f_all"), "bad": t("ran.f_bad"), "ticked": t("ran.f_ticked", n=len(self.ticked))})
         self._count()
 
     def _pick(self, path):
@@ -478,10 +465,9 @@ class RanView(QWidget):
     def go_to(self, rid):
         c = next((c for c in self.shown if c.rid == rid), None)
         if c is not None:
-            y = next(y for y, _h, x, _cs in self.runs.rows if x is c)
             self.runs.at = c.key
-            QTimer.singleShot(0, lambda: None if sip.isdeleted(self) else
-                              self.scroll.verticalScrollBar().setValue(max(0, y - 48)))
+            QTimer.singleShot(0, lambda: None if sip.isdeleted(self) else self.scroll.verticalScrollBar().setValue(
+                max(0, next((y for y, _h, x, _cs in self.runs.rows if x is not None and x.key == c.key), 0) - 48)))
 
     def _toggle(self, calls):
         keys = {c.key for c in calls}

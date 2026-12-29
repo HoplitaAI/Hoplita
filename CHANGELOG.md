@@ -3,7 +3,7 @@
 ## Changelog — December 2026
 
 **What it ran**
-- **New**: every command and tool of a conversation on one page, by program and by family, each command taken apart so it can be read. Search them, tick a family or single ones, copy them, or have another model evaluate them in a tab of its own with no tools. The button is beside the chat, and it works with conversations of other days. See [WINDOW.md](docs/WINDOW.md#what-it-ran).
+- **New**: every call of a conversation on one page, by family of tool (`terminal_*`, `git_*`, `fed_*`), just as it was made. Search them, tick a family or single ones, copy them, or have another model analyze them in a tab of its own with no tools. The button is beside the chat, and it works with conversations of other days. See [WINDOW.md](docs/WINDOW.md#what-it-ran).
 - **Fixed**: a turn's panel and its saved copy kept only the beginning of a long command run by a sub-agent or by the server. They keep it whole.
 - **Fixed**: with several tabs at work, a saved conversation lost the steps of its older turns: the sixty kept were the newest of all the tabs, not of each.
 

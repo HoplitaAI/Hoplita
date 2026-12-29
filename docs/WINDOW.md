@@ -158,24 +158,22 @@ side the same work in theirs.
 
 ## What it ran
 
-A turn can run hundreds of commands, and most are pipes and `echo`s that nobody
-can follow in a log. **What it ran** puts all those of a conversation on one page.
+A turn can make hundreds of calls, too many to follow in a log. **What it ran**
+puts all those of a conversation on one page.
 It opens with the button beside the chat, from a turn's panel, and from the menu
 of the tab. It works backwards too: open a conversation of another day from
 **History** and its page is there.
 
-- **By family, on the left**: the commands first, by program (`git` 206), and a
-  program by what it was told to do (`log` 41, `push` 1). A command that runs
-  several programs stands under each one, also those inside `$(…)`, `bash -c`,
-  `ssh` or `xargs`. The other tools follow, by their family.
-- **Taken apart, to be read**: each statement on its line, the programs in bold,
-  the folder it worked in underneath. What only prints or waits is left out and
-  counted (*2 minor steps not shown*). A click opens the command as it was,
-  and what came back.
-- **Sift**: search inside the commands and their results, or see only those that
-  failed, or that write a file with `>`.
-- **Tick** a family, a turn or single commands, and at the foot: **Copy** them as
-  text, or **Evaluate with…** one of your models. It opens a tab where that model
+- **By family, on the left**: the family is the beginning of the tool's name
+  (`terminal_*`, `git_*`, `fed_*`), with how many calls it has and its tools
+  under it (`terminal_type` 99, `terminal_screen` 22). A tool alone in its family
+  goes by its own name.
+- **Just as they were made**: each call is its tool and what it was given, with
+  nothing taken out. A click opens it whole, with what came back.
+- **Sift**: search inside the calls and their results, or see only those that
+  failed.
+- **Tick** a family, a tool, a turn or single calls, and at the foot: **Copy** them as
+  text, or **Analyze with…** one of your models. It opens a tab where that model
   gets them whole, with what you had asked, the project's folder and the tab's
   fence, and answers the question you left written. That tab has no tools:
   nothing written in a command or in a result can make the judge do anything.
