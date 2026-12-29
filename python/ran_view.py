@@ -4,7 +4,7 @@ import time
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen
-from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLineEdit, QMenu, QScrollArea, QVBoxLayout,
+from PyQt6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLineEdit, QMenu, QScrollArea, QVBoxLayout,
                              QWidget)
 
 import kit
@@ -342,8 +342,8 @@ class RanView(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"QWidget {{ background:transparent; }} #ranView {{ background:{kit.PANEL}; }}")
         self.models = models
-        self.calls, self.shown, self.ticked, self.on = [], [], set(), ()
-        self.tab = ""
+        self.every, self.calls, self.shown, self.ticked, self.on = [], [], [], set(), ()
+        self.tab, self.turn = "", 0
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 12, 6, 8)
         lay.setSpacing(8)
@@ -361,6 +361,16 @@ class RanView(QWidget):
         head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
         head.addSpacing(4)
         lay.addLayout(head)
+        self.turns = QComboBox()
+        self.turns.setMinimumWidth(10)
+        self.turns.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.turns.setMinimumContentsLength(20)
+        self.turns.setMaxVisibleItems(20)
+        self.turns.activated.connect(lambda i: self.show_turn(self.turns.itemData(i)))
+        tr = QHBoxLayout()
+        tr.addWidget(self.turns, 1)
+        tr.addSpacing(10)
+        lay.addLayout(tr)
         row = QHBoxLayout()
         row.setSpacing(10)
         self.search = kit.SearchField(t("ran.search"))
@@ -392,13 +402,14 @@ class RanView(QWidget):
         f = QVBoxLayout(foot)
         f.setContentsMargins(0, 10, 10, 2)
         f.setSpacing(8)
-        self.question = QLineEdit(t("ran.question"))
+        self.question = QLineEdit()
+        self.question.textChanged.connect(self._count)
+        self.question.returnPressed.connect(self._ask)
         self.question.setFixedHeight(36)
         self.question.setPlaceholderText(t("ran.question_hint"))
         self.question.setStyleSheet(
             f"QLineEdit {{ background:{kit.RAISED}; color:{kit.INK}; border:1px solid {kit.LINE2}; "
             f"border-radius:9px; padding:0 10px; font-size:13px; }} QLineEdit:focus {{ border-color:{kit.ACC}; }}")
-        self.question.setCursorPosition(0)
         f.addWidget(self.question)
         k = QHBoxLayout()
         k.setSpacing(8)
@@ -417,22 +428,52 @@ class RanView(QWidget):
         f.addLayout(k)
         lay.addWidget(foot)
 
-    def show_calls(self, tab, heading, calls):
-        fresh = tab != self.tab
-        self.tab, self.calls = tab, calls
+    LAST = -1
+
+    def show_calls(self, tab, heading, calls, turn=0):
+        self.every = calls
         self.heading.setText(heading)
+        got = ran.turns(calls)
+        known = [k for k, _cs in got]
+        if tab != self.tab:
+            self.tab, turn = tab, turn or self.LAST
+        if turn == self.LAST:
+            turn = known[-1] if known else 0
+        elif turn:
+            turn = turn if turn in known else next((c.turn for c in calls if c.rid == turn), turn)
+        elif self.turn is None or self.turn in known:
+            turn = self.turn
+        else:
+            turn = known[-1] if known else 0
+        self.turns.clear()
+        for k, cs in reversed(got):
+            at = next((c.at for c in cs if c.at), None)
+            when = time.strftime("%d/%m %H:%M  ·  ", time.localtime(at)) if at else ""
+            asked = next((" ".join(c.asked.split()) for c in cs if c.asked), "") or t("ran.before")
+            self.turns.addItem(when + t("ran.turn_calls", n=len(cs)) + "  ·  " + asked[:160], k)
+        if len(got) > 1:
+            self.turns.addItem(t("ran.whole", n=len(calls)), None)
+        self.show_turn(turn)
+
+    def show_turn(self, turn):
+        fresh = turn != self.turn
+        self.turn = turn
+        self.calls = self.every if turn is None else [c for c in self.every if c.turn == turn]
+        i = next((i for i in range(self.turns.count()) if self.turns.itemData(i) == turn), -1)
+        self.turns.setCurrentIndex(i)
+        self.turns.setVisible(self.turns.count() > 0)
         if fresh:
             self.ticked.clear()
             self.search.clear()
             self.only.setCurrentText("all")
             self.on = ()
-        self.ticked &= {c.key for c in calls}
-        self.tree = ran.tree(calls)
+        self.ticked &= {c.key for c in self.calls}
+        self.tree = ran.tree(self.calls)
         known = {()} | {(f,) for f, _c, _t in self.tree} | {(f, x) for f, _c, ts in self.tree for x, _s in ts}
         while self.on not in known:
             self.on = self.on[:-1]
-        bad = sum(not c.ok for c in calls)
-        self.numbers.setText(t("ran.numbers", n=len(calls)) + (t("ran.numbers_bad", n=bad) if bad else ""))
+        bad = sum(not c.ok for c in self.calls)
+        self.numbers.setText(t("ran.numbers", n=len(self.calls)) + (t("ran.numbers_bad", n=bad) if bad else ""))
         self._filter()
         if fresh:
             self.scroll.verticalScrollBar().setValue(0)
@@ -462,13 +503,6 @@ class RanView(QWidget):
         self._filter()
         self.scroll.verticalScrollBar().setValue(0)
 
-    def go_to(self, rid):
-        c = next((c for c in self.shown if c.rid == rid), None)
-        if c is not None:
-            self.runs.at = c.key
-            QTimer.singleShot(0, lambda: None if sip.isdeleted(self) else self.scroll.verticalScrollBar().setValue(
-                max(0, next((y for y, _h, x, _cs in self.runs.rows if x is not None and x.key == c.key), 0) - 48)))
-
     def _toggle(self, calls):
         keys = {c.key for c in calls}
         if keys <= self.ticked:
@@ -484,7 +518,7 @@ class RanView(QWidget):
             self._count()
 
     def chosen(self):
-        return [c for c in self.calls if c.key in self.ticked] or self.shown
+        return [c for c in self.calls if c.key in self.ticked]
 
     def text(self):
         heads = {k: t("ran.t_" + k) for k in ("asked", "by", "failed", "cut", "more", "came")}
@@ -495,10 +529,9 @@ class RanView(QWidget):
         n = len(self.chosen())
         size = len(self.text()) // 4 if n else 0
         size = f"{size / 1000:.0f}k" if size >= 9500 else f"{size / 1000:.1f}k" if size >= 1000 else str(size)
-        self.count.setText((t("ran.ticked", n=n) if self.ticked else t("ran.shown", n=n))
-                           + "  ·  " + t("ran.tokens", n=size))
+        self.count.setText(t("ran.ticked", n=n) + "  ·  " + t("ran.tokens", n=size) if n else t("ran.tick_some"))
         self.copy_button.setEnabled(bool(n))
-        self.ask_button.setEnabled(bool(n))
+        self.ask_button.setEnabled(bool(n and self.question.text().strip()))
 
     def _reveal(self):
         for y, h, c, _cs in self.runs.rows:
@@ -515,6 +548,8 @@ class RanView(QWidget):
         QTimer.singleShot(1500, lambda: None if sip.isdeleted(self) else self.copy_button.setText(t("ran.copy")))
 
     def _ask(self):
+        if not self.ask_button.isEnabled():
+            return
         menu = QMenu(self)
         for name, model in self.models():
             menu.addAction(f"{name}  ·  {model}" if model and model != name else name).triggered.connect(
@@ -523,8 +558,9 @@ class RanView(QWidget):
 
     def ask(self, name):
         calls = self.chosen()
-        if calls:
-            self.evaluate.emit(self.text(), self.question.text().strip() or t("ran.question"), len(calls), name)
+        question = self.question.text().strip()
+        if calls and question:
+            self.evaluate.emit(self.text(), question, len(calls), name)
 
     def keyPressEvent(self, ev):
         if ev.key() == Qt.Key.Key_Escape:

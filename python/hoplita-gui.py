@@ -15308,18 +15308,16 @@ enabled = true
             self._ran_wait.setInterval(800)
             self._ran_wait.timeout.connect(self._ran_fill)
             self.tabs.currentChanged.connect(self._ran_left)
-        self._ran_fill(self._active_tab_id)
+        self._ran_fill(self._active_tab_id, rid or self.ran_view.LAST)
         if self.tabs.indexOf(self.ran_view) < 0:
             self.tabs.insertTab(1, self.ran_view, t("ran.open"))
             self.nav.as_page(self.ran_view, self._chat_page_widget)
         self.tabs.setCurrentWidget(self.ran_view)
-        if rid:
-            self.ran_view.go_to(rid)
 
-    def _ran_fill(self, tab_id=""):
+    def _ran_fill(self, tab_id="", turn=0):
         tab_id = tab_id or self.ran_view.tab
         self.ran_view.show_calls(tab_id, t("ran.heading", title=(self._tab_by_id(tab_id) or {}).get("title") or ""),
-                                 self._ran_calls(tab_id))
+                                 self._ran_calls(tab_id), turn)
 
     def _ran_poke(self, tab_id):
         v = self.ran_view
@@ -15339,13 +15337,6 @@ enabled = true
     def _ran_evaluate(self, text, question, n, model):
         src = self._chat_ctxs.get(self.ran_view.tab)
         title = (self._tab_by_id(self.ran_view.tab) or {}).get("title") or ""
-        fence = getattr(src, "fence", None)
-        import hoplita_fence
-        facts = [t("ran.e_project", folder=src.code_project)] if getattr(src, "code_project", "") else []
-        if fence:
-            facts.append(t("ran.e_fence", folders=", ".join(hoplita_fence.with_project(
-                fence, getattr(src, "code_project", "") or "").get("write") or [])))
-
         def tools():
             r = requests.get(f"{self._mcp_url}/firewall", timeout=10).json()
             return list(r.get("all_tools") or [])
@@ -15361,8 +15352,7 @@ enabled = true
             ctx.local_only = bool(getattr(src, "local_only", False))
             self._nav_to_chat()
             self._switch_chat_tab(tid)
-            msg = "\n".join(["[File what-it-ran.txt]", t("ran.e_intro", n=n), *facts, "", text]) \
-                + "\n\n---\n\n" + question
+            msg = f"[File what-it-ran.txt]\n{text}\n\n---\n\n{question}"
             self._run_queued_in_tab(tid, (msg, []), shown=t("ran.e_shown", question=question, n=n, title=title))
         self._bg(tools, go)
 

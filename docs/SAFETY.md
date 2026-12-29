@@ -104,7 +104,7 @@ commands».
 
 ### Going over what was run
 
-[**What it ran**](WINDOW.md#what-it-ran) lists every call of a conversation, by
+[**What it ran**](WINDOW.md#what-it-ran) lists every call of a turn, by
 family of tool, and hands the ones you tick to another model to judge: whether any was
 dangerous, sent data out, or went beyond what you asked.
 

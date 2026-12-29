@@ -159,7 +159,8 @@ side the same work in theirs.
 ## What it ran
 
 A turn can make hundreds of calls, too many to follow in a log. **What it ran**
-puts all those of a conversation on one page.
+puts the turn's on one page: the turn you open it from, else the last one. The
+list at the top goes to another turn, or to the whole conversation.
 It opens with the button beside the chat, from a turn's panel, and from the menu
 of the tab. It works backwards too: open a conversation of another day from
 **History** and its page is there.
@@ -173,9 +174,10 @@ of the tab. It works backwards too: open a conversation of another day from
 - **Sift**: search inside the calls and their results, or see only those that
   failed.
 - **Tick** a family, a tool, a turn or single calls, and at the foot: **Copy** them as
-  text, or **Analyze with…** one of your models. It opens a tab where that model
-  gets them whole, with what you had asked, the project's folder and the tab's
-  fence, and answers the question you left written. That tab has no tools:
+  text, or write your question and **Analyze with…** one of your models. It
+  opens a tab where that model gets those calls, whole, and your question as you
+  wrote it. Ask what you want: what was dangerous, wrong, inefficient. That tab
+  has no tools:
   nothing written in a command or in a result can make the judge do anything.
 
 Each call keeps its number, so *[98]* in the answer is found by searching `[98]`.

@@ -10,7 +10,7 @@ BACK_KEPT = 1500
 
 class Call:
     __slots__ = ("tool", "args", "command", "back", "ok", "at", "dur", "who", "asked", "cut",
-                 "key", "rid", "n", "family", "rest")
+                 "key", "rid", "n", "family", "rest", "turn")
 
     def __init__(self, tool, args, **k):
         self.tool, self.args = tool, args
@@ -18,7 +18,7 @@ class Call:
         self.command = _text(args[k0]) if k0 else ""
         self.rest = {k: v for k, v in args.items() if k != k0 and v not in ("", None, [], {})}
         self.back = self.who = self.asked = self.key = ""
-        self.ok, self.at, self.dur, self.cut, self.rid, self.n = True, None, None, False, 0, 0
+        self.ok, self.at, self.dur, self.cut, self.rid, self.n, self.turn = True, None, None, False, 0, 0, 0
         for n, v in k.items():
             setattr(self, n, v)
         self.family = family_of(tool)
@@ -62,13 +62,14 @@ def _unwrap(tool, args):
 
 
 def _from_history(history, said):
-    out, by_id, asked = [], {}, ""
+    out, by_id, asked, turn = [], {}, "", 0
     for m in history or []:
         if not isinstance(m, dict):
             continue
         role = m.get("role")
         if role == "user":
-            asked = said(m) or asked
+            new = said(m)
+            asked, turn = new or asked, turn - bool(new)
         elif role == "assistant":
             for tc in m.get("tool_calls") or []:
                 fn = (tc or {}).get("function") or {}
@@ -76,7 +77,7 @@ def _from_history(history, said):
                 args = raw if isinstance(raw, dict) else TS._loads(str(raw or "")) or {}
                 if not isinstance(args, dict):
                     args = {"": str(raw)}
-                c = Call(*_unwrap(str(fn.get("name") or "?"), args), asked=asked)
+                c = Call(*_unwrap(str(fn.get("name") or "?"), args), asked=asked, turn=turn)
                 out.append(c)
                 by_id[tc.get("id")] = c
         elif role == "tool":
@@ -188,14 +189,33 @@ def gather(history, records, said):
     newest = next((x for x in (said(m) for m in reversed(history or [])
                                if isinstance(m, dict) and m.get("role") == "user") if x), "")
     ended = max((i for i, c in enumerate(out) if c.asked), default=-1)
-    asked, times = "", Counter()
+    own = {}
+    for c in whole:
+        if c.rid:
+            own.setdefault(c.turn, c.rid)
+    now = min((c.turn for c in whole), default=0) - 1
+    asked, turn, times = "", 0, Counter()
     for i, c in enumerate(out):
         c.asked = asked = c.asked or of.get(c.rid) or (asked if c.who else "") or (
             newest if i > ended and (whole or not c.cut) else "")
+        if c.turn:
+            c.turn = own.get(c.turn, c.turn)
+        elif c.who and turn:
+            c.turn = turn
+        else:
+            c.turn = c.rid or now
+        turn = c.turn
         k = (c.tool, c.command or json.dumps(c.args, sort_keys=True, default=str)[:400], c.who)
         times[k] += 1
         c.key, c.n = f"{hash(k)}:{times[k]}", i + 1
     return out
+
+
+def turns(calls):
+    out = {}
+    for c in calls:
+        out.setdefault(c.turn, []).append(c)
+    return list(out.items())
 
 
 def tree(calls):
