@@ -71,9 +71,10 @@ class RemoteServer:
 
     def __init__(self, name, url, api_key="", transports=("http",),
                  load_auth=None, save_auth=None, on_sign_in=None, on_ready=None,
-                 http_auth=None):
+                 http_auth=None, insecure=False):
         self.name, self.url, self.api_key = name, url, api_key or ""
         self.http_auth = http_auth
+        self.insecure = bool(insecure) and url.startswith("https://")
         self.transports = tuple(transports)
         self._load_auth = load_auth or (lambda: "")
         self._save_auth = save_auth or (lambda s: None)
@@ -115,6 +116,17 @@ class RemoteServer:
                 self.state, self.error = "failed", f"{type(e).__name__}: {e}"
         finally:
             self._ready.set()
+
+    def _unchecked(self):
+        if not self.insecure:
+            return {}
+        import httpx
+        from urllib.parse import urlparse
+        return {"mounts": {f"https://{urlparse(self.url).netloc.rpartition('@')[2]}":
+                           httpx.AsyncHTTPTransport(verify=False)}}
+
+    def _client(self, headers=None, timeout=None, auth=None):
+        return _headed_client(headers, timeout, auth, self._unchecked())
 
     def _auth(self):
         if self.http_auth is not None:
@@ -199,10 +211,11 @@ class RemoteServer:
                     if self.modern is None:
                         self.modern = await self._speaks_2026(headers)
                     cm = streamablehttp_client(self.url, headers=headers, auth=self._auth(),
-                                               httpx_client_factory=_headed_client)
+                                               httpx_client_factory=self._client)
                 else:
                     from mcp.client.sse import sse_client
-                    cm = sse_client(self.url, headers=headers, auth=self._auth())
+                    cm = sse_client(self.url, headers=headers, auth=self._auth(),
+                                    httpx_client_factory=self._client)
                 async with cm as streams:
                     async with ClientSession(streams[0], streams[1]) as s:
                         await asyncio.wait_for(s.initialize(), SIGN_IN_TIMEOUT)
@@ -243,7 +256,8 @@ class RemoteServer:
                                    "Accept": "application/json, text/event-stream"},
                  **_request_headers(body))
         try:
-            async with httpx.AsyncClient(timeout=15, auth=self.http_auth) as c:
+            async with httpx.AsyncClient(timeout=15, auth=self.http_auth,
+                                         **self._unchecked()) as c:
                 r = await c.post(self.url, json=body, headers=h)
             ok = r.status_code == 200 and b'"result"' in r.content
         except Exception:
@@ -254,7 +268,7 @@ class RemoteServer:
     async def _legacy_post(self, headers):
         import httpx
         h = dict(headers or {}, **{"Content-Type": "application/json"})
-        async with httpx.AsyncClient(timeout=30) as c:
+        async with httpx.AsyncClient(timeout=30, **self._unchecked()) as c:
             def msg(i, m, p=None):
                 return {"jsonrpc": "2.0", "id": i, "method": m, **({"params": p} if p else {})}
             r = await c.post(self.url, json=msg(1, "initialize", {
@@ -335,7 +349,7 @@ class RemoteServer:
     async def _call(self, tool, arguments):
         if self._legacy:
             import httpx
-            async with httpx.AsyncClient(timeout=120) as c:
+            async with httpx.AsyncClient(timeout=120, **self._unchecked()) as c:
                 r = await c.post(self.url, headers=self._headers, json={
                     "jsonrpc": "2.0", "id": int(time.time() * 1000), "method": "tools/call",
                     "params": {"name": tool, "arguments": arguments}})
@@ -384,6 +398,7 @@ class RemoteServer:
     def status(self):
         return {"state": self.state, "transport": self.transport,
                 "tools": len(self.tools or []), "error": self.error,
+                "insecure": self.insecure,
                 "sign_in_url": self.sign_in_url if self.state == "sign_in" else ""}
 
 
@@ -444,7 +459,7 @@ def _request_headers(body):
     return h
 
 
-def _headed_client(headers=None, timeout=None, auth=None):
+def _headed_client(headers=None, timeout=None, auth=None, more=None):
     from mcp.shared._httpx_utils import create_mcp_http_client
 
     async def _hook(request):
@@ -456,7 +471,12 @@ def _headed_client(headers=None, timeout=None, auth=None):
             for k, v in _request_headers(body).items():
                 request.headers[k] = v
 
-    c = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+    if more:
+        import httpx
+        c = httpx.AsyncClient(headers=headers, auth=auth, follow_redirects=True,
+                              timeout=timeout or httpx.Timeout(30, read=300), **more)
+    else:
+        c = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
     c.event_hooks.setdefault("request", []).append(_hook)
     return c
 

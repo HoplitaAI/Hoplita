@@ -1822,6 +1822,9 @@ class SettingsPage(QWidget):
         one.addWidget(self._mcp_new_name, 2)
         one.addWidget(self._mcp_new_value, 5)
         two.addWidget(self._mcp_new_key, 1)
+        self._mcp_new_insecure = QCheckBox(self._t("cfg.mcp_insecure"))
+        self._mcp_new_insecure.setToolTip(self._t("cfg.mcp_insecure_tip"))
+        two.addWidget(self._mcp_new_insecure)
         two.addWidget(go)
         own = kit.button(self._t("cfg.mcp_own_client"), "quiet", px=28)
         nv.addWidget(own, 0, Qt.AlignmentFlag.AlignLeft)
@@ -2060,6 +2063,8 @@ class SettingsPage(QWidget):
             state, txt = self._mcp_state_text(info)
             if info.get("own_client"):
                 txt += " · " + self._t("cfg.mcp_own_client_tag")
+            if info.get("insecure"):
+                txt += " · " + self._t("cfg.mcp_insecure_tag")
             side = QWidget()
             h = QHBoxLayout(side)
             h.setContentsMargins(0, 0, 0, 0)
@@ -2091,7 +2096,8 @@ class SettingsPage(QWidget):
         self._mcp_msg.setText(self._t("cfg.mcp_connecting", name=name))
         body = {"name": name, "value": value, "key": self._mcp_new_key.text(),
                 "client_id": self._mcp_new_cid.text().strip(),
-                "client_secret": self._mcp_new_csecret.text().strip()}
+                "client_secret": self._mcp_new_csecret.text().strip(),
+                "insecure": self._mcp_new_insecure.isChecked()}
         self._run(lambda: self._mcp_api("/agent/mcp_ext/save", body, timeout=90),
                   lambda r: self._mcp_added(r, name, value))
 
@@ -2107,6 +2113,11 @@ class SettingsPage(QWidget):
                          else "http:" + value)
         except Exception:
             pass
+        if r.get("bad_certificate"):
+            self._mcp_msg.setText(self._t("cfg.mcp_bad_certificate", name=name))
+            self._mcp_refresh()
+            return
+        self._mcp_new_insecure.setChecked(False)
         for f in (self._mcp_new_name, self._mcp_new_value, self._mcp_new_key, self._mcp_new_cid,
                   self._mcp_new_csecret):
             f.clear()
@@ -2130,7 +2141,7 @@ class SettingsPage(QWidget):
             pass
         sec = self._kv_sections.get("MCP_SERVERS") or {}
         for row in list(sec.get("rows") or []):
-            if row["k"].text().strip().lower() in (name, f"{name}_key"):
+            if row["k"].text().strip().lower() in (name, f"{name}_key", f"{name}_insecure"):
                 row["w"].setParent(None)
                 sec["rows"].remove(row)
         self._mcp_refresh()

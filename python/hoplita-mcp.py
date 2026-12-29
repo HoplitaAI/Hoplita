@@ -14003,6 +14003,8 @@ def _connect_remote_mcp(name, value, api_key):
     url = value.split(":", 1)[1]
     srv = _rm.RemoteServer(
         name, url, api_key=api_key,
+        insecure=CONFIG.get("MCP_SERVERS", f"{name}_insecure", fallback="").strip().lower()
+        in ("true", "yes", "on", "1"),
         transports=("http",) if value.startswith("http:") else ("http", "sse", "post"),
         load_auth=lambda n=name: _remote_auth_load(n),
         save_auth=lambda v, n=name: _remote_auth_save(n, v),
@@ -14366,6 +14368,10 @@ def _ext_mcp_status():
         if rem is not None:
             out[k].update(state=rem.state, transport=rem.transport, error=rem.error,
                           sign_in=rem.state == "sign_in")
+            if rem.insecure:
+                out[k]["insecure"] = True
+            elif "CERTIFICATE_VERIFY_FAILED" in rem.error:
+                out[k]["bad_certificate"] = True
             try:
                 if json.loads(_remote_auth_load(k) or "{}").get("fixed_client"):
                     out[k]["own_client"] = True
@@ -19742,6 +19748,7 @@ class McpExtSaveReq(BaseModel):
     key: str = ""
     client_id: str = ""
     client_secret: str = ""
+    insecure: bool = False
 
 
 @app.post("/agent/mcp_ext/save")
@@ -19760,6 +19767,10 @@ def agent_mcp_ext_save(req: McpExtSaveReq):
     changes = [{"section": "MCP_SERVERS", "key": name, "value": value}]
     if req.key.strip():
         changes.append({"section": "MCP_SERVERS", "key": f"{name}_key", "value": req.key.strip()})
+    if req.insecure and value.startswith(("http:https://", "sse:https://")):
+        changes.append({"section": "MCP_SERVERS", "key": f"{name}_insecure", "value": "true"})
+    elif CONFIG and CONFIG.has_option("MCP_SERVERS", f"{name}_insecure"):
+        changes.append({"section": "MCP_SERVERS", "key": f"{name}_insecure", "delete": True})
     if req.client_id.strip():
         import hoplita_mcp_remote as _rm
         _remote_auth_save(name, json.dumps({
@@ -19778,8 +19789,9 @@ def agent_mcp_ext_save(req: McpExtSaveReq):
 def agent_mcp_ext_remove(req: McpExtReq):
     name = (req.name or "").strip().lower()
     changes = [{"section": "MCP_SERVERS", "key": name, "delete": True}]
-    if CONFIG and CONFIG.has_option("MCP_SERVERS", f"{name}_key"):
-        changes.append({"section": "MCP_SERVERS", "key": f"{name}_key", "delete": True})
+    for own in (f"{name}_key", f"{name}_insecure"):
+        if CONFIG and CONFIG.has_option("MCP_SERVERS", own):
+            changes.append({"section": "MCP_SERVERS", "key": own, "delete": True})
     out = tool_edit_my_config(changes=changes, by_person=True)
     _remote_auth_save(name, "")
     return {"ok": not out.get("error"), "error": out.get("error", "")}

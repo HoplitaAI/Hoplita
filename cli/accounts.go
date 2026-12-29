@@ -185,6 +185,8 @@ func mcpCommand(cfg Config, arg string, readLine func() string) {
 		for _, p := range parts[3:] {
 			if p == "--client" {
 				own = true
+			} else if p == "--insecure" {
+				payload["insecure"] = true
 			} else {
 				payload["key"] = p
 			}
@@ -283,6 +285,9 @@ func mcpShow(cfg Config) {
 			}
 		}
 		line := fmt.Sprintf("  %-16s %-10s %s tools", k, state, mStr(s, "tools"))
+		if s["insecure"] == true {
+			line += " · " + tr("cfg.mcp_insecure_tag")
+		}
 		if s["sign_in"] == true {
 			line += " · " + tr("cli.mcp_needs_signin", "name", k)
 		} else if e := mStr(s, "error"); e != "" {
