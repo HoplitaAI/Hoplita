@@ -988,7 +988,6 @@ class ShrinkRow(QWidget):
 
 
 class WorkerSignals(QObject):
-    message = pyqtSignal(str, str)
     wb_open = pyqtSignal(str, str)
     canvas_painted = pyqtSignal(str)
     told = pyqtSignal(str, str)
@@ -2347,7 +2346,6 @@ class ChatAssistantWindow(QMainWindow):
         self._is_max = False
 
         self.signals = WorkerSignals()
-        self.signals.message.connect(self._on_thread_message)
         self.signals.wb_open.connect(self._on_wb_open)
         self.signals.canvas_painted.connect(self._on_canvas_painted)
         self.signals.message_tab.connect(self._on_thread_message_tab)
@@ -3938,7 +3936,7 @@ class ChatAssistantWindow(QMainWindow):
         if busy:
             said.append(t("fence.terminal_behind", names=", ".join(term.label(e) for e in busy)))
         if said:
-            self._append_html_to_tab(tab_id, self._chat_frag("\n".join(said), "#a9b6b5", t("label.system")))
+            self.tell("\n".join(said), "fence")
 
     def _tool_shut(self, name, ctx):
         from tool_families import shut
@@ -4310,9 +4308,6 @@ class ChatAssistantWindow(QMainWindow):
             self.cron_manager, self._execute_cron_instruction, self.signals)
         self.cron_scheduler.start()
 
-
-    def _on_thread_message(self, text, sender):
-        self.add_message(text, sender)
 
     def _on_thread_message_tab(self, text, sender, tab_id):
         self.add_message(text, sender, tab_id or None)
@@ -13335,10 +13330,9 @@ enabled = true
                 _args["name"] = _name
             ok, r, _ = self._mcp_try("code_index", _args, timeout=60)
             if ok and isinstance(r, dict) and r.get("memory_born"):
-                self.signals.message.emit(
+                self.tell(
                     t("code.project_born",
-                      name=_name or os.path.basename(p.rstrip("/\\")) or p),
-                    "system")
+                      name=_name or os.path.basename(p.rstrip("/\\")) or p))
         threading.Thread(target=_knock, daemon=True,
                          name="code-open-knock").start()
         _git_said = self._code_offer_git(p)
@@ -17275,10 +17269,9 @@ enabled = true
                                {"project_name": project_name, "handle": handle})
             ok = not (isinstance(r, str) and r.startswith("❌")) and (
                 not isinstance(r, dict) or not r.get("error"))
-            self.signals.message.emit(
+            self.tell(
                 (t("fed.shared_ok", folder=project_name, handle=handle) if ok
-                 else t("fed.shared_err", folder=project_name)),
-                "system" if ok else "error")
+                 else t("fed.shared_err", folder=project_name)))
         threading.Thread(target=worker, daemon=True, name="fed-share-proj").start()
 
     def _do_publish_folder(self, folder_name):
@@ -17287,11 +17280,10 @@ enabled = true
                                     {"folder_name": folder_name})
             ok = isinstance(r, dict) and r.get("ok")
             err = (r or {}).get("error") if isinstance(r, dict) else str(r)
-            self.signals.message.emit(
+            self.tell(
                 (t("fed.published_ok", folder=folder_name) if ok
                  else t("fed.published_err", folder=folder_name,
-                        e=str(err)[:120])),
-                "system" if ok else "error")
+                        e=str(err)[:120])))
         threading.Thread(target=worker, daemon=True, name="fed-publish").start()
 
     def _do_share_folder(self, handle, folder_name):
@@ -17300,10 +17292,9 @@ enabled = true
                                   {"handle": handle, "folder_name": folder_name})
             self._mcp_call("fed_folder_push", {"folder_name": folder_name})
             ok = not (isinstance(link, str) and link.startswith("❌"))
-            self.signals.message.emit(
+            self.tell(
                 (t("fed.shared_ok", folder=folder_name, handle=handle) if ok
-                 else t("fed.shared_err", folder=folder_name)),
-                "system" if ok else "error")
+                 else t("fed.shared_err", folder=folder_name)))
         threading.Thread(target=worker, daemon=True, name="fed-share").start()
 
     def add_note_from_ui(self):
