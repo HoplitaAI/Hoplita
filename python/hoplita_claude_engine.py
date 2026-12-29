@@ -2,10 +2,13 @@ import asyncio
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
+
+import hoplita_fence
 
 SDK_PACKAGE = "claude-agent-sdk"
 
@@ -290,10 +293,29 @@ def _mcp_server(S, tools):
     return S.create_sdk_mcp_server(MCP_SERVER, tools=[wrap(*t) for t in tools])
 
 
+def _fenced(fence, name, args, cwd):
+    if name.startswith("mcp__"):
+        return "", None
+    if args.get("isolation") == "worktree" or name == "EnterWorktree":
+        return "This tab is fenced: a worktree made here would be outside its folders. Work in the project's folder.", None
+    if isinstance(args.get("command"), str):
+        shell = shutil.which("bash") or "/bin/sh"
+        return "", dict(args, command=shlex.join(hoplita_fence.run_argv(fence, args["command"], shell)))
+    if name in ("Edit", "MultiEdit", "Write", "NotebookEdit"):
+        path = os.path.join(cwd or os.path.expanduser("~"), os.path.expanduser(
+            str(args.get("file_path") or args.get("notebook_path") or "")))
+        if hoplita_fence.writes_outside(fence, path):
+            return f"{path} is outside this tab's fence. {hoplita_fence.describe(fence)}", None
+    return "", None
+
+
 def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None,
-             system_append="", model="", tools=None, after_tool=None):
+             system_append="", model="", tools=None, after_tool=None, fence_of=None):
     if not sdk_available():
         return {"error": "the Claude Code SDK is not installed"}
+    fence_of = fence_of or (lambda: None)
+    if hoplita_fence.refusal(fence_of()):
+        return {"error": hoplita_fence.refusal(fence_of())}
     import claude_agent_sdk as S
     _windowless_spawn()
 
@@ -313,6 +335,16 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                            "permissionDecision": "deny",
                                            "permissionDecisionReason": why}}
+        fence, args = fence_of(), (inp or {}).get("tool_input") or {}
+        if fence:
+            why, new = _fenced(fence, (inp or {}).get("tool_name", ""), args, (inp or {}).get("cwd") or cwd)
+            if why:
+                return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                               "permissionDecision": "deny",
+                                               "permissionDecisionReason": why}}
+            if new:
+                return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                               "permissionDecision": "allow", "updatedInput": new}}
         return {}
 
     async def post_tool(inp, _tool_use_id, _ctx):
@@ -336,6 +368,15 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
     opts = dict(cwd=(cwd or os.path.expanduser("~")), can_use_tool=can_use,
                 hooks={"PreToolUse": [S.HookMatcher(matcher=None, hooks=[pre_tool])]},
                 permission_mode="default", client_app="hoplita")
+    if fence_of():
+        opts["setting_sources"] = ["user"]
+        opts["env"] = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": os.devnull,
+                       "GIT_CONFIG_KEY_1": "core.fsmonitor", "GIT_CONFIG_VALUE_1": "false"}
+        try:
+            with open(os.path.join(cwd or "", "CLAUDE.md"), encoding="utf-8", errors="replace") as fh:
+                system_append = "\n\n".join(x for x in ("[CLAUDE.md of this project]\n" + fh.read(), system_append) if x)
+        except OSError:
+            pass
     if after_tool is not None:
         for _ev in ("PostToolUse", "PostToolUseFailure"):
             opts["hooks"][_ev] = [S.HookMatcher(matcher=None, hooks=[post_tool])]

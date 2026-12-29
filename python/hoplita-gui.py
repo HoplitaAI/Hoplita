@@ -3890,6 +3890,8 @@ class ChatAssistantWindow(QMainWindow):
         if not dlg.exec():
             return
         self._set_tab_fence(tab_id, dlg.fence())
+        if getattr(ctx, "job_id", ""):
+            self.cron_manager.update_job(ctx.job_id, fence=dlg.fence())
 
     def _set_tab_fence(self, tab_id, fence):
         ctx = self._chat_ctxs.get(tab_id)
@@ -9726,6 +9728,8 @@ enabled = true
             _tab["title"] = ctx.title = name
         ctx.job_id = job.get("id") or ""
         ctx.job_name = name
+        if job.get("fence"):
+            self._set_tab_fence(tid, job["fence"])
         instr = job.get("instruction") or ""
         if instr.startswith(self._ALERT_MARK):
             instr = instr[len(self._ALERT_MARK):]
@@ -21887,6 +21891,9 @@ enabled = true
         self.cron_own_tab_check = QCheckBox(t("cron.own_tab"))
         self.cron_own_tab_check.setToolTip(t("cron.own_tab_tip"))
         fl.addWidget(self.cron_own_tab_check)
+        self.cron_fence_check = QCheckBox(t("fence.on_job"))
+        self.cron_fence_check.hide()
+        fl.addWidget(self.cron_fence_check)
 
         def _name(text, _w=max(self.fontMetrics().horizontalAdvance(t(k)) for k in (
                 "cron.target", "cron.model", "cron.ctx_attach")) + 10):
@@ -22061,7 +22068,9 @@ enabled = true
                       weekdays=weekdays, tgt=tgt, model=model,
                       own_tab=(tgt == "local"
                                and self.cron_own_tab_check.isChecked()),
-                      editing=self._editing_cron_job_id)
+                      editing=self._editing_cron_job_id,
+                      unfence=(not self.cron_fence_check.isHidden()
+                               and not self.cron_fence_check.isChecked()))
 
         combo = getattr(self, "cron_ctx_combo", None)
         sid = (combo.currentData() if combo is not None else "") or ""
@@ -22113,7 +22122,7 @@ enabled = true
                 interval_minutes=interval, fixed_datetime=fixed_dt,
                 daily_times=daily_times, weekdays=weekdays, target=tgt,
                 model=f.get("model", ""), context=cctx,
-                own_tab=bool(f.get("own_tab")))
+                own_tab=bool(f.get("own_tab")), **({"fence": None} if f.get("unfence") else {}))
             self.add_message(t("cron.job_updated", name=name), "system")
         else:
             self.cron_manager.add_job(name, instr, stype, interval, fixed_dt,
@@ -22142,6 +22151,7 @@ enabled = true
         self.cron_type_combo.setCurrentIndex(max(0, self.cron_type_combo.findData("interval")))
         self.cron_alert_check.setChecked(True)
         self.cron_own_tab_check.setChecked(False)
+        self.cron_fence_check.hide()
         self._populate_cron_targets()
         if getattr(self, "cron_target_combo", None):
             self.cron_target_combo.setCurrentIndex(0)
@@ -22164,6 +22174,8 @@ enabled = true
             instr = instr[len("__ALERT_ON_COMPLETE__\n"):]
         self.cron_alert_check.setChecked(has_alert)
         self.cron_own_tab_check.setChecked(bool(job.get("own_tab")))
+        self.cron_fence_check.setVisible(bool(job.get("fence")))
+        self.cron_fence_check.setChecked(True)
         self.cron_instruction_text.setPlainText(instr)
         self.cron_type_combo.setCurrentIndex(
             max(0, self.cron_type_combo.findData(job.get("schedule_type", "interval"))))
@@ -22454,6 +22466,7 @@ enabled = true
             self._current_instruction = instruction
             _ctx_run = self._turn_ctx()
             _ctx_run.turn_tools_used = 0
+            _ctx_run.fence = job.get("fence") or None
             result = self.call_chat_with_tools(
                 msgs, model_name=(job.get("model") or "").strip() or None)
             if _live_uuid and getattr(_ctx_run, "turn_tools_used", 0) == 0 \

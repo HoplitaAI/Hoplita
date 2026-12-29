@@ -11,6 +11,13 @@
 - **New**: with other models in a conversation (`/add`), `@name` no longer waits for the others. Give one a long job and go on with another: each works in parallel and signs its answer when it has it, knowing who else is at work and on what. Write to a busy one and it reads it on the way; its button in the strip stops only that one. See [TEAM.md](docs/TEAM.md).
 - **Fixed**: in a tab you were not looking at, a message queued for the models of the conversation was answered by the tab's own model alone.
 
+**What works for a fenced tab is fenced**
+- **Fixed**: a sub-task given to Claude Code from a fenced tab, and a Claude Code tab with a fence, ran their commands unfenced. They are sealed, and write only in the tab's folders.
+- **Fixed**: a hook written in the repository by a fenced command ran unfenced when HOPLITA's own git committed or made a worktree. HOPLITA's git and code checkers are sealed with the tab's fence when they work on its folders.
+- **Fixed**: a fenced command could ask HOPLITA's own server to run something for it, outside the fence. It is refused (Linux; not checked yet on macOS).
+- **Fixed**: a cron job made by a fenced tab ran unfenced. It keeps the tab's fence; its form shows it and lifts it.
+- **Fixed**: a fenced tab's file tools could write HOPLITA's settings and program. They cannot. See [SAFETY.md](docs/SAFETY.md#the-fence-of-a-tabs-commands).
+
 **The fence and git**
 - **Fixed**: in a fenced tab, git could not commit, branch or switch when the project was a part of a repository or a worktree of it (what a second tab on the same repository gets): the repository itself was outside. It is inside now, and the fence's window names it.
 - **Fixed**: the terminals of a fenced tab could not write in the tab's project, only its commands could. They can, and when the tab's project changes, those with nothing running get a new shell for it, in the folder they were in.

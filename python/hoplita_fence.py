@@ -1,6 +1,8 @@
+import contextlib
 import ctypes
 import os
 import sys
+import threading
 
 _SYS_CREATE_RULESET, _SYS_ADD_RULE, _SYS_RESTRICT_SELF = 444, 445, 446
 _CREATE_RULESET_VERSION = 1
@@ -244,7 +246,99 @@ def preexec(fence):
         except Exception as e:
             os.write(2, f"HOPLITA fence: the command was not run: {e}\n".encode())
             os._exit(126)
+    _fn.fenced = True
     return _fn
+
+
+
+def _touches(fence, argv, cwd):
+    own = [os.path.realpath(os.path.expanduser(p)) for p in fence.get("write") or []]
+    for a in [cwd] + (list(argv) if isinstance(argv, (list, tuple)) else []):
+        try:
+            a = os.fsdecode(a) if a else ""
+        except TypeError:
+            continue
+        if os.path.isabs(a) and _inside(a, own):
+            return True
+    return False
+
+
+def seal_children(fence_of):
+    import subprocess
+    start = subprocess.Popen.__init__
+
+    def init(self, args, *a, **k):
+        fence = None if getattr(_LIFTED, "on", False) else fence_of()
+        if fence and not getattr(k.get("preexec_fn"), "fenced", False) and not (
+                isinstance(args, (list, tuple)) and args and args[0] == SEATBELT) \
+                and _touches(fence, args, k.get("cwd")):
+            why = refusal(fence)
+            if why:
+                raise OSError(why)
+            if sys.platform == "darwin":
+                if k.pop("shell", False):
+                    args = ["/bin/sh", "-c", args]
+                args = sealed_argv(fence, [args] if isinstance(args, str) else args)
+            else:
+                k.pop("start_new_session", None)
+                k["preexec_fn"] = preexec(fence)
+        start(self, args, *a, **k)
+
+    subprocess.Popen.__init__ = init
+
+
+def run_argv(fence, command, shell="/bin/bash"):
+    import json
+    return [sys.executable, "-I", os.path.abspath(__file__), json.dumps(fence), shell, command]
+
+
+
+def _marked(pid):
+    with open(f"/proc/{pid}/status", encoding="ascii", errors="replace") as fh:
+        return any(ln.startswith("NoNewPrivs:") and ln.split()[1] == "1" for ln in fh)
+
+
+def _socket_of(peer_port, port):
+    for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(name, encoding="ascii") as fh:
+                next(fh)
+                for ln in fh:
+                    p = ln.split()
+                    if int(p[1].rsplit(":", 1)[1], 16) == peer_port and int(p[2].rsplit(":", 1)[1], 16) == port:
+                        return p[9]
+        except (OSError, StopIteration, ValueError, IndexError):
+            continue
+    return ""
+
+
+_ASKED = {}
+
+
+def asked_from_inside(peer_port, port):
+    try:
+        if not sys.platform.startswith("linux") or _marked("self"):
+            return False
+        inode = _socket_of(peer_port, port)
+        if not inode or inode == "0":
+            return False
+        if inode in _ASKED:
+            return _ASKED[inode]
+        link, got = f"socket:[{inode}]", False
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                if any(os.readlink(f"/proc/{pid}/fd/{fd}") == link for fd in os.listdir(f"/proc/{pid}/fd")) \
+                        and _marked(pid):
+                    got = True
+                    break
+            except OSError:
+                continue
+        if len(_ASKED) > 500:
+            _ASKED.clear()
+        _ASKED[inode] = got
+        return got
+    except OSError:
+        return False
 
 
 def refusal(fence):
@@ -283,6 +377,22 @@ class FenceRefused(PermissionError):
     pass
 
 
+_LIFTED = threading.local()
+
+
+@contextlib.contextmanager
+def lifted():
+    was, _LIFTED.on = getattr(_LIFTED, "on", False), True
+    try:
+        yield
+    finally:
+        _LIFTED.on = was
+
+
+def writes_outside(fence, path):
+    return bool(fence) and not _inside(path, [os.path.realpath(p) for p in write_paths(fence)])
+
+
 def _inside(path, allowed):
     if isinstance(path, int) or path is None:
         return True
@@ -293,10 +403,22 @@ def _inside(path, allowed):
     return any(p == a or p.startswith(a.rstrip("/") + "/") for a in allowed)
 
 
+_PROGRAM = (".py", ".pth", ".so", ".sh", ".cmd", ".bat", ".ps1", ".ini")
+
+
+def _state_of_ours(path, own):
+    try:
+        p = os.path.realpath(os.fsdecode(path))
+    except Exception:
+        return False
+    return any(p.startswith(o.rstrip("/") + "/") and not p.lower().endswith(_PROGRAM)
+               and p[len(o.rstrip("/")) + 1:].split("/")[0] not in ("venv", "lang", "python") for o in own)
+
+
 def guard(fence_of, own=()):
     import tempfile
-    import threading
     busy = threading.local()
+    own = [os.path.realpath(os.path.expanduser(o)) for o in own if o]
     tmp = tempfile.gettempdir()
 
     def hook(event, args):
@@ -313,7 +435,7 @@ def guard(fence_of, own=()):
             idx = _EVENTS_TWO[event]
         else:
             return
-        if getattr(busy, "on", False):
+        if getattr(busy, "on", False) or getattr(_LIFTED, "on", False):
             return
         busy.on = True
         try:
@@ -323,14 +445,13 @@ def guard(fence_of, own=()):
                 fence = None
             if not fence:
                 return
-            key = (tuple(fence.get("write") or ()), tuple(own))
+            key = tuple(fence.get("write") or ())
             allowed = _PATHS_CACHE.get(key)
             if allowed is None:
-                allowed = [os.path.realpath(p) for p in write_paths(fence, tmp) + [
-                    os.path.abspath(os.path.expanduser(o)) for o in own if o]]
+                allowed = [os.path.realpath(p) for p in write_paths(fence, tmp)]
                 _PATHS_CACHE[key] = allowed
             for i in idx:
-                if i < len(args) and not _inside(args[i], allowed):
+                if i < len(args) and not _inside(args[i], allowed) and not _state_of_ours(args[i], own):
                     raise FenceRefused(
                         f"{os.fsdecode(args[i])} is outside this tab's fence: its commands and "
                         f"tools write only in " + "".join(f"{p}, " for p in fence.get("write") or [])
@@ -338,3 +459,21 @@ def guard(fence_of, own=()):
         finally:
             busy.on = False
     return hook
+
+
+if __name__ == "__main__":
+    import json
+    _fence, _shell, _command = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
+    for _k in [k for k in os.environ if k.startswith("GIT_CONFIG_")]:
+        del os.environ[_k]
+    _argv = [_shell, "-c", _command]
+    if refusal(_fence):
+        sys.exit(refusal(_fence))
+    if sys.platform == "darwin":
+        _argv = sealed_argv(_fence, _argv)
+    else:
+        try:
+            seal(_fence)
+        except Exception as _e:
+            sys.exit(f"HOPLITA fence: the command was not run: {_e}")
+    os.execv(_argv[0], _argv)

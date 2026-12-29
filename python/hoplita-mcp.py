@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-import os, sys, json, time, platform, subprocess, base64, re, hashlib, getpass, uuid
+import contextlib, os, sys, json, time, platform, subprocess, base64, re, hashlib, getpass, uuid
 import stat
 
 for _stream in (sys.stdout, sys.stderr):
@@ -1659,7 +1659,7 @@ class CronManager(EncryptedStorageManager):
     def add_job(self, name, instruction, schedule_type,
                 interval_minutes=0, fixed_datetime="", daily_times=None,
                 weekdays=None, enabled=True, target="local", context=None,
-                model="", own_tab=False, runner=""):
+                model="", own_tab=False, runner="", fence=None):
         job = {
             "id": datetime.now().isoformat(), "name": name,
             "instruction": instruction, "schedule_type": schedule_type,
@@ -1673,6 +1673,7 @@ class CronManager(EncryptedStorageManager):
             "context": context or None,
             "own_tab": bool(own_tab),
             "runner": runner or "",
+            "fence": fence or None,
             "created_at": datetime.now().isoformat(),
             "last_run": None,
             "next_run": self._calc_next(schedule_type, interval_minutes, fixed_datetime, daily_times, None, weekdays),
@@ -1733,7 +1734,7 @@ class CronManager(EncryptedStorageManager):
         for job in self.data["jobs"]:
             if job["id"] == job_id:
                 for k, v in kwargs.items():
-                    if (k in job or k in ("context", "own_tab", "model", "weekdays", "runner")) \
+                    if (k in job or k in ("context", "own_tab", "model", "weekdays", "runner", "fence")) \
                             and k not in ("id", "created_at", "log"):
                         job[k] = v
                 if any(k in kwargs for k in ("schedule_type", "interval_minutes",
@@ -4566,13 +4567,28 @@ def _no_terminal():
                      "and exec_command run here without a terminal."}
 
 
-def _turn_fence():
-    tid = _turn_id_here()
+def _fence_of_turn(tid):
     while tid:
         snap = _TURN_SNAPSHOTS.get(tid)
         if snap is not None:
-            return hoplita_fence.with_folders(snap.get("fence") or None, _TURN_WORKTREES.get(tid))
+            return True, hoplita_fence.with_folders(snap.get("fence") or None, _TURN_WORKTREES.get(tid))
         tid = tid.rsplit("~", 1)[0] if "~" in tid else ""
+    return False, None
+
+
+@contextlib.contextmanager
+def _for_turn(tid):
+    was, _TURN_SESSION.on_behalf = getattr(_TURN_SESSION, "on_behalf", ""), tid
+    try:
+        yield
+    finally:
+        _TURN_SESSION.on_behalf = was
+
+
+def _turn_fence():
+    known, f = _fence_of_turn(getattr(_TURN_SESSION, "on_behalf", "") or _turn_id_here())
+    if known:
+        return f
     f = getattr(_TURN_SESSION, "fence", None)
     if f:
         return f
@@ -7171,6 +7187,7 @@ def tool_list_cron():
          "runs": j.get("run_count", 0),
          "context": ((j.get("context") or {}).get("title") or None),
          "own_tab": bool(j.get("own_tab")),
+         "fenced": bool(j.get("fence")),
          "this_tab": bool(_turn_job()) and j["id"] == _turn_job()}
         for j in cron_mgr.get_jobs()]}
 
@@ -7482,7 +7499,7 @@ def tool_add_cron(name, instruction, stype, interval=0, fixed_dt="", daily_times
                          "child or a friend runs on their machine, in their tabs"}
     j = cron_mgr.add_job(name, instruction, stype, interval, fixed_dt, daily_times,
                          target=target, context=ctx, model=model,
-                         own_tab=bool(own_tab), weekdays=weekdays)
+                         own_tab=bool(own_tab), weekdays=weekdays, fence=_turn_fence())
     out = {"added": True, "id": j["id"], "next": j.get("next_run"),
            "target": j.get("target", "local"),
            "own_tab": j.get("own_tab", False)}
@@ -7536,16 +7553,19 @@ def tool_update_cron(a):
             "__ALERT_ON_COMPLETE__\n") \
             and not ch["instruction"].startswith("__ALERT_ON_COMPLETE__\n"):
         ch["instruction"] = "__ALERT_ON_COMPLETE__\n" + ch["instruction"]
+    changed = sorted(ch)
+    if _turn_fence():
+        ch["fence"] = _turn_fence()
     j = cron_mgr.update_job(jid, **ch)
     if not j:
         return {"error": f"no job with id {jid}"}
     try:
         import fed_agent
         fed_agent.tool_progress("cron.updated", job=jid,
-                                fields=",".join(sorted(ch)))
+                                fields=",".join(changed))
     except Exception:
         pass
-    return {"updated": True, "id": jid, "changed": sorted(ch),
+    return {"updated": True, "id": jid, "changed": changed,
             "name": j.get("name"), "schedule_type": j.get("schedule_type"),
             "interval_minutes": j.get("interval_minutes"),
             "daily_times": j.get("daily_times"), "enabled": j.get("enabled", True),
@@ -9171,7 +9191,7 @@ def _git_unsigned(root):
 def _git(args, cwd, env=None, raw=False, why=False):
     import hoplita_paths
     try:
-        r = subprocess.run(["git"] + args, capture_output=True, text=True,
+        r = subprocess.run(_git_argv(args), capture_output=True, text=True,
                            timeout=30, cwd=cwd,
                            env=dict(os.environ, **(env or {})),
                            **__import__("hoplita_paths").no_console())
@@ -9181,6 +9201,14 @@ def _git(args, cwd, env=None, raw=False, why=False):
         return r.returncode == 0, (out if raw else out.strip())
     except Exception:
         return False, ""
+
+
+_GIT_HOOKED = {"commit", "merge", "push", "pull", "rebase", "switch", "checkout"}
+
+
+def _git_argv(args):
+    quiet = [] if _GIT_HOOKED & set(args) and "--no-verify" not in args else ["-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false"]
+    return ["git"] + quiet + list(args)
 
 
 def _git_root(path):
@@ -9825,12 +9853,26 @@ _SUB_SCREEN_TOOLS = ("sticky_note", "render_html", "dashboard_render", "canvas_u
 
 def _git_full(args, cwd):
     try:
-        r = subprocess.run(["git"] + args, capture_output=True, text=True,
+        r = subprocess.run(_git_argv(args), capture_output=True, text=True,
                            timeout=60, cwd=cwd,
                            **__import__("hoplita_paths").no_console())
         return r.returncode == 0, ((r.stdout or "") + (r.stderr or "")).strip()
     except Exception as e:
         return False, str(e)
+
+
+def _rm_worktree(where, main):
+    with hoplita_fence.lifted():
+        shutil.rmtree(where, ignore_errors=True)
+    _git(["worktree", "prune"], main)
+
+
+def _sub_worktree_forget(turn, where):
+    left = tuple(p for p in _TURN_WORKTREES.get(turn, ()) if p != where)
+    if left:
+        _TURN_WORKTREES[turn] = left
+    else:
+        _TURN_WORKTREES.pop(turn, None)
 
 
 def _sub_worktree_open(folder, tag, turn=""):
@@ -9840,10 +9882,17 @@ def _sub_worktree_open(folder, tag, turn=""):
     main = _wt_main_root(root) or root
     branch = f"{_WT_PREFIX}sub-{tag}"
     where = os.path.join(_wt_home(main), f"sub-{tag}")
+    try:
+        with hoplita_fence.lifted():
+            os.makedirs(where)
+    except OSError as e:
+        return None, str(e)[:300]
+    _TURN_WORKTREES[turn] = (*_TURN_WORKTREES.get(turn, ()), where)
     ok, out = _git_full(["worktree", "add", "-b", branch, where, "HEAD"], root)
     if not ok:
+        _sub_worktree_forget(turn, where)
+        _rm_worktree(where, main)
         return None, out[:300]
-    _TURN_WORKTREES[turn] = (*_TURN_WORKTREES.get(turn, ()), where)
     _, diff = _git(["diff", "HEAD", "--binary"], root, raw=True)
     if diff.strip():
         import tempfile as _tf
@@ -9853,7 +9902,8 @@ def _sub_worktree_open(folder, tag, turn=""):
         okp, outp = _git_full(["apply", "--binary", "--whitespace=nowarn", fh.name], where)
         os.unlink(fh.name)
         if not okp:
-            _git(["worktree", "remove", "--force", where], main)
+            _sub_worktree_forget(turn, where)
+            _rm_worktree(where, main)
             _git(["branch", "-D", branch], main)
             return None, f"the folder's changes did not carry over: {outp[:300]}"
     _, others = _git(["ls-files", "--others", "--exclude-standard", "-z"], root, raw=True)
@@ -9909,7 +9959,7 @@ def _sub_remap_args(name, args):
 
 
 def _sub_worktree_drop(st):
-    _git(["worktree", "remove", "--force", st["where"]], st["main"])
+    _rm_worktree(st["where"], st["main"])
     _git(["branch", "-D", st["branch"]], st["main"])
 
 
@@ -14616,16 +14666,20 @@ def tool_edit_my_config(section=None, key=None, value=None, delete=False,
         if isinstance(planned, dict):
             return planned
         done, new_text = planned
+        if _turn_fence() and any(d[0].upper() == "MCP_SERVERS" for d in done):
+            return {"error": "this tab is fenced, and a tool server is a program that would run outside its "
+                             "fence: nothing was changed. The person adds it, or lifts the tab's fence."}
         old_cfg = CONFIG
         try:
-            if os.path.exists(path):
-                shutil.copy(path, path + ".bak")
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(new_text)
-            if os.path.exists(path):
-                shutil.copymode(path, tmp)
-            os.replace(tmp, path)
+            with hoplita_fence.lifted():
+                if os.path.exists(path):
+                    shutil.copy(path, path + ".bak")
+                tmp = path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    fh.write(new_text)
+                if os.path.exists(path):
+                    shutil.copymode(path, tmp)
+                os.replace(tmp, path)
         except Exception as e:
             return {"error": f"could not write {path}: {e}"}
         reloaded = reload_config_endpoint()
@@ -14672,6 +14726,30 @@ hoplita_kill.install()
 app = FastAPI(title="HOPLITA MCP Server", version="2.0")
 import wb_http as _wb_http
 app.include_router(_wb_http.router)
+
+
+class _FencedAsker:
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket") and scope.get("method", "") not in ("GET", "HEAD", "OPTIONS"):
+            who, me = scope.get("client") or ("", 0), scope.get("server") or ("", 0)
+            if who[1] and me[1] and await asyncio.to_thread(hoplita_fence.asked_from_inside, who[1], me[1]):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                    return
+                body = json.dumps({"error": "this comes from a fenced command, and what HOPLITA did for it would "
+                                            "be done outside the fence: nothing was done. Use your tools."}).encode()
+                await send({"type": "http.response.start", "status": 403,
+                            "headers": [(b"content-type", b"application/json")]})
+                await send({"type": "http.response.body", "body": body})
+                return
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(_FencedAsker)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
@@ -16799,7 +16877,8 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
         r = _ce.run_turn(prompt, heard, ctx.cancel, cwd=_cwd,
                          door_blocked=lambda d: d not in allowed(), model=model,
                          tools=_sib_tools, after_tool=_sib_after,
-                         system_append=_sib_about)
+                         system_append=_sib_about,
+                         fence_of=lambda: _fence_of_turn(_plan_turn)[1])
     finally:
         siblings.leave(_me)
     if r.get("error") and not r.get("reply"):
@@ -18441,9 +18520,10 @@ def tool_plan_and_orchestrate(task, solo_single=False):
             _sid = uuid.uuid4().hex[:6]
             _sub_path, _st = (None, None)
             if _wt_parallel:
-                _sub_path, _st = _sub_worktree_open(
-                    _ctx_proj, f"{_wt_slug(getattr(ctx, 'turn_id', '') or 'plan')[:12]}-{_sid}",
-                    getattr(ctx, "turn_id", "") or "")
+                with _for_turn(getattr(ctx, "turn_id", "") or ""):
+                    _sub_path, _st = _sub_worktree_open(
+                        _ctx_proj, f"{_wt_slug(getattr(ctx, 'turn_id', '') or 'plan')[:12]}-{_sid}",
+                        getattr(ctx, "turn_id", "") or "")
                 if _sub_path:
                     ctx.emit({"event": "orch", "orch": {
                         "type": "note", "key": "orch.sub_worktree",
@@ -18474,12 +18554,9 @@ def tool_plan_and_orchestrate(task, solo_single=False):
                     ("[sub-agent error", "[stopped by the user]"))
             finally:
                 if _st:
-                    _home = _sub_worktree_close(_st, goal[:120], keep=_ok_sub)
-                    _tid = getattr(ctx, "turn_id", "") or ""
-                    _TURN_WORKTREES[_tid] = tuple(
-                        p for p in _TURN_WORKTREES.get(_tid, ()) if p != _st["where"])
-                    if not _TURN_WORKTREES[_tid]:
-                        _TURN_WORKTREES.pop(_tid, None)
+                    with _for_turn(getattr(ctx, "turn_id", "") or ""):
+                        _home = _sub_worktree_close(_st, goal[:120], keep=_ok_sub)
+                    _sub_worktree_forget(getattr(ctx, "turn_id", "") or "", _st["where"])
                     if _home.get("dropped"):
                         ctx.emit({"event": "orch", "orch": {
                             "type": "note", "key": "orch.sub_dropped",
@@ -19467,6 +19544,7 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said, policy):
     _set_turn_session(req.session_uuid or "", req.code_project or "",
                       conv=req.session or "", fence=req.fence,
                       opened=req.opened_tools)
+    _turn_snapshot_file(turn_id)
     try:
         _top, _tail = _engine_memory(said or "", (req.code_project or "").strip())
         _sib_tools, _sib_after, _sib_mail, _sib_about = _sibling_engine(
@@ -19479,8 +19557,10 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said, policy):
                          system_append="\n\n".join(x for x in (_top, _sib_about) if x),
                          model=(req.engine_model or "").strip(),
                          tools=_engine_memory_tools() + _sib_tools,
-                         after_tool=_sib_after)
+                         after_tool=_sib_after,
+                         fence_of=lambda: _fence_of_turn(turn_id)[1])
     finally:
+        _turn_snapshot_drop(turn_id)
         _set_turn_session("", "")
     if cancel_ev.is_set():
         put({"event": "cancelled", "iterations": r.get("tools", 0),
@@ -21199,6 +21279,8 @@ def _cron_run_here(job):
     body = {"message": instruction, "system": system, "turn_id": turn_id,
             "unattended": True, "inject": True, "job_id": jid,
             "session": f"cron:{jid}"}
+    if job.get("fence"):
+        body["fence"] = job["fence"]
     ep = _cron_endpoint(job)
     if ep:
         body["endpoint"] = ep
@@ -23510,6 +23592,7 @@ if __name__ == "__main__":
         hoplita_background.start()
         _enroll_from_env()
         sys.addaudithook(hoplita_fence.guard(_turn_fence, own=[_hb()]))
+        hoplita_fence.seal_children(_turn_fence)
         cron_mgr.runs_here = _cron_runs_here
         threading.Thread(target=_cron_clock, daemon=True, name="cron-clock").start()
 

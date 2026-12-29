@@ -70,7 +70,7 @@ of its own and the network on, and also a tab in which you open the shell when
 the general firewall closes it. Each tab's menu changes it or takes it off.
 When it cannot be done as you open the shell (the machine cannot fence, or
 something runs in one of the tab's terminals, which fencing would end) the
-chat says so. Claude Code tabs run their own commands and are not fenced.
+chat says so.
 
 From then on `run_command`, `exec_command`, the command of a background job
 and the shells of the tab's terminals are sealed by the kernel before they
@@ -93,9 +93,26 @@ they are held to the same folders by a check of HOPLITA's own, an audit hook
 every file write of the MCP passes through. That one is not the kernel's: a
 library writing from C does not pass it.
 
-**What it does not reach**: another machine you `ssh` to, and a program that
-was already running outside the fence and takes orders, such as a `tmux`
-server or the session's `systemd`: what it is asked to do, it does unfenced.
+**What works for the tab wears the fence too**: the sub-agents of its plans, on
+your models or on Claude Code; a Claude Code tab (its commands are sealed and its
+file tools write only inside; hooks and settings the project carries for Claude
+Code are not run); the cron jobs it makes, whose form shows the fence and lifts it;
+and the git and code checkers HOPLITA runs on its folders, because a hook or a
+build script there is a file a fenced command can write. The worktrees of a plan's
+sub-tasks are made by HOPLITA beside the project (`<name>.worktrees/sub-…`) and
+removed when their work comes home. A fenced tab cannot add a tool server to
+HOPLITA's settings, nor write its program. On Linux, a fenced command that asks
+HOPLITA's own server to do something is refused; on macOS that is not checked yet.
+
+**What it does not reach**:
+
+- a program that was already running outside the fence and takes orders, such as
+  a `tmux` server, the session's `systemd` or Docker: what it is asked to do, it
+  does unfenced;
+- another machine you `ssh` to, a child you ask, and the desktop hands, which use
+  the programs on your screen: close those tools in the tab if you do not want them;
+- what you run yourself later in the project's folder: a hook, a makefile or a
+  script written there runs as you.
 
 The fence is saved with the conversation and travels with each turn. The tab's
 menu reads *🔒 This tab's commands are fenced…* while it holds; the same entry
