@@ -2,6 +2,11 @@
 
 ## Changelog — December 2026
 
+**Nothing goes with one click**
+- **New**: the memory graph has Undo and Redo, forty steps of them (Ctrl+Z, Ctrl+Shift+Z): an arrangement, a fact moved, a package renamed or taken apart, a line, the boxes put somewhere by hand and all of them tidied up. The only undo it had took the whole arrangement back and could not be reversed.
+- **Fixed**: one note, one task, an appointment, a saved canvas, a job's log and everything loaded in RAG were deleted with no question.
+- **New**: a tab closed or emptied by mistake is offered back, and one whose conversation is saved nowhere is asked about first.
+
 **An empty folder opened in Code**
 - **Fixed**: with the repository just made for you, the page still said in red that there was none. What changed in the project is read after the question about the repository, not before. A folder left without one is told as what it is, not as a failure.
 

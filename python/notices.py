@@ -82,7 +82,7 @@ class Notices(QObject):
         self._empty.setSingleShot(True)
         self._empty.timeout.connect(self._fold)
 
-    def put(self, key, text, buttons=()):
+    def put(self, key, text, buttons=(), stays=True):
         held = self.rows.get(key)
         if held is not None and not buttons and not held.asks and held.what.text() == text:
             held.seen = 0
@@ -94,7 +94,7 @@ class Notices(QObject):
                 self.drop(key)
                 fn()
             return go
-        row = _Row(text, [(w, kind, then(fn)) for w, kind, fn in buttons], bool(buttons))
+        row = _Row(text, [(w, kind, then(fn)) for w, kind, fn in buttons], bool(buttons) and stays)
         row.closed.connect(lambda: self.drop(key))
         self.rows[key] = row
         self.lay.addWidget(row)

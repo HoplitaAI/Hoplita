@@ -3803,7 +3803,7 @@ class ChatAssistantWindow(QMainWindow):
         finally:
             self._active_tab_id = prev
         if chosen is act_close:
-            self._close_chat_tab(tab_id)
+            self._person_closes(tab_id)
 
     def _edit_tab_firewall(self, tab_id):
         ctx = self._chat_ctxs.get(tab_id)
@@ -7406,7 +7406,7 @@ enabled = true
             x.setFixedSize(18, 18)
             x.setCursor(Qt.CursorShape.PointingHandCursor)
             x.setToolTip(t("chat.tab_reset") if _primary else t("chat.tab_close"))
-            x.clicked.connect(lambda _=False, tid=tab["id"]: self._close_chat_tab(tid))
+            x.clicked.connect(lambda _=False, tid=tab["id"]: self._person_closes(tid))
             _fl.addWidget(x, 0, Qt.AlignmentFlag.AlignVCenter)
             lay.addWidget(frame)
         _move = getattr(self, "_nav_shown_tab", None) != self._active_tab_id
@@ -9507,7 +9507,7 @@ enabled = true
             rl.addWidget(rest)
             dele = QPushButton(t("ui.delete"))
             dele.setIcon(self._svg_icon("trash", UI["red"], 16))
-            dele.clicked.connect(lambda _=False, u=uid: self._delete_canvas(u, dlg))
+            dele.clicked.connect(lambda _=False, u=uid, n=c.get("title") or t("sess.untitled"): self._delete_canvas(u, dlg, n))
             rl.addWidget(dele)
             row.setStyleSheet("QWidget { background:#070c0d; border:1px solid #0e171a; border-radius:8px; }")
             il.addWidget(row)
@@ -9531,7 +9531,10 @@ enabled = true
 
         self._bg(work, done)
 
-    def _delete_canvas(self, uuid, dlg):
+    def _delete_canvas(self, uuid, dlg, title=""):
+        if not self._sure(t("dlg.delete_one_q", what=title)):
+            return
+
         def work():
             return self._mcp_call_json("canvas_delete", {"uuid": uuid})
 
@@ -9975,6 +9978,24 @@ enabled = true
             self._update_queue_label()
         except Exception:
             pass
+
+    def _sure(self, question):
+        return QMessageBox.question(
+            self, t("dlg.confirm"), question, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
+
+    def _person_closes(self, tab_id):
+        tab, ctx = self._tab_by_id(tab_id), self._chat_ctxs.get(tab_id)
+        said = tab is not None and tab.get("kind") == "local" and any(
+            m.get("role") == "user" for m in getattr(ctx, "history", None) or [])
+        uuid = getattr(ctx, "session_uuid", None) if said and not getattr(ctx, "no_log", False) else None
+        title = (tab or {}).get("title") or ""
+        if said and not uuid and not self._sure(t("chat.close_unkept_q", title=title)):
+            return
+        self._close_chat_tab(tab_id)
+        if uuid:
+            self.notices.put("closed", t("chat.closed_kept", title=title),
+                             [(t("chat.reopen"), "plain", lambda: self._restore_session(uuid))], stays=False)
 
     def _close_chat_tab(self, tab_id, notify=True):
         tab = self._tab_by_id(tab_id)
@@ -14711,13 +14732,8 @@ enabled = true
         selected = self.notes_list.selectedItems()
         if not selected:
             return
-        if len(selected) > 1:
-            from PyQt6.QtWidgets import QMessageBox
-            r = QMessageBox.question(self, t("dlg.confirm"),
-                t("dlg.delete_n_notes", n=len(selected)),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if r != QMessageBox.StandardButton.Yes:
-                return
+        if not self._sure(t("dlg.delete_n_notes", n=len(selected)) if len(selected) > 1 else t("dlg.delete_note_q")):
+            return
         _cat = self.selected_category
         _to_drop = [item.data(Qt.ItemDataRole.UserRole) for item in selected]
         _to_drop = [n for n in _to_drop
@@ -16286,7 +16302,7 @@ enabled = true
             self._new_apt_dialog(a.get("date") or None)
         elif op == "edit" and apt:
             self.edit_appointment(apt)
-        elif op == "delete" and apt:
+        elif op == "delete" and apt and self._sure(t("dlg.delete_one_q", what=apt.get("title") or "")):
             self.todo_manager.delete_appointment(apt["id"])
             self.refresh_todo_lists()
         elif op == "pending":
@@ -16661,7 +16677,9 @@ enabled = true
         edit_action = menu.addAction(t("menu.edit")); delete_action = menu.addAction(t("menu.delete"))
         action = menu.exec(self.appointments_list.mapToGlobal(pos))
         if action == edit_action: self.edit_appointment(apt)
-        elif action == delete_action: self.todo_manager.delete_appointment(apt["id"]); self.refresh_todo_lists()
+        elif action == delete_action and self._sure(t("dlg.delete_one_q", what=apt.get("title") or "")):
+            self.todo_manager.delete_appointment(apt["id"])
+            self.refresh_todo_lists()
 
     def _task_context_menu(self, pos):
         item = self.tasks_list.itemAt(pos)
@@ -16689,7 +16707,8 @@ enabled = true
             self._new_task_dialog(line=task.get("line", ""), parent=task.get("uuid", ""))
         elif action == edit_action: self.edit_task(task)
         elif action == delete_action:
-            self._delete_tasks([task])
+            if self._sure(t("dlg.delete_one_q", what=task.get("title") or "")):
+                self._delete_tasks([task])
 
     def _delete_selected_tasks(self):
         tasks = [i.data(Qt.ItemDataRole.UserRole) for i in self.tasks_list.selectedItems()]
@@ -16697,13 +16716,9 @@ enabled = true
                  and tk.get("kind") != "line"]
         if not tasks:
             return
-        if len(tasks) > 1:
-            r = QMessageBox.question(self, t("dlg.confirm"),
-                                     t("dlg.delete_n_tasks", n=len(tasks)),
-                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if r != QMessageBox.StandardButton.Yes:
-                return
-        self._delete_tasks(tasks)
+        if self._sure(t("dlg.delete_n_tasks", n=len(tasks)) if len(tasks) > 1
+                      else t("dlg.delete_one_q", what=tasks[0].get("title") or "")):
+            self._delete_tasks(tasks)
 
     def _delete_tasks(self, tasks):
         def _work():
@@ -19047,6 +19062,9 @@ enabled = true
         self.add_message(t("rag.chunks_reset", before=before), "system"); self.update_rag_status()
 
     def clear_rag_index(self):
+        n = self.rag_manager.get_stats()["total_chunks"]
+        if n and not self._sure(t("rag.clear_q", n=n)):
+            return
         self.rag_manager.clear_index()
         self.add_message(t("rag.cleared"), "rag"); self.update_rag_status()
 
@@ -22407,6 +22425,8 @@ enabled = true
                 return
             threading.Thread(target=self._run_cron_job_now, args=(job,), daemon=True).start()
         elif action == clear_log:
+            if not self._sure(t("cron.clear_log_q", name=job["name"])):
+                return
             self.cron_manager.clear_job_log(job["id"]); self.refresh_cron_list()
             self._on_cron_job_selected(self.cron_jobs_list.currentRow())
         elif action == delete:

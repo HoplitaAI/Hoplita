@@ -22926,7 +22926,8 @@ def _fact_looks_generic(text):
 
 
 _MG_VIEW_KEY = "memgraph:view"
-_MG_UNDO_KEY = "memgraph:undo"
+_MG_STEPS_KEY = "memgraph:steps"
+_MG_STEPS_MAX = 40
 _MG_ORGANIZE_BATCH = 120
 
 
@@ -22958,13 +22959,55 @@ def _mg_payload():
     with _facts_lock:
         g = _mg.graph(live, pasts)
     g["view"] = _mg_meta(_MG_VIEW_KEY, {})
-    g["can_undo"] = bool(_mg_meta(_MG_UNDO_KEY, None))
+    steps = _mg_meta(_MG_STEPS_KEY, {})
+    g["can_undo"], g["can_redo"] = bool(steps.get("undo")), bool(steps.get("redo"))
     return g
+
+
+def _mg_places():
+    with _facts_lock:
+        return {f.get("id"): {"group": f.get("group") or "", "links": [dict(ln) for ln in f.get("links") or []]}
+                for f in _facts_data if _fact_live(f)}
+
+
+def _mg_step(step):
+    if not (step.get("facts") or "view" in step):
+        return
+    undo = _mg_meta(_MG_STEPS_KEY, {}).get("undo") or []
+    _mg_meta_set(_MG_STEPS_KEY, {"undo": (undo + [step])[-_MG_STEPS_MAX:], "redo": []})
+
+
+def _mg_walk(back, forth):
+    steps = _mg_meta(_MG_STEPS_KEY, {})
+    pile = steps.get(back) or []
+    if not pile:
+        return False
+    step, other = pile[-1], {}
+    if step.get("facts"):
+        now = _mg_places()
+        with _facts_lock:
+            for f in _facts_data:
+                b = step["facts"].get(f.get("id"))
+                if b is None or f.get("id") not in now:
+                    continue
+                other.setdefault("facts", {})[f["id"]] = now[f["id"]]
+                f["group"], f["links"] = b.get("group", ""), b.get("links") or []
+                _fact_touch(f)
+            _save_facts_to_disk()
+    if "view" in step:
+        other["view"] = _mg_meta(_MG_VIEW_KEY, {})
+        _mg_meta_set(_MG_VIEW_KEY, step["view"])
+    steps[back] = pile[:-1]
+    if other:
+        steps[forth] = ((steps.get(forth) or []) + [other])[-_MG_STEPS_MAX:]
+    _mg_meta_set(_MG_STEPS_KEY, steps)
+    return True
 
 
 class MemGraphView(BaseModel):
     positions: dict = {}
     folded: list = []
+    step: bool = False
 
 
 class MemGraphOrganize(BaseModel):
@@ -22974,7 +23017,7 @@ class MemGraphOrganize(BaseModel):
 _MG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memgraph")
 _MG_FILES = {"index.html": "text/html", "app.js": "text/javascript",
              "style.css": "text/css"}
-_MG_KEYS = ("mg.title", "mg.find", "mg.new_package", "mg.new_name", "mg.undo",
+_MG_KEYS = ("mg.title", "mg.find", "mg.new_package", "mg.new_name", "mg.undo", "mg.redo",
             "mg.organize", "mg.organizing", "mg.proposal_title", "mg.proposal_sum",
             "mg.nothing_to_do", "mg.links", "mg.cancel", "mg.apply", "mg.unlink",
             "mg.link_words", "mg.counts", "mg.hint", "mg.tidy", "mg.loose",
@@ -23077,6 +23120,7 @@ def _memory_graph_op(op):
         n = _mg_forget(op) if op["op"] == "forget" else _mg_remember()
         return {**({"ok": True, "changed": True, "n": n} if n else {"error": "nothing to " + op["op"]}),
                 **_mg_payload()}
+    places = _mg_places()
     with _facts_lock:
         _f = next((f for f in _facts_data if f.get("id") == op.get("id")), None) \
             if op.get("op") == "text" else None
@@ -23087,6 +23131,9 @@ def _memory_graph_op(op):
                 "text": _was, "ts": datetime.now().isoformat()}])[-_FACT_PAST_MAX:]
         if changed:
             _save_facts_to_disk()
+    if changed:
+        now = _mg_places()
+        _mg_step({"facts": {i: was for i, was in places.items() if i in now and now[i] != was}})
     if changed and _f is not None:
         _fact_changed(_f["id"], _was, _f.get("text", ""))
     if err:
@@ -23096,6 +23143,8 @@ def _memory_graph_op(op):
 
 @app.post("/memory/graph/view")
 def memory_graph_view(req: MemGraphView):
+    if req.step:
+        _mg_step({"view": _mg_meta(_MG_VIEW_KEY, {})})
     _mg_meta_set(_MG_VIEW_KEY, {"positions": req.positions, "folded": req.folded})
     return {"ok": True}
 
@@ -23104,7 +23153,7 @@ def memory_graph_view(req: MemGraphView):
 def memory_graph_organize(req: MemGraphOrganize):
     if req.apply:
         before = _mg_apply(req.apply)
-        _mg_meta_set(_MG_UNDO_KEY, before)
+        _mg_step({"facts": before})
         return {"ok": True, "applied": len(before), **_mg_payload()}
     facts = [dict(f) for f in _live_facts()]
     loose = [f for f in facts if not _mg.clean_group(f.get("group", ""))]
@@ -23178,17 +23227,15 @@ def _mg_apply(prop, looked_at=None):
 
 @app.post("/memory/graph/undo")
 def memory_graph_undo():
-    before = _mg_meta(_MG_UNDO_KEY, None)
-    if not before:
+    if not _mg_walk("undo", "redo"):
         return {"error": "Nothing to undo."}
-    with _facts_lock:
-        for f in _facts_data:
-            b = before.get(f.get("id"))
-            if b is not None:
-                f["group"] = b.get("group", "")
-                f["links"] = b.get("links", [])
-        _save_facts_to_disk()
-    _mg_meta_set(_MG_UNDO_KEY, None)
+    return {"ok": True, **_mg_payload()}
+
+
+@app.post("/memory/graph/redo")
+def memory_graph_redo():
+    if not _mg_walk("redo", "undo"):
+        return {"error": "Nothing to redo."}
     return {"ok": True, **_mg_payload()}
 
 
