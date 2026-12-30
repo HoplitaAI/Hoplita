@@ -2003,6 +2003,7 @@ class ChatCtx:
         self.sticky = ""
         self.no_log = False
         self.anon = False
+        self.anon_kept = False
         self.goal = ""
         self.pinned_device = None
         import uuid as _u
@@ -3717,7 +3718,7 @@ class ChatAssistantWindow(QMainWindow):
             act_share.setToolTip(_proj)
         menu.addSeparator()
         _anon = bool(getattr(ctx, "anon", False))
-        _mode = ("anon" if _anon else "incognito" if getattr(ctx, "no_log", False)
+        _mode = ("anon_kept" if getattr(ctx, "anon_kept", False) else "anon" if _anon else "incognito" if getattr(ctx, "no_log", False)
                  else "local" if getattr(ctx, "local_only", False)
                  else "full")
         log_menu = menu.addMenu(t("log.menu"))
@@ -3725,7 +3726,8 @@ class ChatAssistantWindow(QMainWindow):
         for _m, _key in (("full", "log.mode_full"),
                          ("local", "log.mode_local"),
                          ("incognito", "log.mode_incognito"),
-                         ("anon", "log.mode_anon")):
+                         ("anon", "log.mode_anon"),
+                         ("anon_kept", "log.mode_anon_kept")):
             a_ = log_menu.addAction(t(_key))
             a_.setCheckable(True)
             a_.setChecked(_mode == _m)
@@ -4016,17 +4018,22 @@ class ChatAssistantWindow(QMainWindow):
 
     def _set_log_mode(self, tab_id, mode):
         ctx = self._chat_ctxs.get(tab_id)
-        if ctx is None or mode not in ("full", "local", "incognito", "anon"):
+        if ctx is None or mode not in ("full", "local", "incognito", "anon", "anon_kept"):
             return
         begun = bool(ctx.history) or bool(ctx.session_uuid) or bool(ctx.pinned_device)
-        if mode == "anon":
-            if not ctx.anon:
-                self._new_anon_tab() if begun or tab_id == CRON_TAB_ID else self._go_anon(tab_id)
+        if mode in ("anon", "anon_kept"):
+            kept = mode == "anon_kept"
+            if ctx.anon:
+                self._keep_anon(tab_id, kept)
+            elif begun or tab_id == CRON_TAB_ID:
+                self._new_anon_tab(kept)
+            else:
+                self._go_anon(tab_id, kept)
             return
         if ctx.anon and begun:
             self.tell(t("log.anon_stays"), "log")
             return
-        ctx.anon = False
+        ctx.anon = ctx.anon_kept = False
         ctx.no_log = (mode == "incognito")
         ctx.local_only = (mode == "local")
         self.tell(t("log.set_full") if mode == "full"
@@ -6807,7 +6814,7 @@ enabled = true
         self.nav.actions.addWidget(self.new_chat_row)
         self.new_anon_row = NavRow(t("chat.tab_anon_row"), self._svg_icon("anon", UI["ink2"], 16))
         self.new_anon_row.setToolTip(t("chat.tab_anon_tip"))
-        self.new_anon_row.clicked.connect(lambda _=False: self._nav_to_chat(self._new_anon_tab))
+        self.new_anon_row.clicked.connect(lambda _=False: self._new_anon_menu())
         self.nav.actions.addWidget(self.new_anon_row)
         self.history_row = NavRow(t("strip.history"),
                                   self._svg_icon("strip_history", UI["ink2"], 16))
@@ -7355,7 +7362,7 @@ enabled = true
             _pin = getattr(_c, "pinned_device", None)
             _mark = f" 📍{_pin.get('name', '?')}" if _pin else ""
             if getattr(_c, "anon", False):
-                _mark = " ∅" + _mark
+                _mark = (" ∅🔒" if _c.anon_kept else " ∅") + _mark
             elif getattr(_c, "no_log", False):
                 _mark = " 🕶" + _mark
             elif getattr(_c, "local_only", False):
@@ -8003,7 +8010,7 @@ enabled = true
             return t("chat.input_ph_code")
         _kc = self._chat_ctxs.get(self._active_tab_id) if hasattr(self, "_chat_ctxs") else None
         if getattr(_kc, "anon", False):
-            return t("chat.input_ph_anon")
+            return t("chat.input_ph_anon_kept") if _kc.anon_kept else t("chat.input_ph_anon")
         if _kc is not None:
             seats = self._seats_of(_kc)
             if len(seats) > 1:
@@ -9093,6 +9100,7 @@ enabled = true
             "job_name": getattr(ctx, "job_name", "") or "",
             "no_log": bool(getattr(ctx, "no_log", False)),
             "local_only": bool(getattr(ctx, "local_only", False)),
+            "anon": bool(getattr(ctx, "anon", False)),
             "qa_override": getattr(ctx, "qa_override", "") or "",
             "blocked_tools": sorted(getattr(ctx, "blocked_tools", ()) or ()),
             "opened_tools": sorted(getattr(ctx, "opened_tools", ()) or ()),
@@ -9108,7 +9116,7 @@ enabled = true
         act = self._tab_by_id(tab_id)
         if ctx is None or act is None or act.get("kind") not in ("local", "cron"):
             return
-        if getattr(ctx, "no_log", False):
+        if getattr(ctx, "no_log", False) and not getattr(ctx, "anon_kept", False):
             if not quiet:
                 self.tell(t("log.wont_save"), "saved")
             return
@@ -9132,12 +9140,16 @@ enabled = true
         _surl = self._tab_url(ctx)
 
         def work():
+            if sess["anon"]:
+                return self._anon_call("save", session=sess)
             return self._mcp_call_json("chat_session_save", {"session": sess},
                                        timeout=30, url=_surl)
 
         def done(res):
             if isinstance(res, dict) and res.get("ok"):
                 ctx.session_uuid = res.get("uuid")
+                if sess["anon"] and (not ctx.anon_kept or not ctx.history):
+                    return self._drop_kept(ctx)
                 self._job_link_session(tab_id)
                 try:
                     self._populate_cron_sessions()
@@ -9308,7 +9320,7 @@ enabled = true
 
         self._bg(work, done)
 
-    def _restore_session(self, uuid, quiet=False, pin=None, then=None):
+    def _restore_session(self, uuid, quiet=False, pin=None, then=None, anon=False):
         _open = self._tab_by_session_uuid(uuid)
         if _open is not None:
             if then is not None:
@@ -9317,6 +9329,8 @@ enabled = true
             return
 
         def work():
+            if anon:
+                return self._anon_call("load", uuid=uuid)
             if pin and pin.get("id"):
                 _p, _remote = self._tab_runs_remotely(type("_P", (), {"pinned_device": pin})())
                 if _remote:
@@ -9371,6 +9385,7 @@ enabled = true
             ctx.goal = sess.get("goal") or ""
             ctx.no_log = bool(sess.get("no_log"))
             ctx.local_only = bool(sess.get("local_only"))
+            ctx.anon = ctx.anon_kept = bool(sess.get("anon"))
             ctx.qa_override = sess.get("qa_override") or ""
             ctx.blocked_tools = set(sess.get("blocked_tools") or [])
             ctx.opened_tools = set(sess.get("opened_tools") or [])
@@ -9610,6 +9625,7 @@ enabled = true
         m = QMenu(self)
         m.addAction(t("chat.tab_new_chat"), self._new_local_tab)
         m.addAction(t("chat.tab_new_anon"), self._new_anon_tab)
+        m.addAction(t("chat.tab_new_anon_kept"), lambda: self._new_anon_tab(True))
         m.addAction(t("claude.new_tab"), self._new_claude_tab)
         m.exec(gpos)
 
@@ -9715,17 +9731,52 @@ enabled = true
     def _new_local_tab(self):
         self._make_local_tab()
 
-    def _new_anon_tab(self):
+    def _new_anon_menu(self):
+        m, r = QMenu(self), self.new_anon_row
+        m.addAction(t("chat.tab_new_anon"), lambda: self._nav_to_chat(self._new_anon_tab))
+        m.addAction(t("chat.tab_new_anon_kept"), lambda: self._nav_to_chat(lambda: self._new_anon_tab(True)))
+        m.exec(r.mapToGlobal(r.rect().bottomLeft()))
+
+    def _new_anon_tab(self, kept=False):
         tid = self._make_local_tab(t("chat.tab_anon"))
-        self._go_anon(tid)
+        self._chat_ctxs[tid].title_given = False
+        self._go_anon(tid, kept)
         return tid
 
-    def _go_anon(self, tab_id):
+    def _go_anon(self, tab_id, kept=False):
         ctx = self._chat_ctxs[tab_id]
         ctx.anon = ctx.no_log = ctx.local_only = True
+        ctx.anon_kept = kept
         self._render_chat_tabs()
         self._sync_input_placeholder()
-        self.tell(t("log.set_anon"), "log")
+        self.tell(t("log.set_anon_kept") if kept else t("log.set_anon"), "log")
+
+    def _keep_anon(self, tab_id, kept):
+        ctx = self._chat_ctxs[tab_id]
+        if ctx.anon_kept == kept:
+            return
+        if not kept and ctx.session_uuid and not self._sure(t("log.unkeep_q")):
+            return
+        self._go_anon(tab_id, kept)
+        if kept:
+            self._autosave_tab(tab_id)
+        else:
+            self._drop_kept(ctx)
+
+    def _drop_kept(self, ctx):
+        sid, ctx.session_uuid = ctx.session_uuid, None
+        if sid:
+            self._bg(lambda: self._anon_call("delete", uuid=sid), self._drop_said)
+
+    def _drop_said(self, res):
+        if not (isinstance(res, dict) and res.get("ok")):
+            self.tell(t("sess.prune_fail", err=(res or {}).get("error", "?") if isinstance(res, dict) else "?"), "saved")
+
+    def _anon_call(self, do, **kw):
+        try:
+            return requests.post(f"{self._mcp_url}/anonymous", json={"do": do, **kw}, timeout=30).json()
+        except (requests.RequestException, ValueError) as e:
+            return {"error": type(e).__name__}
 
     def _forget_private(self, ctx, tab_id, wait=False):
         if not getattr(ctx, "no_log", False):
@@ -10058,14 +10109,15 @@ enabled = true
         tab, ctx = self._tab_by_id(tab_id), self._chat_ctxs.get(tab_id)
         said = tab is not None and tab.get("kind") == "local" and any(
             m.get("role") == "user" for m in getattr(ctx, "history", None) or [])
-        uuid = getattr(ctx, "session_uuid", None) if said and not getattr(ctx, "no_log", False) else None
+        anon = bool(getattr(ctx, "anon_kept", False))
+        uuid = getattr(ctx, "session_uuid", None) if said and (anon or not getattr(ctx, "no_log", False)) else None
         title = (tab or {}).get("title") or ""
         if said and not uuid and not self._sure(t("chat.close_unkept_q", title=title)):
             return
         self._close_chat_tab(tab_id)
         if uuid:
             self.notices.put("closed", t("chat.closed_kept", title=title),
-                             [(t("chat.reopen"), "plain", lambda: self._restore_session(uuid))], stays=False)
+                             [(t("chat.reopen"), "plain", lambda: self._restore_session(uuid, anon=anon))], stays=False)
 
     def _close_chat_tab(self, tab_id, notify=True):
         tab = self._tab_by_id(tab_id)
@@ -10116,7 +10168,7 @@ enabled = true
                 self._chat_ctxs["local"].blocked_tools = set(
                     getattr(_old, "blocked_tools", ()) or ())
                 self._chat_ctxs["local"].fence = getattr(_old, "fence", None) or None
-                for _k in ("anon", "no_log", "local_only"):
+                for _k in ("anon", "anon_kept", "no_log", "local_only"):
                     setattr(self._chat_ctxs["local"], _k, getattr(_old, _k, False))
             tab["title"] = t("chat.tab_local")
             self._chat_view("local").clear()
@@ -15487,6 +15539,7 @@ enabled = true
             ctx.model_override, ctx.fence, ctx.blocked_tools = model, None, set(names)
             ctx.no_log = bool(getattr(src, "no_log", False))
             ctx.anon = bool(getattr(src, "anon", False))
+            ctx.anon_kept = bool(getattr(src, "anon_kept", False))
             ctx.local_only = bool(getattr(src, "local_only", False))
             self._nav_to_chat()
             self._switch_chat_tab(tid)
@@ -17896,7 +17949,7 @@ enabled = true
         tab = self._tab_by_id(tab_id)
         if ctx is None or tab is None or tab.get("kind") not in ("local", "cron"):
             return
-        if getattr(ctx, "no_log", False):
+        if getattr(ctx, "no_log", False) and not getattr(ctx, "anon_kept", False):
             return
         if tab.get("kind") == "local" and \
                 len([m for m in (ctx.history or []) if m.get("role") == "user"]) < 1:
@@ -19156,6 +19209,8 @@ enabled = true
         self._extract_pending(reason="clear")
         if self._view_ctx() is not None:
             self._forget_private(self._view_ctx(), self._active_tab_id)
+            if getattr(self._view_ctx(), "anon_kept", False):
+                self._drop_kept(self._view_ctx())
         try:
             _c = self._view_ctx()
             _ids = [i for i in (getattr(_c, "session_uuid", "") or "",

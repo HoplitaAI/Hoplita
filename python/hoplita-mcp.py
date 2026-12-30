@@ -16071,6 +16071,62 @@ def agent_forget(req: ForgetReq):
     return {"ok": True, "gone": gone}
 
 
+ANON_STORE = "anonymous_chats"
+
+
+class AnonymousReq(BaseModel):
+    do: str
+    uuid: str = ""
+    session: dict = {}
+    starred: bool = True
+    query: str = ""
+
+
+@app.post("/anonymous")
+def anonymous_chats(req: AnonymousReq):
+    sql = _get_sql()
+    if sql is None:
+        return {"error": "SQL store unavailable"}
+    if req.do == "list":
+        rows = sorted(sql.load(ANON_STORE), key=lambda r: r.get("updated_at", ""), reverse=True)
+        return {"sessions": [{**{k: r.get(k) for k in ("uuid", "title", "model", "created_at", "updated_at",
+                                                      "sync_id", "starred")},
+                              "anon": True, "n": len(r.get("history") or [])} for r in rows]}
+    if req.do == "search":
+        terms, out = req.query.lower().split(), []
+        for r in sql.load(ANON_STORE) if terms else []:
+            said = [x for x in map(_said_text, r.get("history") or []) if x]
+            if all(w in "\n".join(said).lower() for w in terms):
+                out.append({"session": r["uuid"], "messages": [
+                    {"text": x} for x in said if any(w in x.lower() for w in terms)][:3]})
+        return {"moments": out}
+    if req.do == "save":
+        sess = dict(req.session)
+        sid = sess["uuid"] = str(sess.get("uuid") or uuid.uuid4().hex)
+        prev = sql.one(ANON_STORE, sid) or {}
+        sess["starred"] = bool(prev.get("starred"))
+        sess["created_at"], sess["updated_at"] = prev.get("created_at") or _chat_now_iso(), _chat_now_iso()
+        key = str(sess.get("sync_id") or sid)
+        texts = {n["id"]: n for n in (prev.get("texts") or []) + _PRIVATE_WM.get(key, [])}
+        sess["texts"] = list(texts.values()) if sess.get("history") else []
+        sql.upsert(ANON_STORE, sid, sess)
+        return {"ok": True, "uuid": sid}
+    row = sql.one(ANON_STORE, req.uuid)
+    if row is None:
+        return {"error": "session not found"}
+    if req.do == "load":
+        if row.get("texts"):
+            _PRIVATE_WM[str(row.get("sync_id") or req.uuid)] = list(row.pop("texts"))
+        return {"session": row}
+    if req.do == "star":
+        sql.upsert(ANON_STORE, req.uuid, {**row, "starred": req.starred})
+        return {"ok": True, "starred": req.starred}
+    if req.do == "delete":
+        sql.delete_raw(ANON_STORE, req.uuid)
+        return {"ok": True}
+    return {"error": f"unknown: {req.do!r}"}
+
+
 class MemorySnapshotReq(BaseModel):
     session: str = ""
     action: str = "reset"

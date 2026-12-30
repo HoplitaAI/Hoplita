@@ -193,6 +193,8 @@ class _Paint(QStyledItemDelegate):
             self._words(p, x, y, right - x, fm, said, self.page.terms)
         else:
             bits = [when(row.get("updated_at"), headed=not starred), t("hist.n_messages", n=row.get("n", 0))]
+            if row.get("anon"):
+                bits.insert(0, "∅ " + t("chat.tab_anon"))
             if row.get("model"):
                 bits.append(row["model"])
             if row.get("uuid") in self.page.open_now():
@@ -529,7 +531,17 @@ class HistoryPage(QWidget):
             self._loaded = True
             self.rows = rows
             self._show()
-        self.w._bg(lambda: self.w._mcp_call_json("chat_session_list", {}), done)
+
+        def work():
+            res = self.w._mcp_call_json("chat_session_list", {})
+            rows = res.get("sessions") if isinstance(res, dict) else None
+            if rows is None:
+                return res
+            rows = rows + (self.w._anon_call("list").get("sessions") or [])
+            rows.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
+            rows.sort(key=lambda x: not x.get("starred"))
+            return {"sessions": rows}
+        self.w._bg(work, done)
 
     def _say_blank(self, *a):
         self.blank.say(*a)
@@ -625,7 +637,12 @@ class HistoryPage(QWidget):
                 self.said = said
                 self._show()
         q = " ".join(terms)
-        self.w._bg(lambda: self.w._mcp_call_json("session_moments", {"query": q, "limit": 40}), done)
+
+        def work():
+            res = self.w._mcp_call_json("session_moments", {"query": q, "limit": 40})
+            return {"moments": ((res.get("moments") if isinstance(res, dict) else None) or [])
+                    + (self.w._anon_call("search", query=q).get("moments") or [])}
+        self.w._bg(work, done)
 
     def _picked(self):
         rows = self.list.picked()
@@ -649,6 +666,7 @@ class HistoryPage(QWidget):
         self.review_btn.setText(t("hist.review_off") if queued else t("hist.review"))
         self.review_btn.setToolTip(t("review.card_off") if queued else t("review.card_on"))
         self.review_btn.setEnabled(r.get("review") != "reviewing")
+        self.review_btn.setVisible(not r.get("anon"))
         if self._shown != r.get("uuid"):
             self.text.clear()
 
@@ -688,7 +706,8 @@ class HistoryPage(QWidget):
                     self._paint(r, sess)
                 else:
                     self.text.setHtml(f'<p style="color:{kit.INK2}">{_h.escape(t("hist.unread"))}</p>')
-        self.w._bg(lambda: self.w._mcp_call_json("chat_session_load", {"uuid": uuid}), done)
+        self.w._bg(lambda: self.w._anon_call("load", uuid=uuid) if r.get("anon")
+                   else self.w._mcp_call_json("chat_session_load", {"uuid": uuid}), done)
 
     def _paint(self, r, sess):
         import fed_agent
@@ -766,7 +785,8 @@ class HistoryPage(QWidget):
 
     def open(self, uuid):
         r = self._row(uuid) or {}
-        self.w._nav_to_chat(lambda: self.w._restore_session(uuid, pin=r.get("pinned_device")))
+        self.w._nav_to_chat(lambda: self.w._restore_session(
+            uuid, pin=r.get("pinned_device"), anon=bool(r.get("anon"))))
 
     def star(self, uuid):
         r = self._row(uuid)
@@ -790,7 +810,8 @@ class HistoryPage(QWidget):
             order()
             self.notice.say(t("sess.star_fail", err=(res or {}).get("error", "?")
                               if isinstance(res, dict) else "?"))
-        self.w._bg(lambda: self.w._mcp_call_json("chat_session_star",
+        self.w._bg(lambda: self.w._anon_call("star", uuid=uuid, starred=on) if r.get("anon")
+                   else self.w._mcp_call_json("chat_session_star",
                                                  {"uuid": uuid, "starred": on}), done)
 
     def review(self, uuid):
@@ -887,11 +908,15 @@ class HistoryPage(QWidget):
         ids = {u: self._conv_ids(u) for u in gone}
 
         def work():
-            if commit is not None:
-                return commit()
             bad = []
+            if commit is not None:
+                r = commit()
+                if not isinstance(r, dict) or r.get("error"):
+                    return r
             for u in gone:
-                r = self.w._mcp_call_json("chat_session_delete", {"uuid": u, "conv_ids": ids[u]})
+                if commit is not None and not gone[u].get("anon"):
+                    continue
+                r = self.w._anon_call("delete", uuid=u) if gone[u].get("anon") else self.w._mcp_call_json("chat_session_delete", {"uuid": u, "conv_ids": ids[u]})
                 if not isinstance(r, dict) or r.get("error"):
                     bad.append((r or {}).get("error", "?") if isinstance(r, dict) else "?")
             return {"error": bad[0]} if bad else {"ok": True}

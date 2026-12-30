@@ -444,6 +444,19 @@ is the model the words are for: they enter while it is the one answering, and
 
 `{ids[]}`: a conversation that was not kept (`log: false`) is over; `ids` are the ones it went by (`session`, `session_uuid`). What the server still held of it in memory goes: the full texts of its big results, its jobs, its picture of the memory. Answers `{ok, gone}`.
 
+## `POST /anonymous`
+
+The anonymous conversations the person keeps to go on with, in a store of their own in the vault. They are not synced, not in the searchable log and not behind any tool, so no other conversation reads them. `{do, …}`:
+
+| `do` | With | Answers |
+|---|---|---|
+| `list` | | `{sessions[]}`: what they are, without what was said |
+| `load` | `uuid` | `{session}`, and the full texts of its big results back in the process |
+| `save` | `session` | `{ok, uuid}` |
+| `star` | `uuid`, `starred` | `{ok, starred}` |
+| `search` | `query` | `{moments[]}`: the ones that say every word |
+| `delete` | `uuid` | `{ok}`; the row is gone, no tombstone |
+
 ## `POST /agent/memory_snapshot`
 `{session, action: "reset"}` → `{reset, held}`. Drops a conversation's MEMORY
 PICTURE. The first turn of a conversation (identified by `session`) freezes the
