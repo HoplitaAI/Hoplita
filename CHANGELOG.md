@@ -2,6 +2,11 @@
 
 ## Changelog — December 2026
 
+**Anonymous chats**
+- **New**: an anonymous chat, in the sidebar. Its model is told nothing of your facts, lessons, notes, skills or tasks, has no tool that reads or writes them, and the conversation leaves nothing behind. It is anonymous from its first word to its last; closing or clearing it wipes what was said.
+- **Fixed**: an incognito tab did leave things. Closing it distilled facts and lessons from what was said; the full text of big results went to the vault, the output of its commands and its background jobs were kept, its calls were in the server's log and its terminal wrote the shell's history. Whatever an incognito tab left before this is still where it was.
+- **Fixed**: the bin of the History page asks before it deletes, and still offers Undo after.
+
 **A guest's work is seen whole**
 - **Fixed**: what a model added to a conversation, or sitting in a council, thinks is in Tool usage, under its name. Its reasoning was thrown away, and so were the calls the server runs itself (the whiteboard, talking to other agents, changing the config) and the ones the firewall refused. In the terminal client none of its calls were shown.
 

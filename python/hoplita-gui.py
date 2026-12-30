@@ -630,10 +630,18 @@ class ChatInput(QTextEdit):
         self.setFixedHeight(self._min_h)
         self.document().contentsChanged.connect(self._autosize)
         self._hist = []
+        self._private = {}
         self._hist_i = None
         self._draft = ""
 
-    def remember(self, text):
+    def forget(self, tab_id):
+        self._hist = [x for x in self._hist if x not in self._private.get(tab_id, ())]
+        self._private.pop(tab_id, None)
+        self._hist_i, self._draft = None, ""
+
+    def remember(self, text, private=""):
+        if text and private:
+            self._private.setdefault(private, set()).add(text)
         if text:
             if not self._hist or self._hist[-1] != text:
                 self._hist.append(text)
@@ -1994,6 +2002,7 @@ class ChatCtx:
         self.injected_pending = []
         self.sticky = ""
         self.no_log = False
+        self.anon = False
         self.goal = ""
         self.pinned_device = None
         import uuid as _u
@@ -3707,14 +3716,16 @@ class ChatAssistantWindow(QMainWindow):
             act_share = menu.addAction(t("code.share_menu"))
             act_share.setToolTip(_proj)
         menu.addSeparator()
-        _mode = ("incognito" if getattr(ctx, "no_log", False)
+        _anon = bool(getattr(ctx, "anon", False))
+        _mode = ("anon" if _anon else "incognito" if getattr(ctx, "no_log", False)
                  else "local" if getattr(ctx, "local_only", False)
                  else "full")
         log_menu = menu.addMenu(t("log.menu"))
         acts_mode = {}
         for _m, _key in (("full", "log.mode_full"),
                          ("local", "log.mode_local"),
-                         ("incognito", "log.mode_incognito")):
+                         ("incognito", "log.mode_incognito"),
+                         ("anon", "log.mode_anon")):
             a_ = log_menu.addAction(t(_key))
             a_.setCheckable(True)
             a_.setChecked(_mode == _m)
@@ -3754,6 +3765,12 @@ class ChatAssistantWindow(QMainWindow):
         menu.addSeparator()
         act_close = menu.addAction(
             t("chat.tab_reset") if tab_id == "local" else t("chat.tab_close"))
+        if getattr(ctx, "no_log", False):
+            act_review.setVisible(False)
+        if _anon:
+            for a_ in (act_pin, act_copy, act_invite, act_share):
+                if a_ is not None:
+                    a_.setVisible(False)
         chosen = menu.exec(gpos)
         if chosen is None:
             return
@@ -3999,8 +4016,17 @@ class ChatAssistantWindow(QMainWindow):
 
     def _set_log_mode(self, tab_id, mode):
         ctx = self._chat_ctxs.get(tab_id)
-        if ctx is None or mode not in ("full", "local", "incognito"):
+        if ctx is None or mode not in ("full", "local", "incognito", "anon"):
             return
+        begun = bool(ctx.history) or bool(ctx.session_uuid) or bool(ctx.pinned_device)
+        if mode == "anon":
+            if not ctx.anon:
+                self._new_anon_tab() if begun or tab_id == CRON_TAB_ID else self._go_anon(tab_id)
+            return
+        if ctx.anon and begun:
+            self.tell(t("log.anon_stays"), "log")
+            return
+        ctx.anon = False
         ctx.no_log = (mode == "incognito")
         ctx.local_only = (mode == "local")
         self.tell(t("log.set_full") if mode == "full"
@@ -5762,6 +5788,7 @@ enabled = true
 
     def closeEvent(self, event):
         if getattr(self, "_really_quit", False):
+            self._forget_all_private()
             self._settle_history()
             event.accept()
             return
@@ -5773,8 +5800,13 @@ enabled = true
                 self._extract_pending(reason="close")
             except Exception:
                 pass
+            self._forget_all_private()
             self._settle_history()
             event.accept()
+
+    def _forget_all_private(self):
+        for tid, c in list(self._chat_ctxs.items()):
+            self._forget_private(c, tid, wait=True)
 
     def _settle_history(self):
         self.mem_page.settle(wait=True)
@@ -5947,7 +5979,8 @@ enabled = true
                 import hoplita_fence
                 _cx = self._chat_ctxs.get(chat)
                 return TerminalWidget(fence=hoplita_fence.with_project(
-                    getattr(_cx, "fence", None), getattr(_cx, "code_project", "")), cwd=cwd)
+                    getattr(_cx, "fence", None), getattr(_cx, "code_project", "")), cwd=cwd,
+                    history=not getattr(_cx, "no_log", False))
             self.terminal = TerminalTabs(
                 _term_for,
                 labels={"of": t("term.of"), "new_tip": t("term.new_tip"),
@@ -6772,6 +6805,10 @@ enabled = true
             lambda pos: self._nav_to_chat(
                 lambda: self._new_tab_menu(self.new_chat_row.mapToGlobal(pos))))
         self.nav.actions.addWidget(self.new_chat_row)
+        self.new_anon_row = NavRow(t("chat.tab_anon_row"), self._svg_icon("anon", UI["ink2"], 16))
+        self.new_anon_row.setToolTip(t("chat.tab_anon_tip"))
+        self.new_anon_row.clicked.connect(lambda _=False: self._nav_to_chat(self._new_anon_tab))
+        self.nav.actions.addWidget(self.new_anon_row)
         self.history_row = NavRow(t("strip.history"),
                                   self._svg_icon("strip_history", UI["ink2"], 16))
         self.history_row.setToolTip(t("sess.history_tip"))
@@ -7317,7 +7354,9 @@ enabled = true
                 col = "#f5b800"
             _pin = getattr(_c, "pinned_device", None)
             _mark = f" 📍{_pin.get('name', '?')}" if _pin else ""
-            if getattr(_c, "no_log", False):
+            if getattr(_c, "anon", False):
+                _mark = " ∅" + _mark
+            elif getattr(_c, "no_log", False):
                 _mark = " 🕶" + _mark
             elif getattr(_c, "local_only", False):
                 _mark = " 🔒" + _mark
@@ -7963,6 +8002,8 @@ enabled = true
         if idx == getattr(self, "_code_page_idx", None) and idx is not None:
             return t("chat.input_ph_code")
         _kc = self._chat_ctxs.get(self._active_tab_id) if hasattr(self, "_chat_ctxs") else None
+        if getattr(_kc, "anon", False):
+            return t("chat.input_ph_anon")
         if _kc is not None:
             seats = self._seats_of(_kc)
             if len(seats) > 1:
@@ -9568,6 +9609,7 @@ enabled = true
     def _new_tab_menu(self, gpos):
         m = QMenu(self)
         m.addAction(t("chat.tab_new_chat"), self._new_local_tab)
+        m.addAction(t("chat.tab_new_anon"), self._new_anon_tab)
         m.addAction(t("claude.new_tab"), self._new_claude_tab)
         m.exec(gpos)
 
@@ -9672,6 +9714,34 @@ enabled = true
 
     def _new_local_tab(self):
         self._make_local_tab()
+
+    def _new_anon_tab(self):
+        tid = self._make_local_tab(t("chat.tab_anon"))
+        self._go_anon(tid)
+        return tid
+
+    def _go_anon(self, tab_id):
+        ctx = self._chat_ctxs[tab_id]
+        ctx.anon = ctx.no_log = ctx.local_only = True
+        self._render_chat_tabs()
+        self._sync_input_placeholder()
+        self.tell(t("log.set_anon"), "log")
+
+    def _forget_private(self, ctx, tab_id, wait=False):
+        if not getattr(ctx, "no_log", False):
+            return
+        ids = [i for i in (getattr(ctx, "sync_id", ""), getattr(ctx, "session_uuid", None), tab_id) if i]
+        store = self._tu_store()
+        for k in [k for k, r in store.items() if r.get("tab") == tab_id]:
+            store.pop(k, None)
+        self.entry.forget(tab_id)
+
+        def go(url=self._tab_url(ctx)):
+            try:
+                requests.post(f"{url}/agent/forget", json={"ids": ids}, timeout=5)
+            except requests.RequestException as e:
+                print(f"[PRIVATE] the server could not be told: {type(e).__name__}", file=sys.stderr)
+        go() if wait else self._bg(go)
 
     def _make_local_tab(self, title=None, switch=True):
         self._local_tab_seq += 1
@@ -10019,7 +10089,8 @@ enabled = true
                 f"{_burl}/agent/background/stop",
                 json={"conv": _buuid, "tab": _bkey}, timeout=5))
         if _c is not None and tab.get("kind") == "local":
-            segment = _c.history[_c.last_extracted_idx:]
+            segment = [] if getattr(_c, "no_log", False) else _c.history[_c.last_extracted_idx:]
+            self._forget_private(_c, tab_id)
             if any(m.get("role") == "user" for m in segment):
                 self._auto_extract_facts_async(segment)
                 self._auto_extract_lessons_async(segment)
@@ -10045,6 +10116,8 @@ enabled = true
                 self._chat_ctxs["local"].blocked_tools = set(
                     getattr(_old, "blocked_tools", ()) or ())
                 self._chat_ctxs["local"].fence = getattr(_old, "fence", None) or None
+                for _k in ("anon", "no_log", "local_only"):
+                    setattr(self._chat_ctxs["local"], _k, getattr(_old, _k, False))
             tab["title"] = t("chat.tab_local")
             self._chat_view("local").clear()
             self._canvas_drop("local")
@@ -15413,6 +15486,7 @@ enabled = true
             ctx = self._chat_ctxs[tid]
             ctx.model_override, ctx.fence, ctx.blocked_tools = model, None, set(names)
             ctx.no_log = bool(getattr(src, "no_log", False))
+            ctx.anon = bool(getattr(src, "anon", False))
             ctx.local_only = bool(getattr(src, "local_only", False))
             self._nav_to_chat()
             self._switch_chat_tab(tid)
@@ -18551,7 +18625,8 @@ enabled = true
         if not msg and not pending and (_queued is not None or not self._marks_waiting()):
             return
         if _queued is None and msg:
-            self.entry.remember(msg)
+            self.entry.remember(msg, self._active_tab_id if getattr(
+                self._chat_ctxs.get(self._active_tab_id), "no_log", False) else "")
         _to = self._tab_by_id(self._active_tab_id) or {}
         if _to.get("kind") in ("green", "red") and pending and not msg.startswith("/") \
                 and (_to["kind"] == "red" or any(not str(f[2]).startswith("image/") for f in pending)):
@@ -19070,7 +19145,8 @@ enabled = true
 
     def clear_chat(self, confirmed=False):
         if not confirmed and getattr(self, "chat_display", None) is not None:
-            _n = len(getattr(self, "conversation_history", []) or [])
+            _n = len(getattr(self, "conversation_history", []) or []) \
+                or len(self.chat_display.toPlainText().strip() and "1")
             if _n and QMessageBox.question(
                     self, t("chat.clear_confirm_title"),
                     t("chat.clear_confirm_body", n=_n),
@@ -19078,6 +19154,8 @@ enabled = true
                     QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
         self._extract_pending(reason="clear")
+        if self._view_ctx() is not None:
+            self._forget_private(self._view_ctx(), self._active_tab_id)
         try:
             _c = self._view_ctx()
             _ids = [i for i in (getattr(_c, "session_uuid", "") or "",
@@ -20740,6 +20818,7 @@ enabled = true
                            or getattr(_c, "tab_id", "") or "")
         payload.setdefault("session_uuid", getattr(_c, "session_uuid", "") or "")
         payload.setdefault("log", not getattr(_c, "no_log", False))
+        payload.setdefault("anon", bool(getattr(_c, "anon", False)))
         if only_payload:
             return payload
         import uuid as _uuid_t

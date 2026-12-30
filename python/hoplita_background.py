@@ -135,13 +135,34 @@ def _vault():
         return None
 
 
+def _private():
+    return ""
+
+
+def private_of(job_id):
+    return str((_JOBS.get(job_id) or {}).get("private") or "")
+
+
+PRIVATE = _private
+
+
+def forget(conv):
+    if not conv:
+        return 0
+    with _LOCK:
+        ids = [k for k, j in _JOBS.items() if j.get("private") and conv in (j.get("conv"), j.get("tab"))]
+        for k in ids:
+            _JOBS.pop(k, None)
+    return len(ids)
+
+
 def _save():
     sql = _vault()
     if sql is None:
         return
     with _LOCK:
         jobs = [{k: v for k, v in j.items() if k not in ("busy",)}
-                for j in _JOBS.values()]
+                for j in _JOBS.values() if not j.get("private")]
     try:
         sql.meta_set(_KEPT, json.dumps(jobs, ensure_ascii=False, default=str))
     except Exception as e:
@@ -211,6 +232,8 @@ def new_run(conv, tab, turn, tool, arguments, label="", delegated=False):
              "tool": tool, "arguments": arguments if isinstance(arguments, dict) else {},
              "state": "live", "created": _now(), "delegated": bool(delegated),
              "fires": 0, "rounds": 0, "busy": False}
+        if PRIVATE():
+            j["private"] = PRIVATE()
         _JOBS[j["id"]] = j
     _save()
     return j
@@ -333,6 +356,8 @@ def new_watch(conv, tab, turn, label, probe, every_s=DEFAULT_EVERY_S,
              "next_at": _now() + (0 if probe.get("kind") == "terminal" else every_s)}
         if isinstance(_full, dict) and isinstance(_full.get("printed"), int):
             j["printed"] = _full["printed"]
+        if PRIVATE():
+            j["private"] = PRIVATE()
         _JOBS[j["id"]] = j
     _save()
     return {"job": j, "baseline": pv}
@@ -777,6 +802,7 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
     job = current_job()
     stem = job or _new_id()
     out_path = "" if capture_only else output_path(stem)
+    private = bool(PRIVATE() or _JOBS.get(job, {}).get("private"))
     t0 = _now()
     kw = {}
     import hoplita_paths
@@ -819,7 +845,7 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
             else:
                 text = ""
             return {"error": f"Timeout ({timeout}s)", "exit_code": -1,
-                    "output": text, "output_path": out_path,
+                    "output": text, **({} if private else {"output_path": out_path}),
                     "duration_s": round(_now() - t0, 1)}
         rc = proc.returncode
         out = {"exit_code": rc, "output": text[-OUTPUT_TAIL:],
@@ -827,10 +853,12 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
         if fence:
             out["fence"] = hoplita_fence.describe(fence)
         if not capture_only:
-            out["output_path"] = out_path
+            if not private:
+                out["output_path"] = out_path
             if len(text) > OUTPUT_TAIL:
                 out["truncated"] = True
-                out["note"] = f"the tail is shown; the whole output is in {out_path}"
+                out["note"] = ("the tail is shown, and the rest is not kept" if private else
+                               f"the tail is shown; the whole output is in {out_path}")
         if job and _JOBS.get(job, {}).get("state") == "stopped":
             out["stopped"] = True
         return out
@@ -839,6 +867,11 @@ def run_shell(command, cwd=None, timeout=600, capture_only=False, fence=None):
     finally:
         if job:
             _unregister_process(job)
+        if private and out_path:
+            try:
+                os.remove(out_path)
+            except OSError:
+                pass
 
 
 def _tail(path, n=OUTPUT_TAIL * 4):

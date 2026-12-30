@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 import fed_tools
 import hoplita_background
+import private_tabs
 import hoplita_children
 import hoplita_fence
 import hoplita_kill
@@ -4282,6 +4283,13 @@ def init_managers(password):
                     text = json.dumps(_obj, ensure_ascii=False, indent=1)
             except Exception:
                 pass
+            if _private_now():
+                _PRIVATE_WM.setdefault((_turn_conv_ids() or [""])[0], []).append(
+                    {"id": uuid.uuid4().hex, "title": f"{_title} {uuid.uuid4().hex[:4]}",
+                     "content": f"{_wm_tag_line()}\n{text}"})
+                _tq = _PRIVATE_WM[(_turn_conv_ids() or [""])[0]][-1]["title"]
+                return (f"search_working_memory(query='<words, a name, a figure>', "
+                        f"title='{_tq}') for the passages that mention it")
             tool_add_note(WORKING_MEMORY,
                           _title, f"{_wm_tag_line()}\n{text}",
                           _system=True)
@@ -7211,7 +7219,8 @@ _THIS_SESSION = ("this", "this one", "current", "esta", "esta conversacion",
 
 
 def _set_turn_session(uuid_, code_project="", conv="", rag_docs=0, images=None,
-                      job="", fence=None, opened=()):
+                      job="", fence=None, opened=(), private=""):
+    _TURN_SESSION.private = private
     _TURN_SESSION.uuid = (uuid_ or "").strip()
     fence = hoplita_fence.with_project(fence, code_project)
     _TURN_SESSION.fence = fence
@@ -7227,7 +7236,25 @@ def _set_turn_session(uuid_, code_project="", conv="", rag_docs=0, images=None,
 
 _TURN_SNAPSHOTS = {}
 _TURN_SNAPSHOT_FIELDS = ("uuid", "project", "rag_docs", "images", "conv", "tab",
-                         "job", "fence", "opened")
+                         "job", "fence", "opened", "private")
+
+
+def _private_now():
+    p = getattr(_TURN_SESSION, "private", "") or ""
+    if not p:
+        tid = str(getattr(getattr(_ORCH, "ctx", None), "turn_id", "") or "").split("~", 1)[0]
+        p = (_TURN_SNAPSHOTS.get(tid) or {}).get("private") or "" if tid else ""
+    return p
+
+
+_PRIVATE_WM = {}
+
+
+def _wm_notes():
+    held = [n for ns in list(_PRIVATE_WM.values()) for n in list(ns)]
+    return list(notes_mgr.get_notes(WORKING_MEMORY) or []) + held
+
+
 _TAB_FENCE = {}
 _TAB_OPENED = {}
 
@@ -15937,6 +15964,10 @@ def call_tool(req: ToolCallReq):
         return {"tool": req.tool,
                 "result": {"error": f"🛡 FIREWALL: '{req.tool}' blocked"},
                 "duration_s": 0}
+    _priv = _from.get("private") or hoplita_background.private_of(req.background_job.strip())
+    if _priv == "anon" and req.tool in private_tabs.closed((req.tool,)):
+        return {"tool": req.tool, "duration_s": 0,
+                "result": {"error": f"'{req.tool}' is not available in an anonymous conversation"}}
     if req.tool not in TOOLS:
         raise HTTPException(404, f"Tool '{req.tool}' does not exist. Do not guess "
                                  "names: use one from the catalogue.")
@@ -15949,6 +15980,8 @@ def call_tool(req: ToolCallReq):
         if _snap:
             for k, v in _snap.items():
                 setattr(_TURN_SESSION, k, v)
+        if _priv:
+            _TURN_SESSION.private = _priv
         _req_proj = (getattr(req, "code_project", "") or "").strip()
         if _req_proj:
             _TURN_SESSION.project = _req_proj
@@ -15985,7 +16018,8 @@ def call_tool(req: ToolCallReq):
         import traceback; traceback.print_exc()
         result = {"error": str(e)}
     dur = time.time() - t0
-    print(f"[MCP] {req.tool}({json.dumps(req.arguments, ensure_ascii=False)[:80]}) → {dur:.1f}s")
+    if not _priv:
+        print(f"[MCP] {req.tool}({json.dumps(req.arguments, ensure_ascii=False)[:80]}) → {dur:.1f}s")
     try:
         json.dumps(result)
     except (TypeError, ValueError):
@@ -16020,6 +16054,21 @@ def memory_snapshot_reset(key):
         if k and _MEM_SNAPSHOTS.pop(k, None) is not None:
             n += 1
     return n
+
+
+class ForgetReq(BaseModel):
+    ids: list[str] = []
+
+
+@app.post("/agent/forget")
+def agent_forget(req: ForgetReq):
+    ids = {i.strip() for i in req.ids if i and i.strip()}
+    gone = wm_forget(ids)
+    for i in ids:
+        for store in (_MEM_SNAPSHOTS, _LAST_TURN_EP, _TAB_FENCE, _TAB_OPENED, _HOT_FROZEN):
+            store.pop(i, None)
+        gone += hoplita_background.forget(i)
+    return {"ok": True, "gone": gone}
 
 
 class MemorySnapshotReq(BaseModel):
@@ -16154,7 +16203,7 @@ def tool_search_working_memory(query, title="", regex=False, context=1, k=5):
     except Exception:
         k = 5
     ids_now = set(_turn_conv_ids())
-    notes = [n_ for n_ in (notes_mgr.get_notes(WORKING_MEMORY) or [])
+    notes = [n_ for n_ in _wm_notes()
              if ids_now and (_wm_sessions_of(n_) or set()) & ids_now]
     if title:
         _want = title.strip().lower()
@@ -16183,8 +16232,9 @@ def tool_search_working_memory(query, title="", regex=False, context=1, k=5):
             **({"more": f"{found['total'] - len(out)} more passage(s): narrow "
                         f"the query, context=0, or title= one text"}
                if found["total"] > len(out) else {}),
-            "read_more": "read_note(category='working-memory', title=<title>, "
-                         "start_line, end_line) around a passage's lines"}
+            **({} if _private_now() else {
+                "read_more": "read_note(category='working-memory', title=<title>, "
+                             "start_line, end_line) around a passage's lines"})}
 
 
 def _elsewhere(who):
@@ -16507,7 +16557,7 @@ def wm_forget(session_uuid, orphans=False):
     want = ({session_uuid} if isinstance(session_uuid, str)
             else set(session_uuid or ()))
     want = {(i or "").strip() for i in want}
-    gone = 0
+    gone = sum(len(_PRIVATE_WM.pop(i, ())) for i in want if i)
     for cat in _CONV_SCOPED:
         try:
             for n_ in list(notes_mgr.get_notes(cat) or []):
@@ -17541,6 +17591,16 @@ def _code_project_note(path):
             f"fix the line (project_write note='spec')."
             + memo)
 
+def _prepare_anonymous(out):
+    if not out or out[0].get("role") != "system":
+        out.insert(0, {"role": "system", "content": ""})
+    for key in ("prompts.anonymous", "prompts.background", "prompts.language_directive", "prompts.no_false_claims",
+                "prompts.identity"):
+        out = _prepend_system(out, _tr(key))
+    out = _inject_block(out, _tr("prompts.today", date=datetime.now().strftime("%Y-%m-%d")), stable=False)
+    return _inject_block(out, _tr("prompts.machine", **_machine_facts()), stable=False)
+
+
 def prepare_turn_messages(messages, pinned_skills=None, emit=None,
                           code_project="", local_only=False):
     _given = []
@@ -17565,6 +17625,8 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
             break
 
     out = list(messages or [])
+    if _private_now() == "anon":
+        return _prepare_anonymous(out), {"given": ""}
 
     if out and out[0].get("role") != "system":
         out.insert(0, {"role": "system", "content": ""})
@@ -17650,7 +17712,7 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
 
     try:
         _ids_now = set(_turn_conv_ids())
-        _spills = [n_ for n_ in (notes_mgr.get_notes(WORKING_MEMORY) or [])
+        _spills = [n_ for n_ in _wm_notes()
                    if _ids_now and (_wm_sessions_of(n_) or set()) & _ids_now]
     except Exception:
         _spills = []
@@ -18465,6 +18527,8 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
             unattended=ctx.unattended, turn_id=ctx.turn_id,
             code_project=ctx.code_project, policy=ctx.policy,
             local_only=ctx.local_only, remote=getattr(ctx, "remote", False))
+    if _private_now() == "anon":
+        return "[sub-agent error: a child has a memory of its own, and this conversation is anonymous]"
     msgs = ([{"role": "system", "content": hoplita_children.system_block(pack)
               + "\n\n" + _tr("prompts.background")}]
             + _session_history_fit(history, 0 if not history else _ctx_window_now())
@@ -19040,6 +19104,7 @@ class AgentTurnReq(BaseModel):
     conv: Optional[str] = ""
     conv_author: Optional[str] = ""
     log: bool = True
+    anon: bool = False
     endpoint: Optional[Dict[str, Any]] = None
     compact: bool = False
     delegate: List[str] = []
@@ -19092,14 +19157,28 @@ def agent_qa(req: AgentQAReq):
 
 @app.post("/agent/turn")
 def agent_turn(req: AgentTurnReq):
-    return StreamingResponse(_agent_turn_events(req),
-                             media_type="application/x-ndjson")
+    if req.anon:
+        req.log, req.local_only = False, True
+        req.pinned_skills, req.code_project = None, ""
+        req.mirror_tab = req.conv = req.job_id = req.session_uuid = ""
+    was = getattr(_TURN_SESSION, "private", "")
+    _TURN_SESSION.private = _private_of(req)
+    try:
+        return StreamingResponse(_agent_turn_events(req), media_type="application/x-ndjson")
+    finally:
+        _TURN_SESSION.private = was
+
+
+def _private_of(req):
+    return "anon" if req.anon else "nolog" if not (req.log or req.compact) else ""
 
 
 def _agent_turn_events(req):
+    _private = _private_of(req)
     policy = TurnPolicy(req.blocked_tools or (), req.opened_tools,
                         ids=(req.session, req.session_uuid),
-                        fixed=() if req.window else WINDOW_TOOLS)
+                        fixed=(frozenset() if req.window else frozenset(WINDOW_TOOLS))
+                        | (private_tabs.closed(TOOLS) if req.anon else frozenset()))
     import fed_agent
 
     turn_id = req.turn_id or uuid.uuid4().hex[:12]
@@ -19261,7 +19340,7 @@ def _agent_turn_events(req):
                           conv=req.session or "", rag_docs=req.rag_docs,
                           images=_attached_images_of(req.messages),
                           job=req.job_id or "", fence=req.fence,
-                          opened=req.opened_tools)
+                          opened=req.opened_tools, private=_private)
         _turn_snapshot_file(turn_id)
         _turn_messages_file(turn_id, req.messages)
         try:
@@ -23600,6 +23679,8 @@ if __name__ == "__main__":
             print("[MCP] " + _t0("mcp.log_dual", path=log_path))
         except Exception as e:
             print("[MCP] ⚠ " + _t0("mcp.log_fail", path=log_path, err=e))
+    sys.stdout = private_tabs.Muffled(sys.stdout, _private_now)
+    sys.stderr = private_tabs.Muffled(sys.stderr, _private_now)
 
     import hoplita_version as _ver
     _lab = _ver.label()
@@ -23690,6 +23771,7 @@ if __name__ == "__main__":
         _review_start()
         register_manager_map()
         import fed_agent as _fa_bg
+        hoplita_background.PRIVATE = _private_now
         hoplita_background.configure(
             _hb(), run_fn=_background_run_tool,
             deliver_fn=_background_deliver, max_fn=_background_ceiling,

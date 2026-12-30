@@ -78,8 +78,9 @@ def _shell_kind(shell_path):
 
 class PTYBackend:
 
-    def __init__(self, shell_cmd, cols=100, rows=30, fence=None, cwd=""):
+    def __init__(self, shell_cmd, cols=100, rows=30, fence=None, cwd="", history=True):
         self.shell_cmd = shell_cmd
+        self.history = history
         self.fence = fence or None
         self.cwd = cwd
         self.cols = cols
@@ -125,6 +126,8 @@ class PTYBackend:
             env = os.environ.copy()
             env["TERM"] = "xterm-256color"
             env["COLORTERM"] = "truecolor"
+            if not self.history:
+                env["HISTFILE"] = ""
             if not env.get("LANG"):
                 env["LANG"] = "en_US.UTF-8"
                 if env.get("LC_CTYPE") in ("C.UTF-8", "C.utf8", "UTF-8"):
@@ -558,7 +561,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
     _screen_req = pyqtSignal(object)
 
-    def __init__(self, parent=None, shell=None, fence=None, cwd=""):
+    def __init__(self, parent=None, shell=None, fence=None, cwd="", history=True):
         if not QWEBENGINE_AVAILABLE:
             raise RuntimeError(
                 f"PyQt6-WebEngine could not be imported.\n\n"
@@ -601,7 +604,7 @@ class TerminalWidget(QWebEngineView if QWEBENGINE_AVAILABLE else object):
 
         self.shell_cmd = shell or _default_shell()
         self.shell_kind = _shell_kind(self.shell_cmd)
-        self.pty = PTYBackend(self.shell_cmd, cols=100, rows=30, fence=fence, cwd=cwd)
+        self.pty = PTYBackend(self.shell_cmd, cols=100, rows=30, fence=fence, cwd=cwd, history=history)
         self.bridge = TerminalBridge(self.pty)
 
         self._captures = []

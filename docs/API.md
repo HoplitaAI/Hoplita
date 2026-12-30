@@ -63,7 +63,8 @@ paint as it happens.
 | `orchestrate` | — | Run the multi-agent orchestrator DIRECTLY as this turn, instead of letting the model decide. This is `/multi`. |
 | `council` | — | Run a COUNCIL directly as this turn: `{topic, members[], first, context}` deliberates; `{mode: "chat", message, thread[], members[], first, context, working[]}` puts one message to the council's table instead (see the `council` event below). Same idea as `orchestrate` and the same reason — in a conversation the seats are already chosen (the models added to the tab), so no LLM round trip is spent deciding any of it and the router gets no vote on who sits. `members` are pool aliases (`base` = the endpoint this turn is pinned to), `first` is who answers, `context` is a briefing that travels with the matter, `working` is what others are doing in the conversation meanwhile (`[{who, text}]`, the words each was asked with). Send `messages` with it, as on any turn, and the conversation is filed behind the seats' `search_conversation`; send none and no door is promised. A seat answering a `chat` message is a sub-agent under this turn's `blocked_tools` and `local_only`, and with `code_project` set it works in code mode in that project (the same note and gates as the turn's own model). On a later turn without `council`, a reply in `messages` that pool models signed (`**alias:** …`) reaches the turn's model split by who said it: what its own alias signed stays an assistant message, what the others signed is a user message that says whose answers they are. |
 | `turn_id` | generated | So you can cancel it. |
-| `log` | `true` | Whether to record this turn in the searchable message log. `false` = an EPHEMERAL conversation: nothing is written, nothing is saved, nothing leaves the machine. |
+| `log` | `true` | Whether this conversation is kept. `false` = nothing of it is: not in the searchable log, the working memory (held in the process until `POST /agent/forget`), the background jobs, the output files of its commands or the server's own log. |
+| `anon` | `false` | An ANONYMOUS conversation: `log: false` and `local_only`, and the person's memory is not read either. No facts, lessons, notes, skills or project are put in front of the model, and the tools that read or write what HOPLITA keeps are neither offered nor run; what is open is listed in `python/private_tabs.py`. |
 | `session` | `""` | Which conversation this turn belongs to, so the searchable message log can group it. Every turn is logged verbatim here in the MCP — not in the face — because the GUI, the CLI, cron and turns arriving from another machine all come through this door. Empty still logs, just ungrouped. |
 | `session_uuid` | `""` | The SAVED conversation this turn belongs to (a `chat_sessions` uuid). NOT the same as `session` above: that one only groups the log, this one is the row. It is what lets a tool point at «THIS conversation» — `add_cron(context_session="this")` — without the model having to know the tab's title, which a fresh tab does not have. Empty when the tab has never been saved, and then attaching it says so instead of guessing. |
 | `tab_title` | `""` | The tab's name, as the other agents at work see this one (`sibling_agents`). |
@@ -438,6 +439,10 @@ the loop has not read it; `withdrawn: false` means it already reached the model
 or the turn is gone. At a table's turn (`council` with `mode: "chat"`), `seat`
 is the model the words are for: they enter while it is the one answering, and
 `{injected: false}` says it is not.
+
+## `POST /agent/forget`
+
+`{ids[]}`: a conversation that was not kept (`log: false`) is over; `ids` are the ones it went by (`session`, `session_uuid`). What the server still held of it in memory goes: the full texts of its big results, its jobs, its picture of the memory. Answers `{ok, gone}`.
 
 ## `POST /agent/memory_snapshot`
 `{session, action: "reset"}` → `{reset, held}`. Drops a conversation's MEMORY

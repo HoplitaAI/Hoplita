@@ -812,6 +812,9 @@ class HistoryPage(QWidget):
         uuids = [u for u in uuids if self._row(u) and u not in self.gone]
         if not uuids:
             return
+        if not self.w._sure(t("dlg.delete_one_q", what=self._row(uuids[0]).get("title") or t("sess.untitled"))
+                            if len(uuids) == 1 else t("hist.delete_n_q", n=len(uuids))):
+            return
         if commit is not None or self._commit is not None:
             self.settle()
         for u in uuids:
