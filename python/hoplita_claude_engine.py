@@ -306,6 +306,15 @@ def _fenced(fence, name, args, cwd):
             str(args.get("file_path") or args.get("notebook_path") or "")))
         if hoplita_fence.writes_outside(fence, path):
             return f"{path} is outside this tab's fence. {hoplita_fence.describe(fence)}", None
+    if name in ("Read", "NotebookRead", "Grep", "Glob", "LS"):
+        top = cwd or os.path.expanduser("~")
+        path = os.path.join(top, os.path.expanduser(str(
+            args.get("file_path") or args.get("notebook_path") or args.get("path") or "")))
+        asked = [path] + ([os.path.join(path, p.split("*", 1)[0])] if (p := str(args.get("pattern") or ""))
+                          and name == "Glob" else [])
+        for p in asked:
+            if hoplita_fence.hidden(fence, p, inside=name not in ("Read", "NotebookRead", "LS")):
+                return hoplita_fence.refused_read(fence, p), None
     return "", None
 
 

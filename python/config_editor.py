@@ -24,6 +24,7 @@ CHAT_TAB = [
     ("CHAT", "client_tool_timeout", "int", (60, 21600)),
     ("CHAT", "max_threads", "int", (1, 64)),
     ("CHAT", "fence_by_default", "bool", None),
+    ("CHAT", "fence_hide", "str", None),
     ("CHAT", "timeout", "int", (5, 36000)),
     ("CHAT", "max_tokens", "int", (256, 400000)),
     ("CHAT", "context_length", "int", (0, 4000000)),

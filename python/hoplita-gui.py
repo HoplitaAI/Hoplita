@@ -3864,7 +3864,11 @@ class ChatAssistantWindow(QMainWindow):
         if not self._fence_by_default():
             return None
         import hoplita_fence
-        return {"write": [], "net": True} if hoplita_fence.state()["ok"] else None
+        return self._default_fence() if hoplita_fence.state()["ok"] else None
+
+    def _default_fence(self):
+        hide = [p.strip() for p in self.config.get("CHAT", "fence_hide", fallback="").split(",") if p.strip()]
+        return dict({"write": [], "net": True}, **({"hide": hide} if hide else {}))
 
     _SHELL_TOOLS = frozenset(("run_command", "exec_command", "terminal_type", "terminal_open"))
 
@@ -3888,7 +3892,7 @@ class ChatAssistantWindow(QMainWindow):
         if busy:
             self.tell(t("fence.not_auto_busy", names=", ".join(busy)), "fence")
             return
-        self._set_tab_fence(tab_id, {"write": [], "net": True})
+        self._set_tab_fence(tab_id, self._default_fence())
         self.tell(t("fence.auto"), "fence")
 
     def _edit_tab_fence(self, tab_id):
@@ -3903,7 +3907,7 @@ class ChatAssistantWindow(QMainWindow):
             st = hoplita_fence.state()
         from fence_dialog import FenceDialog
         dlg = FenceDialog(self, tab.get("title", ""), getattr(ctx, "fence", None), st,
-                          project=getattr(ctx, "code_project", "") or "")
+                          project=getattr(ctx, "code_project", "") or "", default=self._default_fence())
         if not dlg.exec():
             return
         self._set_tab_fence(tab_id, dlg.fence())
@@ -3927,6 +3931,7 @@ class ChatAssistantWindow(QMainWindow):
                 n = 0
         self.tell((t("fence.set", what=t(
                 "fence.what", folders="".join(f"{d}, " for d in ctx.fence.get("write") or []),
+                hide=t("fence.what_hide", folders=", ".join(ctx.fence["hide"])) if ctx.fence.get("hide") else "",
                 net=t("fence.what_net" if ctx.fence.get("net", True) else "fence.what_nonet"))) if ctx.fence
              else t("fence.cleared"))
             + ("\n" + t("fence.terminals_renewed", n=n) if n else ""), "fence")

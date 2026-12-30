@@ -2,6 +2,10 @@
 
 ## Changelog — December 2026
 
+**The fence can hide folders**
+- **New**: besides where a tab may write, its fence says what it may not read. One click hides your home folder; the project in it is still worked on. The operating system holds the commands and terminals to it (Linux and macOS), and HOPLITA its own tools and Claude Code's.
+- **New**: *What a fence hides*, in the settings: what every new fence starts with.
+
 **Anonymous chats**
 - **New**: an anonymous chat, in the sidebar. Its model knows nothing of your facts, lessons, notes or other conversations, adds nothing to them, and the conversation leaves no log. Everything else works as in any tab, under its firewall. It is anonymous from its first word to its last; closing or clearing it wipes what was said.
 - **New**: an anonymous chat can also be kept, to go on with it another day. It still reads nothing of yours and adds nothing to your memory; the conversation stays encrypted in the History of that machine, out of sync and out of reach of every other conversation, until you delete it. The tab's menu turns one kind into the other.

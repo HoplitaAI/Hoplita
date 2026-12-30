@@ -1,8 +1,10 @@
 import contextlib
 import ctypes
 import os
+import re as _re
 import sys
 import threading
+from urllib.parse import unquote as _unquote
 
 _SYS_CREATE_RULESET, _SYS_ADD_RULE, _SYS_RESTRICT_SELF = 444, 445, 446
 _CREATE_RULESET_VERSION = 1
@@ -10,6 +12,8 @@ _RULE_PATH_BENEATH, _RULE_NET_PORT = 1, 2
 _PR_SET_NO_NEW_PRIVS = 38
 
 _FS_WRITE_FILE = 1 << 1
+_FS_READ_FILE = 1 << 2
+_FS_READ_DIR = 1 << 3
 _FS_REMOVE_DIR = 1 << 4
 _FS_REMOVE_FILE = 1 << 5
 _FS_MAKE_CHAR = 1 << 6
@@ -27,6 +31,15 @@ _NET_CONNECT_TCP = 1 << 1
 _ALWAYS = ("/tmp", "/var/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/tty",
            "/dev/pts", "/dev/shm", "~/.cache", "~/.local", "~/.npm", "~/.cargo",
            "~/go", "~/.m2", "~/.gradle", "~/Library/Caches")
+
+_NEEDED = ("~/.gitconfig", "~/.config/git", "~/.profile", "~/.bashrc", "~/.bash_profile", "~/.bash_logout",
+           "~/.bash_aliases", "~/.inputrc", "~/.zshrc", "~/.zshenv", "~/.zprofile", "~/.zlogin",
+           "~/.local/bin", "~/.local/lib", "~/.local/share/uv", "~/.local/share/pnpm", "~/.local/share/pipx",
+           "~/.local/share/mise", "~/.npm", "~/.nvm", "~/.volta", "~/.bun", "~/.deno", "~/.cargo", "~/.rustup",
+           "~/go", "~/.m2", "~/.gradle", "~/.sdkman", "~/.pyenv", "~/.rbenv", "~/.asdf", "~/miniconda3",
+           "~/anaconda3", "~/Library/Python", "~/Library/pnpm")
+_NEEDED_CACHES = ("go-build", "golangci-lint", "pip", "uv", "npm", "node", "node-gyp", "yarn", "pnpm", "ccache",
+                  "sccache", "pre-commit", "mypy", "ruff", "typescript", "ms-playwright", "huggingface", "Homebrew")
 
 SEATBELT = "/usr/bin/sandbox-exec"
 
@@ -67,7 +80,7 @@ def abi():
 def state():
     v = abi()
     if v:
-        return {"ok": True, "net": v >= 4, "abi": v,
+        return {"ok": True, "net": v >= 4, "hide": True, "abi": v,
                 "why": "" if v >= 4 else
                 "this kernel's Landlock cannot close the network (kernel 6.7+ can)"}
     if sys.platform.startswith("linux"):
@@ -75,21 +88,135 @@ def state():
                 "why": "this kernel has no Landlock enabled"}
     if sys.platform == "darwin":
         if os.access(SEATBELT, os.X_OK):
-            return {"ok": True, "net": True, "abi": 0, "why": ""}
+            return {"ok": True, "net": True, "hide": True, "abi": 0, "why": ""}
         return {"ok": False, "net": False, "abi": 0,
                 "why": f"this Mac has no {SEATBELT}"}
     return {"ok": False, "net": False, "abi": 0,
             "why": "commands are fenced on Linux and macOS; not on this system yet"}
 
 
+def hides(fence):
+    own = [str(p or "").strip() for p in (fence or {}).get("hide") or []]
+    own = [os.path.realpath(os.path.expanduser(p)) for p in own if p]
+    if own:
+        try:
+            import server_key
+            own.append(os.path.realpath(server_key.path()))
+        except ImportError:
+            pass
+    return list(dict.fromkeys(own))
+
+
+def _opens(fence):
+    out = [p for p in (fence or {}).get("write") or [] if p]
+    out += [g for g in map(git_dir_outside, map(os.path.expanduser, out)) if g] if os.name == "posix" else []
+    out += _NEEDED
+    out += [f"{base}/{c}" for base in ("~/.cache", "~/Library/Caches") for c in _NEEDED_CACHES]
+    out += [sys.prefix, sys.base_prefix, os.path.dirname(os.path.abspath(__file__))]
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if os.path.isabs(d):
+            up = os.path.dirname(d.rstrip("/"))
+            out += [d, os.path.join(up, "lib"), os.path.join(up, "libexec")]
+    home = os.path.realpath(os.path.expanduser("~"))
+    shut = {*hides(fence), home, "/"}
+    out = [os.path.realpath(os.path.expanduser(p)) for p in out]
+    return list(dict.fromkeys(p for p in out if p not in shut and os.path.exists(p)))
+
+
+def _rules(fence):
+    hid = hides(fence)
+    if not hid:
+        return []
+    return sorted([(p, True) for p in hid] + [(p, False) for p in _opens(fence) if p not in hid],
+                  key=lambda r: len(r[0]))
+
+
+def _under(path, top):
+    return path == top or path.startswith(top.rstrip("/") + "/")
+
+
+def _is_hidden(path, rules):
+    got = False
+    for p, hid in rules:
+        if _under(path, p):
+            got = hid
+    return got
+
+
+def hidden(fence, path, inside=False):
+    rules = _rules(fence)
+    if not rules or isinstance(path, int) or path is None:
+        return False
+    try:
+        p = os.path.realpath(os.path.expanduser(os.fsdecode(path)))
+    except (TypeError, ValueError, OSError):
+        return False
+    return _is_hidden(p, rules) or (inside and any(h and _under(q, p) for q, h in rules))
+
+
+def named_hidden(fence, args, cwd=""):
+    rules = _rules(fence)
+    if not rules:
+        return ""
+    todo = [args]
+    while todo:
+        v = todo.pop()
+        if isinstance(v, dict):
+            todo += [x for k, x in v.items() if k != "command"]
+        elif isinstance(v, (list, tuple)):
+            todo += list(v)
+        elif isinstance(v, str) and v:
+            names = [_unquote(n) for n in _re.findall(r"file://(/[^\s\"'<>)]+)", v)]
+            if len(v) < 4096 and "\n" not in v:
+                if v.startswith(("/", "~")):
+                    names.append(v)
+                elif cwd and ("/" in v or v.startswith(".")) and os.path.exists(os.path.join(cwd, v)):
+                    names.append(os.path.join(cwd, v))
+            for n in names:
+                if _is_hidden(os.path.realpath(os.path.expanduser(n)), rules):
+                    return n
+    return ""
+
+
+def refused_read(fence, path):
+    return (f"{path} is in a folder this tab's fence hides ({', '.join(fence.get('hide') or [])}): neither its "
+            f"commands nor its tools read there. The person chose it; they change it in the tab's menu.")
+
+
+def _read_roots(fence):
+    rules, out = _rules(fence), []
+
+    def walk(d):
+        below = [(p, h) for p, h in rules if p != d and _under(p, d)]
+        if _is_hidden(d, rules):
+            tops = [p for p, h in below if not h]
+            for p in tops:
+                if not any(q != p and _under(p, q) for q in tops):
+                    walk(p)
+        elif not any(h for _p, h in below):
+            out.append(d)
+        else:
+            try:
+                kids = [e.path for e in os.scandir(d) if not e.is_symlink()]
+            except OSError:
+                return
+            for k in kids:
+                walk(k)
+    walk("/")
+    return out
+
+
 def write_paths(fence, tmp=None):
     import tempfile
-    out = []
+    out, rules = [], _rules(fence)
     own = [os.path.expanduser(str(p or "").strip()) for p in (fence or {}).get("write") or []]
     gits = [g for g in (git_dir_outside(p) for p in own if p and os.path.isdir(p)) if g] if os.name == "posix" else []
-    for p in own + gits + list(_ALWAYS) + [tmp or tempfile.gettempdir()]:
+    always = list(_ALWAYS)
+    if rules:
+        always += [f"{base}/{c}" for base in ("~/.cache", "~/Library/Caches") for c in _NEEDED_CACHES]
+    for p in own + gits + always + [tmp or tempfile.gettempdir()]:
         p = os.path.abspath(os.path.expanduser(str(p or "").strip()))
-        if p and os.path.exists(p) and p not in out:
+        if p and os.path.exists(p) and p not in out and not _is_hidden(os.path.realpath(p), rules):
             out.append(p)
     return out
 
@@ -170,6 +297,8 @@ def seatbelt_profile(fence):
              '(allow file-write* (regex #"^/dev/(ttys[0-9]+|ptmx|fd/[0-9]+|dtracehelper)$"))',
              '(allow process-exec* (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/top"))',
              "(deny appleevent-send)", "(deny lsopen)", "(deny job-creation)"]
+    for p, hid in _rules(fence):
+        lines.append(f"({'deny' if hid else 'allow'} file-read-data file-read-xattr (subpath {_sb(p)}))")
     if not (fence or {}).get("net", True):
         lines += ["(deny network-outbound (remote ip))",
                   "(deny network-bind (local ip))",
@@ -205,18 +334,24 @@ def seal(fence):
         fs |= _FS_REFER
     if v >= 3:
         fs |= _FS_TRUNCATE
+    read = (_FS_READ_FILE | _FS_READ_DIR) if hides(fence) else 0
     close_net = v >= 4 and not (fence or {}).get("net", True)
-    attr = _RulesetAttr(fs, (_NET_BIND_TCP | _NET_CONNECT_TCP) if close_net else 0)
+    attr = _RulesetAttr(fs | read, (_NET_BIND_TCP | _NET_CONNECT_TCP) if close_net else 0)
     size = ctypes.sizeof(_RulesetAttr) if v >= 4 else 8
     rfd = sc(ctypes.c_long(_SYS_CREATE_RULESET), ctypes.byref(attr), ctypes.c_size_t(size),
              ctypes.c_uint32(0))
     if rfd < 0:
         raise OSError(ctypes.get_errno(), "landlock_create_ruleset failed")
     try:
-        for p in write_paths(fence):
-            fd = os.open(p, os.O_PATH | os.O_CLOEXEC)
+        for p, may in [(p, fs) for p in write_paths(fence)] + [(p, read) for p in (_read_roots(fence) if read else ())]:
             try:
-                allowed = fs if os.path.isdir(p) else (fs & (_FS_WRITE_FILE | _FS_TRUNCATE))
+                fd = os.open(p, os.O_PATH | os.O_CLOEXEC)
+            except OSError:
+                if may == read:
+                    continue
+                raise
+            try:
+                allowed = may if os.path.isdir(p) else (may & (_FS_WRITE_FILE | _FS_TRUNCATE | _FS_READ_FILE))
                 rule = _PathBeneath(allowed, fd)
                 if sc(ctypes.c_long(_SYS_ADD_RULE), ctypes.c_int(rfd),
                       ctypes.c_int(_RULE_PATH_BENEATH), ctypes.byref(rule),
@@ -252,6 +387,7 @@ def preexec(fence):
 
 
 def _touches(fence, argv, cwd):
+    rules = _rules(fence)
     own = [os.path.realpath(os.path.expanduser(p)) for p in fence.get("write") or []]
     for a in [cwd] + (list(argv) if isinstance(argv, (list, tuple)) else []):
         try:
@@ -260,6 +396,10 @@ def _touches(fence, argv, cwd):
             continue
         if os.path.isabs(a) and _inside(a, own):
             return True
+        for n in _re.findall(r"(?:^|[=:,\s'\"])(/[^\s'\",:]*)", a) if rules else ():
+            p = os.path.realpath(n)
+            if _is_hidden(p, rules) or any(h and _under(q, p) for q, h in rules if p != "/"):
+                return True
     return False
 
 
@@ -289,6 +429,8 @@ def seal_children(fence_of):
 
 def run_argv(fence, command, shell="/bin/bash"):
     import json
+    if fence.get("hide"):
+        fence = dict(fence, hide=hides(fence))
     return [sys.executable, "-I", os.path.abspath(__file__), json.dumps(fence), shell, command]
 
 
@@ -360,7 +502,8 @@ def describe(fence):
     net = "network allowed" if fence.get("net", True) else (
         "no network" if st.get("net") else "network allowed (this kernel cannot close it)")
     return ("fenced: writes only in " + "".join(f"{p}, " for p in own)
-            + "temp folders and caches; " + net)
+            + "temp folders and caches; "
+            + (f"cannot read {', '.join(fence['hide'])}; " if fence.get("hide") else "") + net)
 
 
 
@@ -370,6 +513,8 @@ _EVENTS_ONE = {"os.remove": 0, "os.rmdir": 0, "os.mkdir": 0, "shutil.rmtree": 0,
                "shutil.chown": 0}
 _EVENTS_TWO = {"os.rename": (0, 1), "shutil.copyfile": (1,), "shutil.copytree": (1,),
                "shutil.move": (0, 1), "os.symlink": (1,), "os.link": (1,)}
+_EVENTS_READ = {"os.listdir": 0, "os.scandir": 0, "shutil.copyfile": 0, "shutil.copytree": 0, "shutil.move": 0,
+                "os.link": 0}
 _PATHS_CACHE = {}
 
 
@@ -421,13 +566,36 @@ def guard(fence_of, own=()):
     own = [os.path.realpath(os.path.expanduser(o)) for o in own if o]
     tmp = tempfile.gettempdir()
 
+    def reads(path):
+        if getattr(busy, "on", False) or getattr(_LIFTED, "on", False):
+            return
+        busy.on = True
+        try:
+            try:
+                fence = fence_of()
+            except Exception:
+                fence = None
+            if not (fence and fence.get("hide")) or path is None or isinstance(path, int):
+                return
+            key = ("hide", *fence["hide"], "", *(fence.get("write") or ()))
+            rules = _PATHS_CACHE.get(key)
+            if rules is None:
+                rules = _PATHS_CACHE[key] = _rules(fence)
+            p = os.path.realpath(os.fsdecode(path))
+            if _is_hidden(p, rules) and not any(_under(p, o) for o in own):
+                raise FenceRefused(refused_read(fence, p))
+        finally:
+            busy.on = False
+
     def hook(event, args):
+        if event in _EVENTS_READ:
+            reads(args[_EVENTS_READ[event]] if args else None)
         if event == "open":
             mode = args[1] if len(args) > 1 else None
             flags = args[2] if len(args) > 2 else 0
             if not ((mode and any(c in str(mode) for c in "wax+"))
                     or (isinstance(flags, int) and flags & _WRITE_FLAGS)):
-                return
+                return reads(args[0] if args else None)
             idx = (0,)
         elif event in _EVENTS_ONE:
             idx = (_EVENTS_ONE[event],)
@@ -445,7 +613,7 @@ def guard(fence_of, own=()):
                 fence = None
             if not fence:
                 return
-            key = tuple(fence.get("write") or ())
+            key = (*(fence.get("write") or ()), "", *(fence.get("hide") or ()))
             allowed = _PATHS_CACHE.get(key)
             if allowed is None:
                 allowed = [os.path.realpath(p) for p in write_paths(fence, tmp)]

@@ -4614,6 +4614,14 @@ def _turn_fence():
     return None
 
 
+def _reads_hidden(arguments):
+    fence = _turn_fence()
+    if not (fence and fence.get("hide")):
+        return ""
+    named = hoplita_fence.named_hidden(fence, arguments, getattr(_TURN_SESSION, "project", "") or "")
+    return hoplita_fence.refused_read(fence, named) if named else ""
+
+
 def tool_run_command(command, cwd=None, timeout=60):
     import signal as _sig
     cwd = _cmd_cwd(cwd) or os.getcwd()
@@ -4680,6 +4688,7 @@ def _background_run_tool(name, arguments):
         return {"error": f"'{name}' is not available here"}
     import fed_agent as _fa
     _shape = _fa.args_contract_complaint(name, arguments, TOOL_PARAMS.get(name))
+    _shape = _shape or ({"error": _reads_hidden(arguments)} if _reads_hidden(arguments) else None)
     if _shape:
         return _shape
     try:
@@ -16024,6 +16033,7 @@ def call_tool(req: ToolCallReq):
                 import fed_agent as _fa
                 result = (_fa.args_contract_complaint(req.tool, req.arguments,
                                                    TOOL_PARAMS.get(req.tool))
+                          or ({"error": _reads_hidden(req.arguments)} if _reads_hidden(req.arguments) else None)
                           or TOOLS[req.tool]["fn"](req.arguments))
         finally:
             hoplita_background.CURRENT.job = ""
@@ -23869,6 +23879,8 @@ if __name__ == "__main__":
         hoplita_background.start()
         _enroll_from_env()
         sys.addaudithook(hoplita_fence.guard(_turn_fence, own=[_hb()]))
+        import fed_agent
+        fed_agent._reads_hidden = _reads_hidden
         hoplita_fence.seal_children(_turn_fence)
         cron_mgr.runs_here = _cron_runs_here
         threading.Thread(target=_cron_clock, daemon=True, name="cron-clock").start()

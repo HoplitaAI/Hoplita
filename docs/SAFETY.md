@@ -62,6 +62,14 @@ commands may touch. Right-click a chat tab → *Fence this tab's commands…*:
   files are not. A second tab on the same repository works in a worktree
   HOPLITA makes beside it (`<name>.worktrees/…`): that is its project, and
   where it may write.
+- **Folders it may not read**: none unless you add them; *Hide my home folder*
+  adds yours. Neither the tab's commands nor HOPLITA's tools read there, a link
+  to it included. Inside it they still read the open project, the folders of the
+  first list, and what programs need: language tools and the settings of the
+  shell and git (`~/.bashrc`, `~/.gitconfig`…; add one of those to the list to
+  hide it too). On Linux the commands cannot list the folders above it either
+  (`ls /home`). *What a fence hides*, in the settings, is what every new fence
+  starts with (`[CHAT] fence_hide`).
 - **Allow the network**: unticked, its commands open no TCP connection.
 
 **By default**: off. *Fence the commands of new tabs*, in the settings under Conversation → Tools
@@ -110,7 +118,7 @@ HOPLITA's own server to do something is refused; on macOS that is not checked ye
   a `tmux` server, the session's `systemd` or Docker: what it is asked to do, it
   does unfenced;
 - another machine you `ssh` to, a child you ask, and the desktop hands, which use
-  the programs on your screen: close those tools in the tab if you do not want them;
+  the programs on your screen, a file manager included: close those tools in the tab if you do not want them;
 - what you run yourself later in the project's folder: a hook, a makefile or a
   script written there runs as you.
 

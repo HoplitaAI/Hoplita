@@ -841,6 +841,7 @@ USE_TOOL = {
 _on_tool_used = None
 _consent = None
 _args_rewrite = None
+_reads_hidden = None
 _background = None
 
 
@@ -1387,6 +1388,9 @@ def _execute_tool(name, arguments, consented=False):
         _shape = None
     if _shape:
         return json.dumps(_shape, ensure_ascii=False)
+    _why = _reads_hidden(arguments) if _reads_hidden is not None else ""
+    if _why:
+        return json.dumps({"error": _why}, ensure_ascii=False)
     try:
         result = tools[name]["fn"](arguments)
         if isinstance(result, str):
