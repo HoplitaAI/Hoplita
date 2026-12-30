@@ -4896,7 +4896,7 @@ def _image_ext(raw):
 def _image_save(raw, stem="img"):
     ext = _image_ext(raw)
     name = f"{stem}_{datetime.now().strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:6]}.{ext}"
-    path = os.path.join(_media_dir(), name)
+    path = _private_file(os.path.join(_media_dir(), name))
     with open(path, "wb") as fh:
         fh.write(raw)
     out = {"path": path, "src": "file://" + path, "bytes": len(raw)}
@@ -7250,6 +7250,24 @@ def _private_now():
 _PRIVATE_WM = {}
 
 
+_PRIVATE_FILES = {}
+
+
+def _private_file(path):
+    if _private_now():
+        _PRIVATE_FILES.setdefault((_turn_conv_ids() or [""])[0], []).append(path)
+    return path
+
+
+def _unlink_all(paths):
+    for p in paths:
+        try:
+            shutil.rmtree(p) if os.path.isdir(p) else os.unlink(p)
+        except OSError:
+            pass
+    return len(paths)
+
+
 def _wm_notes():
     held = [n for ns in list(_PRIVATE_WM.values()) for n in list(ns)]
     return list(notes_mgr.get_notes(WORKING_MEMORY) or []) + held
@@ -7684,6 +7702,8 @@ def tool_get_agentic_config():
 
 def tool_search_rag(query, top_k=5):
     results = []
+    if _private_now() == "anon":
+        return {"results": [], "count": 0}
     for n in tool_search_notes(query).get("results", []):
         results.append({"source": f"notes/{n['category']}",
                         "text": n.get("content", "")[:300], "title": n["title"]})
@@ -7949,7 +7969,7 @@ def tool_screenshot_web(url, headless=None, output_path=None):
     if output_path:
         out = os.path.expanduser(output_path)
     else:
-        out = os.path.join("/tmp", f"screenshot_{int(time.time())}.pdf")
+        out = _private_file(os.path.join("/tmp", f"screenshot_{int(time.time())}.pdf"))
     try:
         os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
         with open(out, "wb") as f:
@@ -8199,6 +8219,10 @@ async def _browse_async(task, start_url, headless, max_steps, endpoint=None):
           f"(values masked) · names-only {len(_mention_only)} · "
           f"memory/lessons/rules/code project: none", file=sys.stderr)
 
+    if _private_now():
+        for made in ("agent_directory", "file_system_path"):
+            if getattr(agent, made, None):
+                _private_file(str(getattr(agent, made)))
     try:
         history = await agent.run(max_steps=max_steps)
     except Exception as e:
@@ -8363,7 +8387,7 @@ def tool_code_index(path=".", name=None):
     p = os.path.expanduser(path or ".")
     if not os.path.isdir(p):
         return {"error": f"Not a directory: {p}"}
-    if (name or "").strip():
+    if (name or "").strip() and not _private_now():
         try:
             sql = _get_sql()
             if sql is not None:
@@ -16058,6 +16082,7 @@ def memory_snapshot_reset(key):
 
 class ForgetReq(BaseModel):
     ids: list[str] = []
+    keep_files: bool = False
 
 
 @app.post("/agent/forget")
@@ -16068,6 +16093,8 @@ def agent_forget(req: ForgetReq):
         for store in (_MEM_SNAPSHOTS, _LAST_TURN_EP, _TAB_FENCE, _TAB_OPENED, _HOT_FROZEN):
             store.pop(i, None)
         gone += hoplita_background.forget(i)
+        files = _PRIVATE_FILES.pop(i, [])
+        gone += 0 if req.keep_files else _unlink_all(files)
     return {"ok": True, "gone": gone}
 
 
@@ -16080,6 +16107,7 @@ class AnonymousReq(BaseModel):
     session: dict = {}
     starred: bool = True
     query: str = ""
+    files: bool = False
 
 
 @app.post("/anonymous")
@@ -16109,20 +16137,25 @@ def anonymous_chats(req: AnonymousReq):
         key = str(sess.get("sync_id") or sid)
         texts = {n["id"]: n for n in (prev.get("texts") or []) + _PRIVATE_WM.get(key, [])}
         sess["texts"] = list(texts.values()) if sess.get("history") else []
+        sess["files"] = sorted({*(prev.get("files") or []), *_PRIVATE_FILES.get(key, [])})
         sql.upsert(ANON_STORE, sid, sess)
         return {"ok": True, "uuid": sid}
     row = sql.one(ANON_STORE, req.uuid)
     if row is None:
         return {"error": "session not found"}
     if req.do == "load":
-        if row.get("texts"):
-            _PRIVATE_WM[str(row.get("sync_id") or req.uuid)] = list(row.pop("texts"))
+        key = str(row.get("sync_id") or req.uuid)
+        for store, held in ((_PRIVATE_WM, row.pop("texts", None)), (_PRIVATE_FILES, row.pop("files", None))):
+            if held:
+                store[key] = list(held)
         return {"session": row}
     if req.do == "star":
         sql.upsert(ANON_STORE, req.uuid, {**row, "starred": req.starred})
         return {"ok": True, "starred": req.starred}
     if req.do == "delete":
         sql.delete_raw(ANON_STORE, req.uuid)
+        if req.files:
+            _unlink_all(row.get("files") or [])
         return {"ok": True}
     return {"error": f"unknown: {req.do!r}"}
 
@@ -16906,6 +16939,8 @@ def _project_resolve(path):
 
 
 def _project_memory_ensure(root):
+    if _private_now():
+        return False
     cat, notes = _project_notes(root)
     if not cat or notes_mgr is None:
         return False
@@ -17303,6 +17338,8 @@ class _ProjectSense:
             _project_memory_ensure(root)
         except Exception:
             pass
+        if _private_now() == "anon":
+            return "\n\n".join(parts)
         try:
             pm, _st = _project_memory_block(root)
             if pm:
@@ -17647,16 +17684,6 @@ def _code_project_note(path):
             f"fix the line (project_write note='spec')."
             + memo)
 
-def _prepare_anonymous(out):
-    if not out or out[0].get("role") != "system":
-        out.insert(0, {"role": "system", "content": ""})
-    for key in ("prompts.anonymous", "prompts.background", "prompts.language_directive", "prompts.no_false_claims",
-                "prompts.identity"):
-        out = _prepend_system(out, _tr(key))
-    out = _inject_block(out, _tr("prompts.today", date=datetime.now().strftime("%Y-%m-%d")), stable=False)
-    return _inject_block(out, _tr("prompts.machine", **_machine_facts()), stable=False)
-
-
 def prepare_turn_messages(messages, pinned_skills=None, emit=None,
                           code_project="", local_only=False):
     _given = []
@@ -17681,12 +17708,12 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
             break
 
     out = list(messages or [])
-    if _private_now() == "anon":
-        return _prepare_anonymous(out), {"given": ""}
+    anon = _private_now() == "anon"
 
     if out and out[0].get("role") != "system":
         out.insert(0, {"role": "system", "content": ""})
-    out = _inject_block(out, _tr("inject.order"), stable=True)
+    if not anon:
+        out = _inject_block(out, _tr("inject.order"), stable=True)
     if _unavailable_tools() & set(_PICTURE_TOOLS):
         out = _inject_block(out, _tr("inject.no_pictures"), stable=True)
 
@@ -17699,7 +17726,7 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
     pinned_titles = {s.get("title", "") for s in skills}
     _pskills = _project_skills(code_project)
     _ask_skill = CONFIG is None or CONFIG.getboolean("SKILLS", "ask_which", fallback=True)
-    _ask_less = not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True)
+    _ask_less = not anon and (not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True))
     if _ask_skill or _ask_less:
         try:
             _chosen, _picked_less = pick_for_turn(query, messages, extra=_pskills,
@@ -17736,6 +17763,8 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
 
     if _snap is not None and "facts" in _snap:
         cat, inside, outside_n = _snap["facts"]
+    elif anon:
+        cat, inside, outside_n = "", 0, 0
     else:
         try:
             cat, inside, outside_n = facts_catalogue()
@@ -17758,7 +17787,7 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
     try:
         _shown = set(re.findall(r"• \[([^\]]+)\]", cat or ""))
         _since = ((_snap or {}).get("facts_ts") or (_new_snap or {}).get("facts_ts") or "") if _skey else ""
-        _rel = facts_relevant(query, _shown, since=_since)
+        _rel = [] if anon else facts_relevant(query, _shown, since=_since)
         if _rel:
             _rb = _tr("inject.facts_relevant") + "\n" + "\n".join(_rel)
             out = _inject_block(out, _rb, stable=False)
@@ -17790,6 +17819,8 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
         if _fam:
             out = _prepend_system(out, _fam)
 
+    if anon:
+        out = _prepend_system(out, _tr("prompts.anonymous"))
     out = _prepend_system(out, _tr("prompts.identity"))
     out = _inject_block(out, _tr("prompts.today",
                                  date=datetime.now().strftime("%Y-%m-%d")),
@@ -17814,7 +17845,9 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
         if _project_memory_ensure(code_project):
             note("msg.project_born", name=_project_category(code_project))
         _pm_changed = ""
-        if _snap is not None and "pm" in _snap:
+        if anon:
+            _pm, _pmstats = "", {}
+        elif _snap is not None and "pm" in _snap:
             _pm, _pmstats = _snap["pm"]
             try:
                 _now_pm, _now_stats = _project_memory_block(code_project)
@@ -17842,7 +17875,7 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
         if _pm_changed:
             out = _inject_block(out, _pm_changed, stable=False)
             _given.append(_pm_changed)
-        _board_rows = _project_open_task_rows(_project_category(code_project))
+        _board_rows = [] if anon else _project_open_task_rows(_project_category(code_project))
         if _board_rows:
             out = _inject_block(
                 out, "[PROJECT BOARD] open tasks of this project — move each "
@@ -18583,8 +18616,6 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
             unattended=ctx.unattended, turn_id=ctx.turn_id,
             code_project=ctx.code_project, policy=ctx.policy,
             local_only=ctx.local_only, remote=getattr(ctx, "remote", False))
-    if _private_now() == "anon":
-        return "[sub-agent error: a child has a memory of its own, and this conversation is anonymous]"
     msgs = ([{"role": "system", "content": hoplita_children.system_block(pack)
               + "\n\n" + _tr("prompts.background")}]
             + _session_history_fit(history, 0 if not history else _ctx_window_now())
@@ -19214,9 +19245,7 @@ def agent_qa(req: AgentQAReq):
 @app.post("/agent/turn")
 def agent_turn(req: AgentTurnReq):
     if req.anon:
-        req.log, req.local_only = False, True
-        req.pinned_skills, req.code_project = None, ""
-        req.mirror_tab = req.conv = req.job_id = req.session_uuid = ""
+        req.log = False
     was = getattr(_TURN_SESSION, "private", "")
     _TURN_SESSION.private = _private_of(req)
     try:
@@ -19226,7 +19255,7 @@ def agent_turn(req: AgentTurnReq):
 
 
 def _private_of(req):
-    return "anon" if req.anon else "nolog" if not (req.log or req.compact) else ""
+    return "anon" if req.anon else "" if req.log else "nolog"
 
 
 def _agent_turn_events(req):
@@ -19634,6 +19663,8 @@ ENGINE_MEMORY_TOOLS = ("recall", "search_facts", "search_notes", "read_note",
 
 
 def _engine_memory(query, code_project=""):
+    if _private_now() == "anon":
+        return _tr("prompts.anonymous"), ""
     skey = _snapshot_key()
     snap = _MEM_SNAPSHOTS.get(skey) if skey else None
     new = {} if (skey and snap is None) else None
@@ -19695,7 +19726,7 @@ def _engine_memory(query, code_project=""):
 
 def _engine_memory_tools():
     out = []
-    for name in ENGINE_MEMORY_TOOLS:
+    for name in () if _private_now() == "anon" else ENGINE_MEMORY_TOOLS:
         if name not in TOOLS:
             continue
         schema = dict(TOOL_PARAMS.get(name) or {"properties": {}})
@@ -19731,7 +19762,7 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said, policy):
         return
     _set_turn_session(req.session_uuid or "", req.code_project or "",
                       conv=req.session or "", fence=req.fence,
-                      opened=req.opened_tools)
+                      opened=req.opened_tools, private=_private_of(req))
     _turn_snapshot_file(turn_id)
     try:
         _top, _tail = _engine_memory(said or "", (req.code_project or "").strip())
@@ -21676,7 +21707,7 @@ def _talk_setup():
                          log_turn_message)
     _story_prune()
     siblings.remember(lambda: _get_sql().load("agent_story"),
-                      lambda row: _get_sql().upsert("agent_story", row["key"], row))
+                      lambda row: None if _private_now() else _get_sql().upsert("agent_story", row["key"], row))
     if fed_tools.my_owner():
         talk_child.resume()
 

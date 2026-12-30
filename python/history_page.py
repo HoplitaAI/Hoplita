@@ -916,7 +916,7 @@ class HistoryPage(QWidget):
             for u in gone:
                 if commit is not None and not gone[u].get("anon"):
                     continue
-                r = self.w._anon_call("delete", uuid=u) if gone[u].get("anon") else self.w._mcp_call_json("chat_session_delete", {"uuid": u, "conv_ids": ids[u]})
+                r = self.w._anon_call("delete", uuid=u, files=True) if gone[u].get("anon") else self.w._mcp_call_json("chat_session_delete", {"uuid": u, "conv_ids": ids[u]})
                 if not isinstance(r, dict) or r.get("error"):
                     bad.append((r or {}).get("error", "?") if isinstance(r, dict) else "?")
             return {"error": bad[0]} if bad else {"ok": True}

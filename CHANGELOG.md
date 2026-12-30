@@ -3,7 +3,7 @@
 ## Changelog — December 2026
 
 **Anonymous chats**
-- **New**: an anonymous chat, in the sidebar. Its model is told nothing of your facts, lessons, notes, skills or tasks, has no tool that reads or writes them, and the conversation leaves nothing behind. It is anonymous from its first word to its last; closing or clearing it wipes what was said.
+- **New**: an anonymous chat, in the sidebar. Its model knows nothing of your facts, lessons, notes or other conversations, adds nothing to them, and the conversation leaves no log. Everything else works as in any tab, under its firewall. It is anonymous from its first word to its last; closing or clearing it wipes what was said.
 - **New**: an anonymous chat can also be kept, to go on with it another day. It still reads nothing of yours and adds nothing to your memory; the conversation stays encrypted in the History of that machine, out of sync and out of reach of every other conversation, until you delete it. The tab's menu turns one kind into the other.
 - **Fixed**: an incognito tab did leave things. Closing it distilled facts and lessons from what was said; the full text of big results went to the vault, the output of its commands and its background jobs were kept, its calls were in the server's log and its terminal wrote the shell's history. Whatever an incognito tab left before this is still where it was.
 - **Fixed**: the bin of the History page asks before it deletes, and still offers Undo after.

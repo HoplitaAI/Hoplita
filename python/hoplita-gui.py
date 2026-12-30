@@ -3769,10 +3769,6 @@ class ChatAssistantWindow(QMainWindow):
             t("chat.tab_reset") if tab_id == "local" else t("chat.tab_close"))
         if getattr(ctx, "no_log", False):
             act_review.setVisible(False)
-        if _anon:
-            for a_ in (act_pin, act_copy, act_invite, act_share):
-                if a_ is not None:
-                    a_.setVisible(False)
         chosen = menu.exec(gpos)
         if chosen is None:
             return
@@ -3842,6 +3838,10 @@ class ChatAssistantWindow(QMainWindow):
         except Exception:
             allt = dict(getattr(self, "_all_tools", {}) or {})
             gblocked = set(getattr(self, "blocked_tools", ()) or ())
+        if getattr(ctx, "anon", False):
+            import private_tabs
+            _shut = private_tabs.closed(allt)
+            allt = {k: v for k, v in allt.items() if k not in _shut}
         from tools_firewall import TabFirewallDialog
         dlg = TabFirewallDialog(self, tab.get("title", ""), allt, gblocked,
                                 set(getattr(ctx, "blocked_tools", ()) or ()),
@@ -9745,7 +9745,8 @@ enabled = true
 
     def _go_anon(self, tab_id, kept=False):
         ctx = self._chat_ctxs[tab_id]
-        ctx.anon = ctx.no_log = ctx.local_only = True
+        ctx.anon = ctx.no_log = True
+        ctx.local_only = False
         ctx.anon_kept = kept
         self._render_chat_tabs()
         self._sync_input_placeholder()
@@ -9778,7 +9779,7 @@ enabled = true
         except (requests.RequestException, ValueError) as e:
             return {"error": type(e).__name__}
 
-    def _forget_private(self, ctx, tab_id, wait=False):
+    def _forget_private(self, ctx, tab_id, wait=False, wipe=False):
         if not getattr(ctx, "no_log", False):
             return
         ids = [i for i in (getattr(ctx, "sync_id", ""), getattr(ctx, "session_uuid", None), tab_id) if i]
@@ -9786,10 +9787,11 @@ enabled = true
         for k in [k for k, r in store.items() if r.get("tab") == tab_id]:
             store.pop(k, None)
         self.entry.forget(tab_id)
+        keep = bool(getattr(ctx, "anon_kept", False) and ctx.session_uuid) and not wipe
 
         def go(url=self._tab_url(ctx)):
             try:
-                requests.post(f"{url}/agent/forget", json={"ids": ids}, timeout=5)
+                requests.post(f"{url}/agent/forget", json={"ids": ids, "keep_files": keep}, timeout=5)
             except requests.RequestException as e:
                 print(f"[PRIVATE] the server could not be told: {type(e).__name__}", file=sys.stderr)
         go() if wait else self._bg(go)
@@ -19208,7 +19210,7 @@ enabled = true
                 return
         self._extract_pending(reason="clear")
         if self._view_ctx() is not None:
-            self._forget_private(self._view_ctx(), self._active_tab_id)
+            self._forget_private(self._view_ctx(), self._active_tab_id, wipe=True)
             if getattr(self._view_ctx(), "anon_kept", False):
                 self._drop_kept(self._view_ctx())
         try:
