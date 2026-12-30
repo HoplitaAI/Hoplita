@@ -2,6 +2,9 @@
 
 ## Changelog — December 2026
 
+**A guest's work is seen whole**
+- **Fixed**: what a model added to a conversation, or sitting in a council, thinks is in Tool usage, under its name. Its reasoning was thrown away, and so were the calls the server runs itself (the whiteboard, talking to other agents, changing the config) and the ones the firewall refused. In the terminal client none of its calls were shown.
+
 **Nothing goes with one click**
 - **New**: the memory graph has Undo and Redo, forty steps of them (Ctrl+Z, Ctrl+Shift+Z): an arrangement, a fact moved, a package renamed or taken apart, a line, the boxes put somewhere by hand and all of them tidied up. The only undo it had took the whole arrangement back and could not be reversed.
 - **Fixed**: one note, one task, an appointment, a saved canvas, a job's log and everything loaded in RAG were deleted with no question.

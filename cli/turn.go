@@ -526,6 +526,22 @@ func mcpTurn(cfg Config, messages []Message, verify string) (string, error) {
 			fmt.Println(tr("selfcfg.changed", "what", strings.Join(what, ", ")))
 		case "share_consent":
 			answerShareConsent(cfg, ev)
+		case "seat":
+
+			e, _ := ev["ev"].(map[string]interface{})
+			tool, _ := e["tool"].(string)
+			switch e["event"] {
+			case "tool_call":
+				args, _ := e["args_preview"].(string)
+				fmt.Printf("  · %s: %s(%s)\n", str("member"), tool, truncate(args, 80))
+			case "tool_result":
+				back, _ := e["result_preview"].(string)
+				mark := "✅"
+				if strings.HasPrefix(back, `{"error"`) || strings.HasPrefix(back, "❌") {
+					mark = "❌"
+				}
+				fmt.Printf("     %s %s: %s\n", mark, str("member"), truncate(back, 100))
+			}
 		case "council":
 			if c, ok := ev["council"].(map[string]interface{}); ok {
 				printCouncilEvent(c)

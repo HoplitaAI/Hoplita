@@ -18247,7 +18247,7 @@ def _subagent_remote(target, prompt, terminal=False, ctx=None):
 
 def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
                     messages=None, given="", event_sink=None, tool_names=None,
-                    seat=False, project=None, remap=None, code_mode=False, council=""):
+                    seat=False, project=None, remap=None, code_mode=False, council="", card=""):
     import fed_agent
     base_url, api_key, model = _orch_model_endpoint(model_name, ctx)
     qa_url, qa_key, qa_model = _orch_role_endpoint("qa", ctx)
@@ -18275,11 +18275,21 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
         _card = current_subtask_id()
     except Exception:
         _card = ""
+    _card = _card or card
+    _asked = {}
 
     def on_event(ev):
         et = ev.get("event")
         if seat and et == "injected":
             ctx.emit(ev)
+        if seat and not _card:
+            if et == "llm_call":
+                _asked.update(n=ev.get("n_messages"), secs=0)
+            elif et == "llm_done":
+                _asked["secs"] = ev.get("duration_s") or 0
+            elif et in ("thought", "tool_call", "tool_result"):
+                more = {"n_messages": _asked.get("n"), "duration_s": _asked.get("secs")} if et == "thought" else {}
+                ctx.emit({"event": "seat", "member": model_name or "base", "ev": {**ev, **more}})
         if event_sink is not None:
             try:
                 event_sink(ev)
@@ -18490,7 +18500,7 @@ def _child_run_local(pack, message, terminal=True, event_sink=None, history=None
     try:
         out = _subagent_local(message, None, pack.get("model", ""), ctx,
                               sid, terminal=terminal, messages=msgs,
-                              given=given, event_sink=event_sink,
+                              given=given, event_sink=event_sink, card=sid,
                               tool_names=lambda: _pack_tool_names(pack, terminal, opened=ctx.opened))
         return out
     finally:

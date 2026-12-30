@@ -20884,6 +20884,12 @@ enabled = true
                         _send_stop()
                     ev = json.loads(line)
                     et = ev.get("event")
+                    _seat = ""
+                    if et == "seat":
+                        _seat = str(ev.get("member") or "?")
+                        _seat = str((getattr(self._tls, "table_names", None) or {}).get(_seat, _seat))
+                        ev = ev.get("ev") or {}
+                        et = ev.get("event")
                     if not (et == "client_tool_call" and "~" in str(ev.get("call_id") or "")):
                         self._mp_feed(tab, ev)
                     if et == "turn_start":
@@ -21160,7 +21166,8 @@ enabled = true
                             "intent", "plan_and_orchestrate", "call_council"):
                         tool_idx += 1
                         name = ev.get("tool", "")
-                        self.thread_msg(f"  {tool_idx}. {name}({ev.get('args_preview') or ''})",
+                        _by = f" · {_seat}" if _seat else ""
+                        self.thread_msg(f"  {tool_idx}. {name}{_by}({ev.get('args_preview') or ''})",
                                         more=ev.get("args_whole") or "")
                         self.thread_msg(f"🔗 MCP ⟲ {name}", "system")
                         self._machine_emit("call", tool=name, args=str(ev.get("args_preview") or "")[:200])
@@ -21180,7 +21187,12 @@ enabled = true
                         else:
                             self.thread_msg("💬 " + _st)
                     elif et == "thought":
+                        if _seat:
+                            self.thread_msg(f"⏳ LLM (MCP) → {_seat} msgs={ev.get('n_messages')}", "system")
                         self.thread_msg(str(ev.get("text") or ""), "thought")
+                        if _seat:
+                            self.thread_msg(t("msg.llm_responded", dt=f"{float(ev.get('duration_s') or 0):.1f}"),
+                                            "system")
                         self._machine_emit("thought", chars=len(str(ev.get("text") or "")))
                     elif et in ("code_project", "code_project_unknown"):
                         self.signals.code_project_sensed.emit(
