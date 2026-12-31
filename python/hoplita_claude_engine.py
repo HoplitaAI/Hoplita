@@ -1,7 +1,9 @@
 import asyncio
+import glob
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -259,6 +261,13 @@ def _windowless_spawn():
     sc.anyio = _Anyio()
     sc._hoplita_windowless = True
 
+def has_session(sid):
+    if not re.fullmatch(r"[\w-]{8,}", str(sid or "")):
+        return False
+    root = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    return bool(glob.glob(os.path.join(glob.escape(root), "projects", "*", f"{sid}.jsonl")))
+
+
 def _preview(v, n=300):
     if isinstance(v, str):
         s = v
@@ -319,7 +328,7 @@ def _fenced(fence, name, args, cwd):
 
 
 def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None,
-             system_append="", model="", tools=None, after_tool=None, fence_of=None):
+             system_append="", model="", tools=None, after_tool=None, fence_of=None, keep=True):
     if not sdk_available():
         return {"error": "the Claude Code SDK is not installed"}
     fence_of = fence_of or (lambda: None)
@@ -391,6 +400,8 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
             opts["hooks"][_ev] = [S.HookMatcher(matcher=None, hooks=[post_tool])]
     if session_id:
         opts["resume"] = session_id
+    if not keep:
+        opts["extra_args"] = {"no-session-persistence": None}
     if cli_path():
         opts["cli_path"] = cli_path()
     opts["system_prompt"] = {"type": "preset", "preset": "claude_code"}

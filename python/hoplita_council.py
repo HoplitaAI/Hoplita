@@ -22,6 +22,9 @@ _PASS_MAX = 160
 _MENTION = re.compile(r"(?<![\w.@])@([\w][\w.\-]*)")
 _EVERYONE = {"all", "todos", "todas", "everyone", "everybody"}
 
+ENGINE_SEAT = "claude-code"
+ENGINE_NAME = "Claude Code"
+
 _VOTE_WORD = re.compile(r"pl[aá]c[eé]t", re.I)
 _VOTE_LINE = re.compile(r"^[\s>*_#-]*(?:voto|vote)\s*[*_]*\s*[:：]\s*(.+?)"
                         r"[\s*_.]*$", re.I)
@@ -67,6 +70,8 @@ class Council:
         self.max_parallel = max(1, int(max_parallel or 1))
         self.max_rounds = max(1, int(max_rounds or 1))
         self._lock = threading.Lock()
+        self.names = {}
+        self.failed = {}
 
     def _emit(self, **ev):
         try:
@@ -79,7 +84,8 @@ class Council:
         try:
             res = self.speak(member, phase, prompt, rnd)
         except Exception as e:
-            text = _t("council.member_failed", member=member, e=str(e)[:160])
+            text = self.failed[member] = _t("council.member_failed", member=self.names.get(member, member),
+                                                 e=str(e)[:300])
             self._emit(type="speak_failed", phase=phase, member=member,
                        round=rnd, error=str(e)[:200], text=text)
             return text, False
@@ -263,8 +269,8 @@ class Council:
                 "members": members, "first": first}
 
     def converse(self, message, thread, members, first, context="",
-                 where=None, named=None, names=None, working=None):
-        names = dict(names or {})
+                 where=None, named=None, names=None, working=None, known=None):
+        names = self.names = dict(names or {})
         members = [m for m in (members or []) if m]
         named = [m for m in (named or []) if m]
         if not members and not named:
@@ -286,17 +292,20 @@ class Council:
                         "message": message, "cancelled": True}
             may_pass = m not in named
             prompt = _chat_prompt(m, table, thread, message, replies,
-                                  context, may_pass, names, working)
+                                  context, may_pass, names, working,
+                                  known=(known or {}).get(m))
 
             def _extra(text, produced, _may=may_pass):
                 return {"passed": bool(_may and produced and is_pass(text))}
 
+            self.failed.pop(m, None)
             text, produced = self._one(m, PHASE_CHAT, prompt, 1,
                                        extra_of=_extra)
             passed = bool(may_pass and produced and is_pass(text))
             replies.append({"member": m, "name": names.get(m, m),
                             "text": "" if passed else text,
-                            "produced": produced, "passed": passed})
+                            "produced": produced, "passed": passed,
+                            "failed": bool(self.failed.get(m))})
         self._emit(type="chat_done",
                    spoke=[r["member"] for r in replies
                           if r["produced"] and not r["passed"]])
@@ -308,6 +317,32 @@ class Council:
         return {"answer": answer or "", "placet": False, "dissent": [],
                 "rounds": rounds or [], "stopped": True, "cancelled": True,
                 "members": members, "first": first}
+
+
+def engine_seat(name, pool=()):
+    s = str(name or "").strip()
+    head, _, model = s.partition(":")
+    mine = {str(p).lower() for p in pool or ()}
+    if s.lower() in mine or not (head.lower() == ENGINE_SEAT
+                                 or (head.lower() == "claude" and "claude" not in mine)):
+        return ""
+    return ENGINE_SEAT + (f":{model.strip()}" if model.strip() else "")
+
+
+def engine_label(seat):
+    model = str(seat).partition(":")[2]
+    return ENGINE_NAME + (f" · {model}" if model else "")
+
+
+def engine_mentions(seats, pool=()):
+    out, mine = {}, {str(p).lower() for p in pool or ()}
+    for s in seats or ():
+        if engine_seat(s, pool) != s:
+            continue
+        for w in ("claude", ENGINE_SEAT, s.partition(":")[2]):
+            if w and w.lower() not in mine:
+                out.setdefault(w, s)
+    return out
 
 
 def is_pass(text):
@@ -330,7 +365,7 @@ def addressed(message, names):
 
 
 def _chat_prompt(member, table, thread, message, replies, context, may_pass,
-                 names=None, working=None):
+                 names=None, working=None, known=None):
     person = _t("prompts.council_chat_person")
     names = names or {}
 
@@ -344,10 +379,11 @@ def _chat_prompt(member, table, thread, message, replies, context, may_pass,
                 others=", ".join(others) or "—")]
     if (context or "").strip():
         parts.append(_t("prompts.council_context", context=str(context).strip()))
-    said = [line(e.get("who"), e.get("text")) for e in (thread or [])
+    said = [line(e.get("who"), e.get("text")) for e in (thread or [])[known or 0:]
             if isinstance(e, dict) and str(e.get("text") or "").strip()]
     if said:
-        parts.append(_t("prompts.council_chat_thread", thread="\n\n".join(said)))
+        parts.append(_t("prompts.council_chat_since" if known is not None else "prompts.council_chat_thread",
+                        thread="\n\n".join(said)))
     busy = [f"{e.get('who')}: {str(e.get('text') or '').strip()}" for e in (working or [])
             if isinstance(e, dict) and e.get("who")]
     if busy:
@@ -369,7 +405,8 @@ _SIGNED = re.compile(r"\*\*([^*\n]{1,60}):\*\* ")
 def _signed_by(block, known):
     m = _SIGNED.match(block)
     name = m.group(1) if m else ""
-    return name if name and (name in known or name.startswith("🧒 ")) else ""
+    return name if name and (name in known or name.startswith("🧒 ")
+                             or name.split(" · ")[0] == ENGINE_NAME) else ""
 
 
 def credit(messages, known, own=""):
@@ -413,6 +450,8 @@ def render_chat(res):
         m = r.get("name") or r.get("member", "?")
         if r.get("passed"):
             out.append(_t("council.chat_passed", member=m))
+        elif r.get("failed"):
+            out.append(r["text"])
         elif not r.get("produced"):
             out.append(_t("council.chat_silent", member=m))
         else:

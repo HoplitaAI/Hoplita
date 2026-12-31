@@ -2054,6 +2054,7 @@ class ChatCtx:
         self.verify_cmd = ""
         self.turn_live = False
         self.participants = []
+        self.seat_sessions = {}
         self.conv = None
         self.conv_waiting = []
         self.conv_author = ""
@@ -2102,20 +2103,11 @@ def _quiet_html(body, color=None):
 
 
 def _said_by_person(m):
-    if not isinstance(m, dict) or m.get("role") != "user":
-        return False
-    c = m.get("content")
-    if not isinstance(c, str) or not c.strip():
-        return False
-    try:
-        from fed_agent import is_harness as _is_harness
-        if _is_harness(m):
-            return False
-    except Exception:
-        if c.lstrip().startswith("<INTERNAL HARNESS MESSAGE"):
-            return False
-    s = c.lstrip()
-    return not (s.startswith(BG_EVENT_PREFIX) or re.match(r"[/@][a-z]+(\s|$)", s))
+    if not isinstance(m, dict) or m.get("role") != "user" or not isinstance(m.get("content"), str):
+        return ""
+    from fed_agent import user_said
+    s = user_said(m).strip()
+    return "" if s.startswith(BG_EVENT_PREFIX) or re.match(r"/[a-z]+(\s|$)", s) else s
 
 
 def _assistant_label_of(win, tab_id=None):
@@ -7713,7 +7705,10 @@ enabled = true
                        if isinstance(c, dict) and c.get("kind") == "local_child"
                        and c.get("handle")})
 
-    def _own_seat(self):
+    def _own_seat(self, ctx=None):
+        if getattr(ctx, "engine", "") == "claude_code":
+            from hoplita_council import ENGINE_SEAT
+            return ENGINE_SEAT + (f":{ctx.engine_model}" if ctx.engine_model else "")
         try:
             _bu, _, _bm = self._chat_base_endpoint()
         except Exception:
@@ -7733,13 +7728,17 @@ enabled = true
                 return "base"
         if str(name).startswith("child:"):
             return "🧒 " + str(name).split(":", 1)[1]
+        import hoplita_council
+        if hoplita_council.engine_seat(name, self._model_pool()) == name:
+            return hoplita_council.engine_label(name)
         return name
 
     def _seats_of(self, ctx):
-        own = self._own_seat()
+        from hoplita_council import engine_seat
+        own, pool = self._own_seat(ctx), self._model_pool()
         chairs = set(self._council_pool_names())
         return [own] + [p for p in (getattr(ctx, "participants", None) or [])
-                        if p != own and p in chairs]
+                        if p != own and (p in chairs or engine_seat(p, pool) == p)]
 
     def _opener_of(self, ctx, seats):
         first = getattr(ctx, "council_first", "") or ""
@@ -7905,11 +7904,15 @@ enabled = true
                                if n.startswith("child:") or (pool.get(n) or {}).get("model")
                                else f"+  {n}")
             a.triggered.connect(lambda _c=False, n=n: self._participants_add(n))
+        from hoplita_council import ENGINE_NAME, ENGINE_SEAT
+        if not any(n.partition(":")[0] == ENGINE_SEAT for n in seats):
+            a = menu.addAction(f"+  {ENGINE_NAME}  ·  {t('claude.yours')}")
+            a.triggered.connect(lambda _c=False: self._participants_add(ENGINE_SEAT))
         inside = [n for n in seats[1:]]
         if inside:
             menu.addSeparator()
             for n in inside:
-                a = menu.addAction(f"−  {t('council.p_remove')}: {n}")
+                a = menu.addAction(f"−  {t('council.p_remove')}: {self._seat_label(n)}")
                 a.triggered.connect(lambda _c=False, n=n: self._participants_remove(n))
             a = menu.addAction(t("council.p_remove_all"))
             a.triggered.connect(lambda _c=False, ns=list(inside):
@@ -7928,16 +7931,37 @@ enabled = true
         _want = str(name).strip().lower()
         hit = next((n for n in chairs if n.lower() == _want), None) or next(
             (n for n in chairs if n.startswith("child:") and n[6:].lower() == _want), None)
+        import hoplita_council
+        engine = hoplita_council.engine_seat(name, self._model_pool()) if hit is None else ""
+        if engine and engine not in self._seats_of(ctx):
+            if getattr(ctx, "local_only", False):
+                self.add_message(t("council.err_engine_local"), "error")
+                return False
+            return self._with_claude(lambda st: self._participants_seat(ctx, engine, st))
+        hit = hit or engine or None
         if hit is None:
             self.add_message(t("council.p_unknown", name=name,
                                avail=", ".join(chairs) or "—"), "error")
             return False
         if hit in self._seats_of(ctx):
-            self.add_message(t("council.p_already", name=hit), "system")
+            self.add_message(t("council.p_already", name=self._seat_label(hit)), "system")
             return False
+        return self._participants_seat(ctx, hit)
+
+    def _participants_seat(self, ctx, hit, claude=None):
         ctx.participants = list(ctx.participants or []) + [hit]
-        self.add_message(t("council.p_added", name=self._seat_label(hit),
-                           tag=hit.split(":", 1)[-1]), "system")
+        tag = hit.split(":", 1)[-1]
+        if claude is not None:
+            from hoplita_council import engine_mentions
+            tag = next((w for w, s in engine_mentions(self._seats_of(ctx), self._model_pool()).items()
+                        if s == hit), hit)
+        self.signals.message_tab.emit(t("council.p_added", name=self._seat_label(hit), tag=tag),
+                                      "system", ctx.tab_id)
+        if claude is not None:
+            self.signals.message_tab.emit(t("claude.seated"), "system", ctx.tab_id)
+            if not (claude.get("signed_in") or claude.get("api_key")):
+                self.signals.message_tab.emit(t("claude.no_sign_in"), "system", ctx.tab_id)
+                self._claude_sign_in()
         self._render_participants()
         self._mp_show_active()
         self._render_chat_tabs()
@@ -7948,13 +7972,16 @@ enabled = true
         if ctx is None:
             return False
         _want = str(name).strip().lower()
-        hit = next((n for n in (ctx.participants or [])
+        from hoplita_council import engine_mentions
+        _claude = engine_mentions(ctx.participants or [], self._model_pool()).get(_want)
+        hit = _claude or next((n for n in (ctx.participants or [])
                     if n.lower() == _want or (n.startswith("child:") and n[6:].lower() == _want)),
                    None)
         if hit is None:
             self.add_message(t("council.p_not_here", name=name), "error")
             return False
         ctx.participants = [n for n in ctx.participants if n != hit]
+        ctx.seat_sessions.pop(hit, None)
         if ctx.council_first == hit:
             ctx.council_first = ""
         self.add_message(t("council.p_removed", name=self._seat_label(hit)), "system")
@@ -8054,7 +8081,7 @@ enabled = true
         if running:
             ctx = self._chat_ctxs.get(tab_id)
             hist = list(getattr(ctx, "history", None) or []) if ctx is not None else []
-            said = [m.get("content") for m in hist if _said_by_person(m)]
+            said = [x for x in map(_said_by_person, hist) if x]
             if said:
                 ev["label"] = " ".join(str(said[-1]).split())[:140]
         self._on_machine_event(tab_id, ev)
@@ -8545,8 +8572,9 @@ enabled = true
                     self.thread_msg(str(ev.get("text") or "").strip(),
                                     f"seat|{who}|{self._SEAT_COLOURS[_i % len(self._SEAT_COLOURS)]}")
             elif et == "speak_failed":
+                self._tls.table_painted = getattr(self._tls, "table_painted", 0) + 1
                 self.thread_msg(t("council.member_failed", member=who,
-                                  e=ev.get("error", "")), "error")
+                                  e=ev.get("error", "")), "error", keep=True)
             return
         if et in ("chat_done", "chat_cancelled"):
             return
@@ -8673,7 +8701,7 @@ enabled = true
         if already_in_history and hist and hist[-1].get("role") == "user":
             hist = hist[:-1]
         hist += list(getattr(ctx, "lanes_kept", None) or [])
-        own = self._seat_label(self._own_seat())
+        own = self._seat_label(self._own_seat(ctx))
         out = []
         for m in hist:
             role = m.get("role") if isinstance(m, dict) else None
@@ -8684,13 +8712,29 @@ enabled = true
             if not txt:
                 continue
             if role == "user":
-                if _said_by_person(m):
-                    out.append({"who": "person", "text": txt})
+                said = _said_by_person(m)
+                if said:
+                    out.append({"who": "person", "text": said})
             elif re.match(r"\*\*[^*\n]{1,60}:\*\* ", txt):
                 out.append({"who": "", "text": txt})
             else:
                 out.append({"who": own, "text": txt})
         return out
+
+    def _seat_sessions(self, ctx, thread):
+        own = self._own_seat(ctx)
+        if getattr(ctx, "engine", "") and ctx.engine_session and own not in ctx.seat_sessions and thread:
+            ctx.seat_sessions[own] = {"id": ctx.engine_session, "n": len(thread)}
+        return dict(ctx.seat_sessions)
+
+    def _seat_sessions_keep(self, tab, ev):
+        c = self._chat_ctxs.get(tab)
+        for r in ev.get("table") or ():
+            if c is None or not r.get("session"):
+                continue
+            c.seat_sessions[r["member"]] = r["session"]
+            if getattr(c, "engine", "") and r["member"] == self._own_seat(c):
+                c.engine_session = r["session"]["id"]
 
     def _handle_table_message(self, text, already_in_history=False):
         tab = getattr(self._tls, "tab_id", None) or self._active_tab_id
@@ -8709,7 +8753,9 @@ enabled = true
             payload = {"council": {"mode": "chat", "message": text,
                                    "thread": thread, "members": seats,
                                    "first": first, "context": "",
+                                   "sessions": self._seat_sessions(ctx, thread),
                                    "working": seat_lanes.others_at_work(self, self._turn_ctx())},
+                       "engine": "",
                        "endpoint": {"base_url": base_url, "api_key": api_key,
                                     "model": model}}
             if (getattr(ctx, "conv", None) or {}).get("guests"):
@@ -8733,7 +8779,7 @@ enabled = true
         except Exception as e:
             if lane is not None:
                 seat_lanes.keep(self, tab, ctx, lane, {"role": "user", "content": text})
-            self.thread_msg(t("council.error", e=e), "error")
+            self.thread_msg(t("council.error", e=e), "error", keep=True)
             print(f"[COUNCIL] conversation error: {e}", file=sys.stderr)
         finally:
             self._tls.table_names = None
@@ -8751,7 +8797,7 @@ enabled = true
         topic, already = (matter or "").strip(), False
         if not topic:
             hist = list(getattr(ctx, "history", None) or self.conversation_history)
-            said = [m.get("content") for m in hist if _said_by_person(m)]
+            said = [x for x in map(_said_by_person, hist) if x]
             if not said:
                 self.add_message(t("council.err_vote_nothing"), "system")
                 return
@@ -8782,6 +8828,7 @@ enabled = true
             base_url, api_key, model = self._chat_base_endpoint()
             _payload = {"council": {"topic": topic, "members": seats,
                                     "first": first, "context": context},
+                        "engine": "",
                         "endpoint": {"base_url": base_url, "api_key": api_key,
                                      "model": model},
                         "messages": _hist}
@@ -8819,7 +8866,7 @@ enabled = true
             txt = m.get("content")
             if not isinstance(txt, str) or not txt.strip():
                 continue
-            txt = _strip(txt) if role == "assistant" else txt
+            txt = _strip(txt) if role == "assistant" else _said_by_person(m)
             if not txt.strip():
                 continue
             who = t("label.user") if role == "user" else "HOPLITA"
@@ -9635,18 +9682,21 @@ enabled = true
         m.exec(gpos)
 
     def _new_claude_tab(self):
+        self._with_claude(self._make_claude_tab)
+
+    def _with_claude(self, then):
         try:
             st = requests.get(f"{self._mcp_url}/agent/engine/claude/status", timeout=15).json()
         except Exception as e:
             self.tell(t("claude.status_fail", e=e), "claude")
-            return
+            return False
         if not st.get("sdk"):
             yes = QMessageBox.question(
-                self, t("claude.new_tab"), t("claude.install_q"),
+                self, "Claude Code", t("claude.install_q"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No)
             if yes != QMessageBox.StandardButton.Yes:
-                return
+                return False
             self.tell(t("claude.installing"), "claude")
 
             def work():
@@ -9663,10 +9713,11 @@ enabled = true
                                        out=str(r.get("output", ""))[-400:]), "claude")
                     return
                 self.tell(t("claude.installed"), "claude")
-                self._make_claude_tab(st)
+                then(st)
             self._bg(work, done)
-            return
-        self._make_claude_tab(st)
+            return False
+        then(st)
+        return True
 
     def _make_claude_tab(self, st):
         tid = self._make_local_tab(title=t("claude.tab_title"))
@@ -9732,6 +9783,7 @@ enabled = true
         c = getattr(self, "_chat_ctxs", {}).get(tab)
         if sid and c is not None:
             c.engine_session = sid
+            c.seat_sessions.pop(self._own_seat(c), None)
 
     def _new_local_tab(self):
         self._make_local_tab()
@@ -9989,6 +10041,8 @@ enabled = true
         tgt = self._tab_by_id(tab_id)
         if tgt is None:
             return
+        if tab_id != self._active_tab_id and getattr(self, "notices", None):
+            self.notices.drop(("told", "log"))
         self._active_tab_id = tab_id
         self._sticky_paint(tab_id)
         _c = self._chat_ctxs.get(tab_id)
@@ -17867,7 +17921,7 @@ enabled = true
             if ctx is not None:
                 ctx.turn_live = True
                 ctx.turn_solo = "call_normal_ai" in {getattr(x, "__name__", "") for x in (target, *args)}
-                ctx.turn_seats = {self._own_seat()} if ctx.turn_solo else None
+                ctx.turn_seats = {self._own_seat(ctx)} if ctx.turn_solo else None
         self._run_in_tab(tab_id, self._turn_wrapper, target, *args,
                          mark_busy=True)
         return True
@@ -20876,6 +20930,9 @@ enabled = true
         payload.setdefault("engine", getattr(_c, "engine", "") or "")
         payload.setdefault("engine_session", getattr(_c, "engine_session", "") or "")
         payload.setdefault("engine_model", getattr(_c, "engine_model", "") or "")
+        _rec = _c.seat_sessions.get(self._own_seat(_c)) if payload["engine"] else None
+        if _rec:
+            payload.setdefault("engine_since", self._table_thread(_c, True)[int(_rec.get("n") or 0):])
         payload.setdefault("session", getattr(_c, "sync_id", "")
                            or getattr(_c, "tab_id", "") or "")
         payload.setdefault("session_uuid", getattr(_c, "session_uuid", "") or "")
@@ -21387,6 +21444,7 @@ enabled = true
                                 "error" if _failed else "system", more=_prev)
                     elif et == "reply":
                         self._engine_session_keep(tab, ev)
+                        self._seat_sessions_keep(tab, ev)
                         self._tu_chain(ev.get("chain") or [], payload, ev.get("reply") or "")
                         if ev.get("engine_cost_usd") is not None:
                             self.thread_msg(t("claude.turn_cost",

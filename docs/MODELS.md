@@ -96,6 +96,24 @@ ones — with the general firewall and the tab's own; an open door is a yes,
 including what Claude Code would otherwise stop to ask. A conversation kept
 local-only is not sent to it: Claude Code sends what it is given to Anthropic.
 
+### Claude Code in a conversation with others
+
+`/add claude` in any chat tab (or the **+** of the strip) brings your Claude
+Code into the conversation as one more model, with your sign-in and no API key:
+it answers in its turn, reads what the others say, is read by them, and votes.
+`@claude` asks it alone, while the others work. `/add claude:haiku` sets its
+model; that one also answers to `@haiku`. In a Claude Code tab it is the other way round: `/add`
+brings your models in with it.
+
+It keeps a session of its own there, so each time it is given only what was
+said since it last read. When the conversation is compacted, or its project
+changes, it starts afresh from what the conversation says. It works in the tab's
+project under the tab's firewall and fence, and HOPLITA's memory searches are at hand.
+What it reads goes to Anthropic, so it is refused in a local-only conversation,
+and every answer spends your Claude plan. In an anonymous or incognito tab
+Claude Code is told to keep no session. What you write to it while it works
+waits until it ends.
+
 ## Metacognition — thinking WHILE doing
 
 Three layers: the **plan** (before, the orchestrator), the **verification** (after, `/verify` and the optional review) and the one in between, metacognition: the turn thinking about itself while it works.

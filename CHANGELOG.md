@@ -2,6 +2,12 @@
 
 ## Changelog — December 2026
 
+**Your Claude Code in the conversation, with your other models**
+- **New**: `/add claude` brings your own Claude Code into a chat, with your sign-in and no API key. It answers, is corrected by the others and corrects them, works in the open project, and votes; `@claude` asks it alone.
+- **New**: in a Claude Code tab, `/add` brings your other models in with it.
+- **Fixed**: with several models in a conversation, each one now reads what you asked the others by name, and what you had said to the tab's own model; some of it was missing.
+- **Fixed**: when a model of the conversation cannot answer, the chat says why.
+
 **The fence can hide folders**
 - **New**: besides where a tab may write, its fence says what it may not read. One click hides your home folder; the project in it is still worked on. The operating system holds the commands and terminals to it (Linux and macOS), and HOPLITA its own tools and Claude Code's.
 - **New**: *What a fence hides*, in the settings: what every new fence starts with.

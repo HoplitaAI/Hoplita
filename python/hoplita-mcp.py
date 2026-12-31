@@ -17015,7 +17015,7 @@ def _engine_target_label(target):
 
 
 def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
-                     remap=None):
+                     remap=None, seat="", talks=False, council="", session=None):
     import hoplita_claude_engine as _ce
     if getattr(ctx, "local_only", False):
         return ("[sub-agent error: this conversation is local-only, and Claude Code "
@@ -17030,9 +17030,18 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
     _blocked, allowed = _sub_agent_wall(
         ctx, lambda: _profile_tool_names(profile, terminal, opened=ctx.opened))
 
+    _began = time.time()
+
     def emit(ev):
         et = ev.get("event")
-        if et == "tool_call" and _card:
+        if seat and not _card and et in ("thought", "tool_call", "tool_result"):
+            ctx.emit({"event": "seat", "member": seat, "ev": ev})
+        elif seat and et == "tokens":
+            ctx.emit({"event": "orch", "orch": {
+                "type": "tokens", "id": seat, "member": seat, "model": _engine_target_label("claude:" + model)
+                if model else "Claude Code", "prompt_tokens": ev.get("prompt_tokens"),
+                "duration_s": round(time.time() - _began, 1), "context_limit": ev.get("context_limit")}})
+        elif et == "tool_call" and _card:
             ctx.emit({"event": "orch", "orch": {
                 "type": "step", "id": _card, "tool": ev.get("tool", ""),
                 "args": str(ev.get("args_preview") or "")[:120], "background": ""}})
@@ -17050,8 +17059,12 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
 
     _cwd = (project or getattr(ctx, "code_project", "") or "").strip()
     _plan_turn = str(getattr(ctx, "turn_id", "") or "").split("~", 1)[0]
-    _me = f"{_plan_turn}~{uuid.uuid4().hex[:6]}"
-    if siblings.is_in(_plan_turn):
+    _me = f"{_plan_turn}~{seat + '·' if seat else ''}{uuid.uuid4().hex[:6]}"
+    if seat:
+        if council:
+            siblings.join(_me, (_TURN_SNAPSHOTS.get(_plan_turn) or {}).get("conv") or "", seat,
+                          parent=council, kind="seat", talks=talks, cwd=_cwd)
+    elif siblings.is_in(_plan_turn):
         siblings.join(_me, (_TURN_SNAPSHOTS.get(_plan_turn) or {}).get("conv") or "", prompt,
                       parent=_plan_turn, cwd=_cwd, holds=True,
                       remap=remap if isinstance(remap, tuple) else None)
@@ -17060,16 +17073,29 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
         siblings.hear(_me, ev)
         return emit(ev)
     _sib_tools, _sib_after, _, _sib_about = _sibling_engine(
-        _me, heard, getattr(ctx, "blocked", ()))
+        _me, heard, getattr(ctx, "blocked", ())) if talks or not seat else ([], None, "", "")
+    _snap = _TURN_SNAPSHOTS.get(_plan_turn) or {}
+    _prev = {k_: getattr(_TURN_SESSION, k_, None) for k_ in _TURN_SNAPSHOT_FIELDS}
+    for k_, v_ in _snap.items():
+        setattr(_TURN_SESSION, k_, v_)
+    session = {} if session is None else session
     try:
-        r = _ce.run_turn(prompt, heard, ctx.cancel, cwd=_cwd,
+        if seat:
+            _sib_tools = _engine_memory_tools() + _sib_tools
+        r = _ce.run_turn(prompt, heard, ctx.stopped if talks else ctx.cancel, cwd=_cwd,
+                         session_id=session.get("id") or "", keep=not _private_now(),
                          door_blocked=lambda d: d not in allowed(), model=model,
                          tools=_sib_tools, after_tool=_sib_after,
                          system_append=_sib_about,
                          fence_of=lambda: _fence_of_turn(_plan_turn)[1])
     finally:
         siblings.leave(_me)
+        for k_, v_ in _prev.items():
+            setattr(_TURN_SESSION, k_, v_)
+    session["id"] = r.get("session_id") or ""
     if r.get("error") and not r.get("reply"):
+        if seat:
+            raise RuntimeError(r["error"])
         return f"[sub-agent error: Claude Code: {r['error']}]"
     return r.get("reply") or "[sub-agent error: Claude Code gave no answer]"
 
@@ -18881,6 +18907,11 @@ def _child_seat(name):
     return f"child:{name}"
 
 
+def _is_engine_seat(name):
+    import hoplita_council
+    return bool(hoplita_council.engine_seat(name, _model_pool()))
+
+
 def _child_of_seat(seat):
     try:
         import hoplita_children
@@ -18903,6 +18934,12 @@ def _council_members(names, first=""):
             elif _child_seat(_p["name"]) not in members:
                 members.append(_child_seat(_p["name"]))
             continue
+        if _is_engine_seat(n):
+            import hoplita_council
+            n = hoplita_council.engine_seat(n, pool)
+            if n not in members:
+                members.append(n)
+            continue
         if n.lower() in ("base", "default"):
             n = "base"
         elif n not in pool:
@@ -18917,6 +18954,8 @@ def _council_members(names, first=""):
             members.append(n)
     f = (first or "").strip()
     if f:
+        import hoplita_council
+        f = hoplita_council.engine_seat(f, pool) or f
         f = "base" if f.lower() in ("base", "default") else \
             next((m for m in members if m.lower() == f.lower()), f)
     return (members, (f if f in members else (members[0] if members else "")),
@@ -18972,9 +19011,18 @@ def _council_seating(members, first, ctx, by_model=False):
                              avail=", ".join(sorted(_council_pool())) or "—")}
     if not seats:
         return {"error": _tr("council.err_no_members")}
+    if any(map(_is_engine_seat, seats)):
+        import hoplita_claude_engine as _ce
+        if ctx.local_only:
+            return {"error": _tr("council.err_engine_local")}
+        if not _ce.sdk_available():
+            return {"error": _tr("council.err_engine_missing")}
 
     where, clash, asker = {}, {}, ""
     for m in seats:
+        if _is_engine_seat(m):
+            where[m] = {"base_url": "Claude Code", "model": m.partition(":")[2]}
+            continue
         if _is_child_seat(m):
             _p = _child_of_seat(m) or {}
             _url, _key, _mdl = _orch_model_endpoint(_p.get("model") or "base", ctx)
@@ -19013,7 +19061,28 @@ def _hc_phase_chat():
     return hoplita_council.PHASE_CHAT
 
 
-def _council_speaker(ctx, node=""):
+def _private_of_turn(ctx):
+    return (_TURN_SNAPSHOTS.get((ctx.turn_id or "").strip()) or {}).get("private") or ""
+
+
+def _seat_said(thread, n):
+    import hashlib
+    return hashlib.sha256(json.dumps([[e["who"], e["text"]] for e in thread[:n]]).encode()).hexdigest()
+
+
+def _seat_session(rec, thread, cwd):
+    import hoplita_claude_engine as _ce
+    try:
+        n = int(rec.get("n") or 0)
+        if (0 <= n <= len(thread) and rec.get("cwd", cwd) == cwd and _ce.has_session(rec.get("id"))
+                and rec.get("said", "") in ("", _seat_said(thread, n))):
+            return n
+    except (AttributeError, TypeError, ValueError):
+        pass
+    return None
+
+
+def _council_speaker(ctx, node="", sessions=None):
     def speak(member, phase, prompt, rnd):
         import fed_agent as _fa
         if _is_child_seat(member):
@@ -19023,6 +19092,14 @@ def _council_speaker(ctx, node=""):
                 return {"text": "", "ok": False}
             with _plan_subtask(ctx):
                 text = hoplita_children.run(_p, prompt, terminal=False)
+            return {"text": text, "ok": not _fa.produced_nothing(text)}
+        if _is_engine_seat(member):
+            chat = phase == _hc_phase_chat()
+            with _plan_subtask(ctx):
+                text = _subagent_engine(prompt, "full", member.partition(":")[2], ctx, seat=member,
+                                        talks=chat, council=node,
+                                        session=(sessions.setdefault(member, {})
+                                                 if chat and sessions is not None else None))
             return {"text": text, "ok": not _fa.produced_nothing(text)}
         sid = f"{member}·{phase}{rnd}·{uuid.uuid4().hex[:4]}"
         with _plan_subtask(ctx):
@@ -19073,7 +19150,7 @@ def _run_council(topic, members, first="", context="", ctx=None,
 
 
 def _run_council_chat(message, thread, members, first="", context="",
-                      ctx=None, working=()):
+                      ctx=None, working=(), sessions=None):
     ctx = ctx or getattr(_ORCH, "ctx", None) or OrchestrationCtx()
     try:
         import hoplita_council as _hc
@@ -19084,6 +19161,7 @@ def _run_council_chat(message, thread, members, first="", context="",
     for m in members:
         if _is_child_seat(m):
             _cands[m.split(":", 1)[1]] = m
+    _cands.update(_hc.engine_mentions(members, _model_pool()))
     named = _hc.addressed(message, _cands)
     seated = _council_seating(members + [n for n in named if n not in members],
                               first, ctx)
@@ -19104,12 +19182,26 @@ def _run_council_chat(message, thread, members, first="", context="",
     for m in seats:
         if _is_child_seat(m):
             names[m] = "🧒 " + m.split(":", 1)[1]
-    council = _hc.Council(speak_fn=_council_speaker(ctx, _council_node(message, ctx)), progress_fn=progress,
-                          cancel_fn=ctx.cancel)
-    return council.converse(message, _thread,
-                            [m for m in members if m in seats], first,
-                            context=context, where=where, named=named,
-                            names=names, working=list(working or ()))
+        elif _is_engine_seat(m):
+            names[m] = _hc.engine_label(m)
+    _own, _known = {}, {}
+    for m in filter(_is_engine_seat, seats):
+        _rec = (sessions or {}).get(m) or {}
+        _n = _seat_session(_rec, _thread, ctx.code_project)
+        _own[m] = {} if _n is None else {"id": _rec["id"]}
+        if _n is not None:
+            _known[m] = _n
+    council = _hc.Council(speak_fn=_council_speaker(ctx, _council_node(message, ctx), _own),
+                          progress_fn=progress, cancel_fn=ctx.cancel)
+    res = council.converse(message, _thread,
+                           [m for m in members if m in seats], first,
+                           context=context, where=where, named=named,
+                           names=names, working=list(working or ()), known=_known)
+    for r in res.get("replies") or ():
+        if (_own.get(r["member"]) or {}).get("id") and r["produced"] and _private_of_turn(ctx) == "":
+            r["session"] = {"id": _own[r["member"]]["id"], "n": len(_thread), "cwd": ctx.code_project,
+                            "said": _seat_said(_thread, len(_thread))}
+    return res
 
 
 def tool_call_council(topic, members=None, first="", context=""):
@@ -19218,6 +19310,7 @@ class AgentTurnReq(BaseModel):
     fence: Optional[Dict[str, Any]] = None
     engine: str = ""
     engine_session: str = ""
+    engine_since: List[Dict[str, Any]] = []
     engine_model: str = ""
     local_only: bool = False
     rag_docs: int = 0
@@ -19470,7 +19563,8 @@ def _agent_turn_events(req):
                                                 _c.get("members") or [],
                                                 str(_c.get("first") or ""),
                                                 str(_c.get("context") or ""),
-                                                ctx=orch_ctx, working=_c.get("working") or [])
+                                                ctx=orch_ctx, working=_c.get("working") or [],
+                                                sessions=_c.get("sessions") or {})
                         _hands_turn_end(turn_id, events.put)
                         if res.get("error"):
                             events.put({"event": "error", "error": res["error"],
@@ -19488,7 +19582,9 @@ def _agent_turn_events(req):
                                              "name": r.get("name") or r.get("member"),
                                              "text": r.get("text", ""),
                                              "produced": bool(r.get("produced")),
-                                             "passed": bool(r.get("passed"))}
+                                             "passed": bool(r.get("passed")),
+                                             "failed": bool(r.get("failed")),
+                                             **({"session": r["session"]} if r.get("session") else {})}
                                             for r in res.get("replies") or []]})
                         return
                     res = _run_council(str(_c.get("topic") or ""),
@@ -19778,7 +19874,12 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said, policy):
         _top, _tail = _engine_memory(said or "", (req.code_project or "").strip())
         _sib_tools, _sib_after, _sib_mail, _sib_about = _sibling_engine(
             turn_id, put, policy.blocked, conv=req.session or req.session_uuid or "")
-        _said = "\n\n".join(x for x in (_tail, _sib_mail, said or "") if x)
+        _since = "\n\n".join(f"{e.get('who')}: {e.get('text')}" if e.get("who") else str(e.get("text") or "")
+                             for e in req.engine_since)
+        if _since:
+            _since = (_tr("prompts.council_chat_since", thread=_since) + "\n\n"
+                      + _tr("prompts.council_chat_message", message="").strip())
+        _said = "\n\n".join(x for x in (_tail, _sib_mail, _since, said or "") if x)
         r = _ce.run_turn(_said, put, cancel_ev.is_set,
                          cwd=(req.code_project or "").strip(),
                          session_id=(req.engine_session or "").strip(),

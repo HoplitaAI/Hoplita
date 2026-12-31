@@ -46,10 +46,11 @@ def working(ctx):
 def named(w, ctx, text):
     if ctx is None or not text or "@" not in text or len(w._seats_of(ctx)) < 2:
         return []
-    from hoplita_council import addressed
+    from hoplita_council import addressed, engine_mentions
     who = {n: n for n in (*w._model_pool(), "base", *w._seats_of(ctx))}
     who.update({n.split(":", 1)[1]: n for n in w._seats_of(ctx) if n.startswith("child:")})
-    own = w._own_seat()
+    who.update(engine_mentions(w._seats_of(ctx), w._model_pool()))
+    own = w._own_seat(ctx)
     return [own if n == "base" else n for n in addressed(text, who)]
 
 
