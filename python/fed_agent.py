@@ -7,7 +7,7 @@ import threading
 import time
 
 import hoplita_kill
-from thinking import answer as answer_in, leaked as thinking_leaked
+from thinking import answer as answer_in, leaked as thinking_leaked, named as tag_named
 import pictures_sent
 from hoplita_prompts import _JUDGE_GROUP_SYSTEM, _JUDGE_SYSTEM, _QA_SYSTEM, _QA_SYSTEM_FULL
 
@@ -2294,7 +2294,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     max_it = max_iterations or _max_iter
     _final_answer_done = False
     _plan_gated = False
-    _leak_retried = False
+    _leaks = 0
     _thought_only_retried = False
     _unread_retried = False
     _cut_thinking_retried = False
@@ -2824,7 +2824,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         _thought = reasoning
         if reasoning:
             _SEPARATES.add(model_label)
-        if not _thought and "<think>" in content:
+        if not _thought and model_label not in _SEPARATES and "<think>" in content:
             _mt = re.search(r"<think>(.*?)</think>", content, re.S)
             _thought = (_mt.group(1) if _mt else "").strip()
         if _thought:
@@ -2873,9 +2873,15 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 emit({"event": "reasoning_only", "iteration": iteration,
                       "chars": len(reasoning)})
                 continue
-            if content and not _leak_retried and iteration < max_it \
-                    and thinking_leaked(reasoning, content) and not is_cancelled():
-                _leak_retried = True
+            if content and _leaks < 2 and iteration < max_it and thinking_leaked(
+                    reasoning, content, tag_named(reasoning, content, *(
+                        m.get("content") for m in messages
+                        if isinstance(m, dict) and m.get("role") != "system"))) \
+                    and not is_cancelled():
+                _leaks += 1
+                print(f"[TURN] {turn_id}: the thinking of {model_label or 'the model'} was split in the "
+                      f"middle ({len(reasoning)} + {len(content)} characters): the answer is asked for",
+                      file=sys.stderr)
                 messages.append(_assistant_as_generated(msg))
                 messages.append(harness_msg(_t("inject.thinking_leaked")))
                 emit({"event": "thought", "iteration": iteration,
@@ -3223,8 +3229,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             return out
 
         _words = ("" if _tc_rescued else
-                  re.sub(r"<think>.*?(?:</think>|$)", "", content, flags=re.S | re.I)
-                  .replace("</think>", "").strip())
+                  answer_in(content, bool(reasoning) or model_label in _SEPARATES).strip())
         if _resume_original is not None and _owes_words:
             _words = "\n\n".join(w for w in (_resume_original.strip(), _words) if w)
         if _words:

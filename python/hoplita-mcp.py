@@ -2899,9 +2899,7 @@ def _llm_call_json(prompt, max_tokens=None, timeout=60, breaker=True,
             _trip("the model only produced reasoning, no answer")
             return None
 
-        content = re.sub(r"<think>.*?</think>", "", content_raw, flags=re.DOTALL | re.IGNORECASE)
-        content = re.sub(r"<think>.*$", "", content, flags=re.DOTALL | re.IGNORECASE)
-        content = content.strip()
+        content = thinking.answer(content_raw, bool(reasoning)).strip()
 
         if not content:
             _rescued = _extract_json_block(content_raw, last=True)

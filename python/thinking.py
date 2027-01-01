@@ -33,7 +33,7 @@ def strip(text):
         text = text[:a] + (text[end:] if end else "")
 
 
-_LEADING = re.compile(r"\s*(?:<think>.*?)?</think>", re.S | re.I)
+_LEADING = re.compile(r"\s*(?:<think>.*?)?</think>(?![ \t]+\S)", re.S | re.I)
 
 
 def answer(content, separated):
@@ -48,12 +48,17 @@ def of(message):
     return answer(m.get("content") or "", bool(m.get("reasoning_content") or m.get("reasoning")))
 
 
-def leaked(reasoning, content):
+def leaked(reasoning, content, talked_of=False):
     r, c = (reasoning or "").rstrip(), (content or "").lstrip()
-    if not r or not c or _marks(c):
+    if not r or not c:
         return False
     last = r.rsplit("\n", 1)[-1]
     q = last[-1:]
-    if q not in _QUOTES or c[0] != _QUOTES[q]:
-        return False
-    return (last.count(q) % 2 == 1 if _QUOTES[q] == q else True) and not c.startswith("```")
+    if q in _QUOTES and c[0] == _QUOTES[q] and not c.startswith("```") \
+            and (last.count(q) % 2 == 1 or _QUOTES[q] != q):
+        return True
+    return talked_of and (c[0].islower() or c[0] in ")]}»”,.;:") and q not in ".!?…"
+
+
+def named(*texts):
+    return any(_TAG.search(x) for x in texts if isinstance(x, str))
