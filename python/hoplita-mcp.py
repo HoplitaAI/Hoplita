@@ -3494,6 +3494,15 @@ _STREAM_ANSWERED = set()
 
 
 def _chat_post(base_url, payload, headers, timeout):
+    sent, sealed = thinking.seal(payload.get("messages"), _tr("inject.think_tag_note"))
+    if not sealed:
+        return _chat_call(base_url, payload, headers, timeout)
+    r = _chat_call(base_url, dict(payload, messages=sent), headers, timeout)
+    r.text, r._data = thinking.unseal(r.text), thinking.unseal(r._data)
+    return r
+
+
+def _chat_call(base_url, payload, headers, timeout):
     url = f"{base_url}/chat/completions"
     key = _norm_base(base_url)
     if _STREAM_REFUSED.get(key):

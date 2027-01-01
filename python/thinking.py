@@ -62,3 +62,55 @@ def leaked(reasoning, content, talked_of=False):
 
 def named(*texts):
     return any("</think>" in x.lower() for x in texts if isinstance(x, str))
+
+
+_WORD = re.compile(r"<(\\*/)?(think)>", re.I)
+_SEALED = re.compile(r"<(\\*/)?(think)_tag>", re.I)
+_OWN = re.compile(r"\A(?:\s*<think>.*?</think>|(?:(?!<think>).)*?^[ \t]*</think>[ \t]*$)", re.S | re.M | re.I)
+
+
+def _seal(text, keep=False):
+    m = _OWN.match(text) if keep else None
+    at = m.end() if m else 0
+    return text[:at] + _WORD.sub(r"<\1\2_tag>", text[at:])
+
+
+def seal(messages, note=""):
+    out, told, found = [], False, False
+    for m in messages or []:
+        if not isinstance(m, dict):
+            out.append(m)
+            continue
+        mine, new = m.get("role") == "assistant", dict(m)
+        keep = mine and not (m.get("reasoning_content") or m.get("reasoning"))
+        for k in ("content", "reasoning_content", "reasoning"):
+            if isinstance(m.get(k), str) and "think>" in m[k].lower():
+                new[k] = _seal(m[k], keep)
+        if isinstance(m.get("content"), list):
+            new["content"] = [dict(p, text=_seal(p["text"])) if isinstance(p, dict) and isinstance(p.get("text"), str)
+                              else p for p in m["content"]]
+        if m.get("tool_calls"):
+            new["tool_calls"] = [
+                dict(c, function=dict(c["function"], arguments=_seal(c["function"]["arguments"])))
+                if isinstance(c, dict) and isinstance((c.get("function") or {}).get("arguments"), str) else c
+                for c in m["tool_calls"]]
+        if new != m:
+            found = True
+            if note and not told and not mine:
+                told = True
+                if isinstance(new["content"], str):
+                    new["content"] += "\n\n" + note
+                else:
+                    new["content"] = new["content"] + [{"type": "text", "text": note}]
+        out.append(new)
+    return (out, True) if found else (messages, False)
+
+
+def unseal(value):
+    if isinstance(value, str):
+        return _SEALED.sub(r"<\1\2>", value) if "_tag>" in value else value
+    if isinstance(value, list):
+        return [unseal(v) for v in value]
+    if isinstance(value, dict):
+        return {k: unseal(v) for k, v in value.items()}
+    return value

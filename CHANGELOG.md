@@ -3,6 +3,7 @@
 ## Changelog — January 2027
 
 **Answers cut in half**
+- **Fixed**: a conversation, a note or a file that has `</think>` in it as a word no longer confuses the model's server. The tag travels to the model as another word and comes back as itself: it can be talked of, and written to a file, like any other text.
 - **Fixed**: an answer that named the `</think>` tag lost everything before it, and one that named `<think>` everything after. When the model sends its thinking in a field of its own, its answer is not searched for tags at all.
 - **Fixed**: when a model writes that tag inside its own thinking, the rest of the thinking no longer comes out as the answer: the answer is asked for again.
 - **Fixed**: when that tag is inside what a tool was going to write (a project's spec, a file), the call was lost and its text came out as the answer, turn after turn. The call is put together and made, or asked for again.
