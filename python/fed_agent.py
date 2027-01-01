@@ -7,7 +7,7 @@ import threading
 import time
 
 import hoplita_kill
-from thinking import leaked as thinking_leaked, strip as strip_thinking
+from thinking import answer as answer_in, leaked as thinking_leaked
 import pictures_sent
 from hoplita_prompts import _JUDGE_GROUP_SYSTEM, _JUDGE_SYSTEM, _QA_SYSTEM, _QA_SYSTEM_FULL
 
@@ -1458,7 +1458,10 @@ def _assistant_as_generated(msg, tool_calls=None, keep_content=True):
     return out
 
 
-def _clean_reply(content, reasoning="", finish_reason=None):
+_SEPARATES = set()
+
+
+def _clean_reply(content, reasoning="", finish_reason=None, separated=False):
     if not content:
         if reasoning:
             if finish_reason == "length":
@@ -1468,7 +1471,7 @@ def _clean_reply(content, reasoning="", finish_reason=None):
             return (f"{NO_REPLY_MARKS[3]} ({len(reasoning)} chars) and "
                     "stopped without a visible reply.]")
         return f"{NO_REPLY_MARKS[1]} response.]"
-    cleaned = re.sub(r"\n\n+", "\n\n", strip_thinking(content)).strip()
+    cleaned = re.sub(r"\n\n+", "\n\n", answer_in(content, separated or bool(reasoning))).strip()
     if cleaned:
         return cleaned
     return "[The model produced only internal reasoning, with no visible reply.]"
@@ -2819,6 +2822,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
         content = msg.get("content", "") or ""
         reasoning = msg.get("reasoning_content", "") or msg.get("reasoning", "") or ""
         _thought = reasoning
+        if reasoning:
+            _SEPARATES.add(model_label)
         if not _thought and "<think>" in content:
             _mt = re.search(r"<think>(.*?)</think>", content, re.S)
             _thought = (_mt.group(1) if _mt else "").strip()
@@ -2888,7 +2893,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 emit({"event": "reasoning_cut", "iteration": iteration,
                       "chars": len(reasoning)})
                 continue
-            reply = _clean_reply(content, reasoning, finish_reason)
+            reply = _clean_reply(content, reasoning, finish_reason, model_label in _SEPARATES)
             reply = _truncation_warning(reply, finish_reason, usage)
             _truncated = finish_reason == "length"
             if _truncated and (usage or {}).get("completion_tokens", 0) <= 48 \

@@ -33,6 +33,21 @@ def strip(text):
         text = text[:a] + (text[end:] if end else "")
 
 
+_LEADING = re.compile(r"\s*(?:<think>.*?)?</think>", re.S | re.I)
+
+
+def answer(content, separated):
+    if not separated:
+        return strip(content)
+    m = _LEADING.match(content or "")
+    return content[m.end():] if m else content or ""
+
+
+def of(message):
+    m = message or {}
+    return answer(m.get("content") or "", bool(m.get("reasoning_content") or m.get("reasoning")))
+
+
 def leaked(reasoning, content):
     r, c = (reasoning or "").rstrip(), (content or "").lstrip()
     if not r or not c or _marks(c):

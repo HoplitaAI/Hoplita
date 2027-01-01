@@ -31,6 +31,7 @@ from cryptography.hazmat.backends import default_backend
 import fed_tools
 import hoplita_background
 import private_tabs
+import thinking
 import hoplita_children
 import hoplita_fence
 import hoplita_kill
@@ -18058,7 +18059,7 @@ def route_turn_model(user_query, emit=None, local_only=False):
             [{"role": "system", "content": _tr("router.system", options=options)},
              {"role": "user", "content": user_query[:500]}], None,
             temperature=0.0)
-        answer = _strip_think((raw.get("message") or {}).get("content", "") or "").lower()
+        answer = thinking.of(raw.get("message")).strip().lower()
     except Exception as e:
         note("router.error", e=str(e))
         return None
@@ -18793,7 +18794,7 @@ def tool_plan_and_orchestrate(task, solo_single=False):
         except Exception as e:
             print(f"[ORCH] llm_fn error: {e}", file=sys.stderr)
             return ""
-        return _strip_think((raw.get("message") or {}).get("content", "") or "")
+        return thinking.of(raw.get("message")).strip()
 
     def agent_fn(goal, profile, deps_ctx, model_name="", target="local",
                  terminal=False):
@@ -19311,13 +19312,6 @@ def _council_verdict_line(res):
                          d.get("member", "?") for d in res.get("dissent") or [])
                      + " did not agree.")
     return " ".join(parts)
-
-
-def _strip_think(text):
-    if not text:
-        return ""
-    import thinking
-    return thinking.strip(text).strip()
 
 
 
@@ -21209,7 +21203,7 @@ def _spec_from_folded(root, old, ep):
             base_url=ep.get("base_url"), api_key=ep.get("api_key"),
             model=ep.get("model"))
         m = raw.get("message") or {}
-        out = _strip_think(m.get("content", "") or "").strip()
+        out = thinking.of(m).strip()
         if out:
             break
         msgs.append({"role": "assistant",
@@ -21263,7 +21257,7 @@ def _summarise_lines(lines, summary="", ep=None):
                     base_url=ep.get("base_url"), api_key=ep.get("api_key"),
                     model=ep.get("model"), reply_floor=_SUMMARY_FLOOR)
                 _m = raw.get("message") or {}
-                _part = _strip_think(_m.get("content", "") or "")
+                _part = thinking.of(_m).strip()
                 _reason = _m.get("reasoning_content", "") or _m.get("reasoning", "") or ""
                 if _part.strip():
                     break

@@ -9326,8 +9326,7 @@ enabled = true
             self._merge_extra_body(payload, base_url, model)
             r = requests.post(f"{base_url}/chat/completions", json=payload,
                               headers=headers, timeout=30)
-            title = self.clean_ai_response(
-                r.json()["choices"][0]["message"]["content"])
+            title = self._answer_of(r.json()["choices"][0]["message"])
             return title.strip().strip('"').strip("«»").splitlines()[0][:60]
         except Exception:
             return ""
@@ -19111,9 +19110,12 @@ enabled = true
             import fed_agent
             text = fed_agent.flatten_parts({"content": text})["content"]
         if not text: return text
+        return re.sub(r"\n\n+", "\n\n", text).strip()
+
+    def _answer_of(self, message):
+        import fed_agent
         import thinking
-        cleaned = re.sub(r"\n\n+", "\n\n", thinking.strip(text))
-        return cleaned.strip()
+        return self.clean_ai_response(thinking.of(fed_agent.flatten_parts(message or {})))
 
 
     def add_user_fixed_context(self, text, auto=False):
@@ -19787,10 +19789,10 @@ enabled = true
         self._merge_extra_body(payload, base_url, model)
         response = self._post_chat_completions(base_url, headers, payload, timeout, stream=stream)
         if not stream:
-            return self.clean_ai_response(response.json()["choices"][0]["message"]["content"])
+            return self._answer_of(response.json()["choices"][0]["message"])
         _tab = getattr(self._tls, "tab_id", "") or ""
         self._stream_start(_tab)
-        full = []
+        full, apart = [], False
         for line in response.iter_lines():
             if not line:
                 continue
@@ -19802,7 +19804,9 @@ enabled = true
                 break
             try:
                 chunk = json.loads(data)
-                tok = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                delta = chunk.get("choices", [{}])[0].get("delta", {})
+                apart = apart or bool(delta.get("reasoning_content") or delta.get("reasoning"))
+                tok = delta.get("content", "")
                 if isinstance(tok, list):
                     import fed_agent
                     tok = fed_agent.flatten_parts({"content": tok})["content"]
@@ -19812,7 +19816,7 @@ enabled = true
             except Exception:
                 continue
         self.signals.stream_done.emit(_tab)
-        return self.clean_ai_response("".join(full))
+        return self._answer_of({"content": "".join(full), "reasoning": "sent apart" if apart else ""})
 
     def call_chat_summary(self, prompt):
         base_url, api_key, model = self._chat_base_endpoint()
@@ -19827,7 +19831,7 @@ enabled = true
         payload = {"model": model, "messages": messages,
                    "temperature": 0.3, "max_tokens": self._max_tokens()}
         response = self._post_chat_completions(base_url, headers, payload, timeout)
-        return self.clean_ai_response(response.json()["choices"][0]["message"]["content"])
+        return self._answer_of(response.json()["choices"][0]["message"])
 
     def _parse_tool_arguments(self, raw):
         if isinstance(raw, dict):
@@ -21729,7 +21733,7 @@ enabled = true
             response = data.get("result", "") if isinstance(data, dict) else str(data)
             citations = data.get("citations", []) if isinstance(data, dict) else []
             if response:
-                clean = self.clean_ai_response(response)
+                clean = self._answer_of({"content": response})
                 if citations: clean += "\n\n📚 Fuentes:\n" + "\n".join(f"[{i}] {u}" for i, u in enumerate(citations, 1))
                 try:
                     self.rag_manager.add_raw_text(clean, f"Perplexity: {query}", {"search_query": query, "citations": citations})
@@ -22081,7 +22085,7 @@ enabled = true
         ]}]
         payload = {"model": model, "messages": messages, "max_tokens": self._max_tokens()}
         response = self._post_chat_completions(base_url, headers, payload, 120)
-        return self.clean_ai_response(response.json()["choices"][0]["message"]["content"])
+        return self._answer_of(response.json()["choices"][0]["message"])
 
 
     def _setup_cron_page(self, parent_layout):
