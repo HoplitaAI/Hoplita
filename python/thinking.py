@@ -61,4 +61,4 @@ def leaked(reasoning, content, talked_of=False):
 
 
 def named(*texts):
-    return any(_TAG.search(x) for x in texts if isinstance(x, str))
+    return any("</think>" in x.lower() for x in texts if isinstance(x, str))

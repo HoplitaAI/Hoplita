@@ -2875,8 +2875,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 continue
             if content and _leaks < 2 and iteration < max_it and thinking_leaked(
                     reasoning, content, tag_named(reasoning, content, *(
-                        m.get("content") for m in messages
-                        if isinstance(m, dict) and m.get("role") != "system"))) \
+                        m.get("content") for m in messages if isinstance(m, dict)))) \
                     and not is_cancelled():
                 _leaks += 1
                 print(f"[TURN] {turn_id}: the thinking of {model_label or 'the model'} was split in the "
