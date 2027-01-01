@@ -3337,6 +3337,10 @@ def _msgs_without_ts(messages):
 _STREAM_REFUSED = {}
 
 
+class _StreamCut(Exception):
+    pass
+
+
 class _StreamError(Exception):
     pass
 
@@ -3416,6 +3420,7 @@ def _read_stream(r, t_sent):
     parts = []
     t_first = t_last = None
     pieces = 0
+    closed = False
     for raw in r.iter_lines():
         if not raw:
             continue
@@ -3424,6 +3429,7 @@ def _read_stream(r, t_sent):
             continue
         body = line[5:].strip()
         if body == "[DONE]":
+            closed = True
             break
         try:
             ch = json.loads(body)
@@ -3479,10 +3485,12 @@ def _read_stream(r, t_sent):
         data["usage"] = usage
     if timings is not None:
         data["timings"] = timings
-    return data, {"sent": t_sent, "first": t_first, "last": t_last, "pieces": pieces}
+    return data, {"sent": t_sent, "first": t_first, "last": t_last, "pieces": pieces,
+                  "ended": closed or bool(finish)}
 
 
 _STREAM_MAY_REFUSE = (400, 404, 405, 415, 422, 500, 501)
+_STREAM_ENDS = set()
 _STREAM_ANSWERED = set()
 
 
@@ -3535,6 +3543,15 @@ def _chat_post(base_url, payload, headers, timeout):
             w = _whole("an empty stream")
             if w.holds:
                 return w
+        elif not clock["ended"]:
+            if key in _STREAM_ENDS:
+                raise _StreamCut("the connection closed in the middle of the model's answer")
+            w = _whole("a stream with no end")
+            if w.holds:
+                return w
+            raise _StreamCut("the connection closed in the middle of the model's answer")
+        if clock["ended"]:
+            _STREAM_ENDS.add(key)
         _STREAM_ANSWERED.add(proof)
         return _ChatReply(200, "", data, clock)
     finally:
@@ -6518,6 +6535,11 @@ _NO_INDEX_CATEGORIES = {"cmd_log"}
 
 
 def tool_search_notes(search_term, category=None):
+    if _private_now() == "anon":
+        category = category or _project_category(_turn_project())
+        beyond = _beyond_project(category)
+        if beyond:
+            return beyond
     if category:
         blocked = _outside_child_scope(category)
         if blocked:
@@ -6726,7 +6748,7 @@ def tool_delete_note(category, note_id):
 
 
 def tool_update_note(category, note_id, title=None, content=None, changes=None):
-    blocked = _outside_child_scope(category)
+    blocked = _outside_child_scope(category) or _beyond_project(category)
     if blocked:
         return blocked
     refusal = _system_folder_refusal(category)
@@ -7373,6 +7395,16 @@ def _turn_conv_ids():
 
 def _turn_project():
     return getattr(_TURN_SESSION, "project", "") or ""
+
+
+def _beyond_project(category):
+    if _private_now() != "anon":
+        return None
+    root = _turn_project()
+    if root and category and category == _project_category(root):
+        return None
+    return {"error": "an anonymous conversation has only the notes of the project open in it"
+                     + (f": '{_project_category(root)}'" if root else ", and none is open")}
 
 
 def _turn_attached_images():
@@ -10316,6 +10348,9 @@ def tool_project_write(path, note, text, replace=False, done=False):
     if not cat:
         return {"error": f"'{path}' is neither an open project directory "
                          f"nor a known project folder."}
+    beyond = _beyond_project(cat)
+    if beyond:
+        return beyond
     note = (note or "").strip().lower()
     if note not in ("spec", "future", "journal"):
         return {"error": f"note must be one of spec, future, journal (got '{note}'). "
@@ -10379,6 +10414,9 @@ def tool_project_journal(path, entry, title=""):
     if not cat:
         return {"error": f"'{path}' is neither an open project directory "
                          f"nor a known project folder."}
+    beyond = _beyond_project(cat)
+    if beyond:
+        return beyond
     entry = (entry or "").strip()
     if not entry:
         return {"error": "project_journal needs the entry text."}
@@ -10445,6 +10483,9 @@ def tool_project_journal_search(path, query):
     if not cat:
         return {"error": f"'{path}' is neither an open project directory "
                          f"nor a known project folder."}
+    beyond = _beyond_project(cat)
+    if beyond:
+        return beyond
     terms = [t for t in (query or "").split() if t.strip()]
     if not terms:
         return {"error": "project_journal_search needs a query: a file path "
@@ -10544,7 +10585,7 @@ def _journal_on_read(fn, scoped=True):
 
 
 def tool_read_note(category, title="", note_id="", start_line=None, end_line=None):
-    blocked = _outside_child_scope(category)
+    blocked = _outside_child_scope(category) or _beyond_project(category)
     if blocked:
         return blocked
     try:
@@ -16948,8 +16989,8 @@ def _project_resolve(path):
     return ""
 
 
-def _project_memory_ensure(root):
-    if _private_now():
+def _project_memory_ensure(root, is_open=False):
+    if _private_now() and not is_open:
         return False
     cat, notes = _project_notes(root)
     if not cat or notes_mgr is None:
@@ -17202,6 +17243,25 @@ def _journal_written(trace):
     return False
 
 
+def _own_journal(root):
+    try:
+        for n_ in sorted(os.listdir(root)) if root else []:
+            full = os.path.join(root, n_)
+            if n_.lower() in ("journal.md", "journal.txt") and os.path.isfile(full):
+                with open(full, encoding="utf-8", errors="replace") as f:
+                    return n_, f.read()
+    except Exception:
+        pass
+    return "", ""
+
+
+def _added_text(before, now):
+    if now.startswith(before):
+        return now[len(before):].strip()
+    had = set(before.splitlines())
+    return "\n".join(ln for ln in now.splitlines() if ln not in had).strip()
+
+
 def _looks_like_steps(text):
     return sum(1 for l in (text or "").splitlines() if _LIST_LINE.match(l)) >= 3
 
@@ -17226,7 +17286,22 @@ def _plan_gate_for(cat, root=None):
         before = _worktree_state(root) if root else None
     except Exception:
         before = None
-    _need = {"files": None}
+    _own_before = _own_journal(root)[1]
+    _kept = []
+
+    def _kept_own(files):
+        if _kept:
+            return True
+        name, now = _own_journal(root)
+        said = _added_text(_own_before, now) if name else ""
+        if not said or not any(os.path.basename(f) in said for f in files):
+            return False
+        try:
+            if tool_project_journal(root or cat, said[:4000], title=f"from {name}").get("ok"):
+                _kept.append(name)
+        except Exception:
+            pass
+        return bool(_kept)
 
     def _touched(trace):
         out = set()
@@ -17235,7 +17310,9 @@ def _plan_gate_for(cat, root=None):
         except Exception:
             pass
         out |= _trace_edit_paths(trace, root)
-        return sorted(out)
+        own = _own_journal(root)[0]
+        return sorted(f for f in out if f != own
+                      and not (root and os.path.isdir(os.path.join(root, f))))
 
     def gate(reply, trace):
         names = {str(s.get("tool")) for s in (trace or []) if isinstance(s, dict)}
@@ -17244,8 +17321,7 @@ def _plan_gate_for(cat, root=None):
             rows = ([] if names & {"update_task_progress", "delete_task", "add_task",
                                    "update_line", "task_line"}
                     else _project_open_task_rows(cat, cap=8))
-            if not _journal_written(trace):
-                _need["files"] = files
+            if not _journal_written(trace) and not _kept_own(files):
                 listed = files[:_TOUCHED_LISTED_MAX]
                 more = len(files) - len(listed)
                 nudge = _tr("inject.journal_gate", cat=cat,
@@ -17271,21 +17347,10 @@ def _plan_gate_for(cat, root=None):
             return None
         return _tr("inject.plan_gate", cat=cat, token=_fa.PLAN_GATE_KEEP)
 
-    def settle(trace, request=""):
-        files = _need["files"]
-        if not files or _journal_written(trace):
-            return None
-        listed = files[:_TOUCHED_LISTED_MAX]
-        more = len(files) - len(listed)
-        entry = ("Files changed with no explanation from the model: "
-                 + ", ".join(listed)
-                 + (f" and {more} more" if more > 0 else "")
-                 + ".\nRequest: " + " ".join((request or "").split())[:400])
-        try:
-            return tool_project_journal(root or cat, entry,
-                                        title="unexplained change")
-        except Exception:
-            return None
+    def settle(trace):
+        files = _touched(trace)
+        if files and not _journal_written(trace):
+            _kept_own(files)
 
     gate.settle = settle
     return gate
@@ -17371,11 +17436,9 @@ class _ProjectSense:
                  f"'{cat}' ({root}): from here on it is the turn's project."]
         try:
             parts.append(_code_project_note(root))
-            _project_memory_ensure(root)
+            _project_memory_ensure(root, is_open=True)
         except Exception:
             pass
-        if _private_now() == "anon":
-            return "\n\n".join(parts)
         try:
             pm, _st = _project_memory_block(root)
             if pm:
@@ -17444,8 +17507,8 @@ def _project_note_is_virgin(text):
     fields = []
     for line in t_.splitlines():
         line = line.strip()
-        if line.startswith("-") and ":" in line:
-            fields.append(line.partition(":")[2].strip())
+        if line.startswith("-"):
+            fields.append(line.partition(":")[2].strip() if ":" in line else line)
     if len(fields) < 2:
         return False
     return not any(fields)
@@ -17626,7 +17689,7 @@ def _code_project_note(path):
     if cat:
         memo = (
             f"\nITS MEMORY IS YOURS TO WRITE — folder and task project are both "
-            f"'{cat}'. FOUR notes, no others (add_note refuses anything else):\n"
+            f"'{cat}'. FOUR notes, kept in HOPLITA, NEVER files of the repository:\n"
             f"- 'rules': the user's standing orders. Read them; never write them.\n"
             f"- 'spec': what this project IS and how it must behave, in short "
             f"annotations — project_write(note='spec', text=<one truth, one "
@@ -17640,7 +17703,7 @@ def _code_project_note(path):
             f"not a line here.\n"
             f"- 'journal': what HAPPENED — project_journal(entry=<for each "
             f"file touched, named by its path: what was wrong or missing, what "
-            f"changed, why>), dated by the tool, never rewritten. Every turn "
+            f"changed, why>), never rewritten, no JOURNAL.md. Every turn "
             f"that changes files writes one. BEFORE proposing or making a fix, "
             f"a change or a next step, look at what it says about those files "
             f"and that topic: project_journal_search(path, query=<file or "
@@ -17878,12 +17941,10 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
     if _cp:
         out = _inject_block(out, _cp)
         note("msg.code_project_injected", path=code_project)
-        if _project_memory_ensure(code_project):
+        if _project_memory_ensure(code_project, is_open=True):
             note("msg.project_born", name=_project_category(code_project))
         _pm_changed = ""
-        if anon:
-            _pm, _pmstats = "", {}
-        elif _snap is not None and "pm" in _snap:
+        if _snap is not None and "pm" in _snap:
             _pm, _pmstats = _snap["pm"]
             try:
                 _now_pm, _now_stats = _project_memory_block(code_project)
@@ -17911,7 +17972,7 @@ def prepare_turn_messages(messages, pinned_skills=None, emit=None,
         if _pm_changed:
             out = _inject_block(out, _pm_changed, stable=False)
             _given.append(_pm_changed)
-        _board_rows = [] if anon else _project_open_task_rows(_project_category(code_project))
+        _board_rows = _project_open_task_rows(_project_category(code_project))
         if _board_rows:
             out = _inject_block(
                 out, "[PROJECT BOARD] open tasks of this project — move each "
@@ -19769,20 +19830,21 @@ ENGINE_MEMORY_TOOLS = ("recall", "search_facts", "search_notes", "read_note",
 
 
 def _engine_memory(query, code_project=""):
-    if _private_now() == "anon":
-        return _tr("prompts.anonymous"), ""
+    anon = _private_now() == "anon"
     skey = _snapshot_key()
     snap = _MEM_SNAPSHOTS.get(skey) if skey else None
     new = {} if (skey and snap is None) else None
     top, tail = [], []
     try:
-        if not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True):
+        if not anon and (not CONFIG or CONFIG.getboolean("LESSONS", "inject_on_chat", fallback=True)):
             tail += _picked_blocks(pick_for_turn(query, None, skill=False)[1])
     except Exception as e:
         print(f"[ENGINE] lessons picked: {e}", file=sys.stderr)
     cat = ""
     try:
-        if snap is not None and "facts" in snap:
+        if anon:
+            outside_n = 0
+        elif snap is not None and "facts" in snap:
             cat, _inside, outside_n = snap["facts"]
         else:
             cat, _inside, outside_n = facts_catalogue()
@@ -19795,8 +19857,8 @@ def _engine_memory(query, code_project=""):
                 head += "\n" + _tr("inject.facts_truncated", n=outside_n)
             top.append(head + "\n" + cat)
         since = ((snap or new or {}).get("facts_ts") or "") if skey else ""
-        rel = facts_relevant(query, set(re.findall(r"• \[([^\]]+)\]", cat or "")),
-                             since=since)
+        rel = [] if anon else facts_relevant(
+            query, set(re.findall(r"• \[([^\]]+)\]", cat or "")), since=since)
         if rel:
             tail.append(_tr("inject.facts_relevant") + "\n" + "\n".join(rel))
     except Exception as e:
@@ -19825,14 +19887,17 @@ def _engine_memory(query, code_project=""):
             print(f"[ENGINE] project memory: {e}", file=sys.stderr)
     if new is not None:
         _MEM_SNAPSHOTS[skey] = new
-    if top:
+    if anon:
+        top.insert(0, _tr("prompts.anonymous"))
+    elif top:
         top.insert(0, _tr("claude.memory_intro"))
     return "\n\n".join(top), "\n\n".join(tail)
 
 
 def _engine_memory_tools():
     out = []
-    for name in () if _private_now() == "anon" else ENGINE_MEMORY_TOOLS:
+    closed = private_tabs.closed(ENGINE_MEMORY_TOOLS) if _private_now() == "anon" else ()
+    for name in (n for n in ENGINE_MEMORY_TOOLS if n not in closed):
         if name not in TOOLS:
             continue
         schema = dict(TOOL_PARAMS.get(name) or {"properties": {}})

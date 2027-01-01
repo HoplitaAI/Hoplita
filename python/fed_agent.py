@@ -1496,6 +1496,34 @@ def _truncation_warning(text, finish_reason, usage):
 
 _TC_NAME = r"[\w./:-]+"
 _TC_MARK = re.compile(r"<tool_call>|<function=|\[TOOL_CALLS\]", re.I)
+_TC_DS = re.compile(r"</?\s*｜\s*(?:DSML\s*｜|tool▁)")
+_TC_DS_INVOKE = re.compile(r'<｜DSML｜invoke name="([^"]+)"\s*>(.*?)</｜DSML｜invoke>', re.S)
+_TC_DS_PARAM = re.compile(r'<｜DSML｜parameter name="([^"]+)"(?:\s+string="(true|false)")?\s*>(.*?)</｜DSML｜parameter>', re.S)
+_TC_DS_OLD = re.compile(r"<｜tool▁call▁begin｜>(.*?)<｜tool▁call▁end｜>", re.S)
+
+
+def _tc_ds_loose(text):
+    bare = re.sub(r"^```.*?^```", "", text, flags=re.S | re.M)
+    return bool(_TC_DS.search(re.sub(r"`[^`\n]*`", "", bare)))
+
+
+def _tc_deepseek(text):
+    out = []
+    if not _tc_ds_loose(text):
+        return out
+    for name, body in _TC_DS_INVOKE.findall(text):
+        args = {k: (v if kind == "true" else _tc_arg(v))
+                for k, kind, v in _TC_DS_PARAM.findall(body)}
+        if not args and body.strip()[:1] == "{":
+            args = _tc_json_at(body) or {}
+        out.append((name, args))
+    for body in _TC_DS_OLD.findall(text):
+        head, _, tail = body.partition("<｜tool▁sep｜>")
+        name = tail.split("\n", 1)[0].strip() if head.strip() == "function" else head.strip()
+        args = _tc_json_at(tail)
+        if name and isinstance(args, dict):
+            out.append((name, args))
+    return out
 
 
 def _tc_visible(content):
@@ -1577,6 +1605,8 @@ def _recover_tool_call_from_content(content, iteration, known=None):
             add((name, parsed[1]) if parsed else (name, {}))
         else:
             add((name, pairs(body, rf"<parameter=({_TC_NAME})>(.*?)</parameter>")))
+    for pair in _tc_deepseek(text):
+        add(pair)
     m = re.search(r"\[TOOL_CALLS\]\s*([\[{].*)$", text, flags=re.S)
     if m and not calls:
         parsed = _tc_json_at(m.group(1))
@@ -1593,7 +1623,7 @@ def _recover_tool_call_from_content(content, iteration, known=None):
 
 def _tool_call_in_text(content):
     text = _tc_visible(content).strip()
-    if _TC_MARK.match(text):
+    if _TC_MARK.match(text) or _tc_ds_loose(text):
         return True
     last = None
     for m in _TC_MARK.finditer(text):
@@ -1613,6 +1643,8 @@ def _tool_call_name_in_text(content):
     text = _tc_visible(content)
     m = (re.search(rf"<tool_call>\s*({_TC_NAME})", text, flags=re.I)
          or re.search(rf"<function=({_TC_NAME})>", text, flags=re.I)
+         or re.search(r'<｜DSML｜invoke name="([^"]+)"', text)
+         or re.search(rf"<｜tool▁call▁begin｜>(?:function<｜tool▁sep｜>)?({_TC_NAME})", text)
          or re.search(r'"name"\s*:\s*"([^"]+)"', text))
     return m.group(1) if m else ""
 
@@ -2268,6 +2300,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     _final_answer_done = False
     _plan_gated = False
     _thought_only_retried = False
+    _unread_retried = False
     _cut_thinking_retried = False
     _plan_original = None
     _plan_nudge = ""
@@ -2369,11 +2402,12 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     all_tools = _tools_as_openai(allowed, expanded)
 
     def _catalogue_msg():
-        shelf = _tool_catalogue(expanded or ()) if _tool_catalogue else []
+        known = _get_tools() or {}
+        _kept_off = set() if allowed is None else set(known) - set(allowed)
+        shelf = _tool_catalogue(set(expanded or ()) | _kept_off) if _tool_catalogue else []
         if not shelf:
             return None
         hot = [t["function"]["name"] for t in all_tools]
-        known = _get_tools() or {}
         more = [n for n in known if n not in hot and n != "load_tools"
                 and (allowed is None or n in allowed)]
         return tuple(hot), frozenset(more), {"role": "system", "content":
@@ -2814,6 +2848,13 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             emit({"event": "tool_call_unread", "iteration": iteration,
                   "cut": _cut, "tool": _name, "completion_tokens": _ct,
                   "chars": len(content)})
+            if not _cut and not _unread_retried and iteration < max_it \
+                    and not is_cancelled():
+                _unread_retried = True
+                print(f"[TURN] {turn_id}: {model_label or 'the model'} wrote a call to {_name} "
+                      f"as text ({len(content)} characters, finish={finish_reason!r}): asked again",
+                      file=sys.stderr)
+                continue
             _why = _rtr("chat.tool_call_cut" if _cut else "chat.tool_call_text",
                         tool=_name, ct=_ct,
                         cm=_get_max_tokens() if _get_max_tokens else 0)
@@ -2869,12 +2910,9 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 _settle = getattr(plan_gate, "settle", None)
                 if callable(_settle):
                     try:
-                        _sr = _settle(tool_trace, _orig_request)
-                    except Exception:
-                        _sr = None
-                    if isinstance(_sr, dict) and _sr.get("ok"):
-                        emit({"event": "journal_unexplained",
-                              "iteration": iteration})
+                        _settle(tool_trace)
+                    except Exception as e:
+                        print(f"[TURN] {turn_id}: the gate could not settle: {e}", file=sys.stderr)
                 reply = _plan_original
                 _plan_original = None
             elif plan_gate is not None and not _plan_gated \

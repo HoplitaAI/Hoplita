@@ -2,6 +2,19 @@
 
 ## Changelog — January 2027
 
+**Answers cut in half**
+- **Fixed**: when the connection to a model dropped in the middle of its answer, the piece that had arrived could be shown as the whole answer. Now the call is made again.
+- **Fixed**: a tool call that DeepSeek writes as text is read and run as a call; the loose end of one is no longer shown as the answer.
+
+**Code in an anonymous tab**
+- **Fixed**: an anonymous tab has the notes of the code project open in it (rules, spec, future and journal), reads them and writes them like any other tab. Your own notes, and those of other projects, stay closed to it. Before, it was asked for a journal it could not write, and made a `JOURNAL.md` in the repository to get by.
+- **Fixed**: a tool closed in one tab is no longer announced to the model of that tab.
+
+**Project journal**
+- **Fixed**: the journal no longer gets entries made of your own message when the model explains nothing. The model is told the journal lives in HOPLITA and is not a file of the repository; what it writes in a `JOURNAL.md` all the same is kept as the entry.
+- **Fixed**: a folder is no longer listed among the changed files.
+- **Fixed**: the first lines written in a project's spec are shown to the model. Some were taken for the empty template.
+
 **Watches**
 - **Fixed**: a watch on a tool no longer wakes its conversation because of a network hiccup or a server error that passes: only for a change in what it watches, or when it has been failing for five minutes.
 

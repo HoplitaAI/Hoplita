@@ -72,9 +72,9 @@ is being done now → the board (`add_task`, moved with
 and a line of it finished → closed (`project_write note=future done=true`), which
 moves it to the `journal`; what happened → `journal`. A turn that changes files
 in the project and writes no journal entry is shown the files and asked for one
-entry (per file: what was wrong, what changed, why); it cannot decline, and if
-it still writes none the harness records one itself, naming the files and the
-request, marked as unexplained. What a turn did has that door, so it never
+entry (per file: what was wrong, what changed, why); if it
+writes none, none is made up. What it wrote in a `JOURNAL.md` of the project's
+own counts, and is kept as the entry. What a turn did has that door, so it never
 lands in `future` as done. And the twin task project carries a 💻 badge so you
 can tell which one belongs to the repo.
 
