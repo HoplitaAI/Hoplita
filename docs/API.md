@@ -928,6 +928,7 @@ above lists the calls of this machine's own lent models in flight
 
 | Endpoint | Body → answer |
 |---|---|
+| `GET /agent/calls?session=&turn=&line=&after=&also=` | → `{turns: {id: {line, ts, asked}}, rows[]}`: everything a conversation's turns did, whole. `session`: its ids, comma-separated; or one turn, by `turn` or by `line`. A row: `id`, `turn`, `who` (a sub-agent's id, or empty), `model`, `ts`, `dur`, `kind` (`call`, `thought`, `said`), `tool`, `args`, `back` (`null` while the call has not ended, or was stopped). `after`: only rows past that id, and those in `also`. Nothing of an anonymous or unlogged conversation is there. |
 | `GET /log/sessions` | → `{sessions[], total}`: the conversations in the searchable message log. |
 | `POST /log/purge` | `{session}` forgets one conversation · `{all: true, confirm: "DELETE ALL"}` forgets everything → `{deleted, left}`. |
 | `POST /notes/search` | `{query, category?, n_results: 5}` → `{results: [{category, title, id, score, content}]}`. Skills are notes too. |

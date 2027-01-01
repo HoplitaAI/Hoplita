@@ -450,6 +450,7 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
                     emit({"event": "tool_call", "tool": b.name,
                           "args_preview": _preview(b.input, 240),
                           "args_whole": _preview(b.input, 20000),
+                          "_args": b.input, "_call": b.id,
                           "subagent": m.parent_tool_use_id or ""})
             return
         if isinstance(m, S.UserMessage):
@@ -459,7 +460,7 @@ def run_turn(prompt, emit, should_stop, cwd="", session_id="", door_blocked=None
                     dur = time.time() - state["t0"].get(b.tool_use_id, time.time())
                     text = _result_text(b.content)
                     emit({"event": "tool_result", "tool": name, "delegated": False,
-                          "duration_s": round(dur, 2),
+                          "duration_s": round(dur, 2), "_back": text, "_call": b.tool_use_id,
                           "result_preview": (json.dumps({"error": text[:300]}, ensure_ascii=False)
                                              if b.is_error else _preview(text, 300))})
             return

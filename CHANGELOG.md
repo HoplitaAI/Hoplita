@@ -10,6 +10,9 @@
 - **Fixed**: when the connection to a model dropped in the middle of its answer, the piece that had arrived could be shown as the whole answer. Now the call is made again.
 - **Fixed**: a tool call that DeepSeek writes as text is read and run as a call; the loose end of one is no longer shown as the answer.
 
+**Everything a conversation did, whole**
+- **New**: every tool call is kept in the encrypted database with all its arguments and all it answered, and the thinking before it, with no limit of turns. It used to be the last 60 turns, and answers were shortened when the conversation was closed. Compacting or reopening changes nothing of it: **view** works on any turn, and *What it ran* has the whole conversation. Turns from before this update keep what they had.
+
 **Several models in one conversation**
 - **Fixed**: adding a model to a tab whose own model is kept off councils (`council = false`) made every message fail, also one with `@name`. The tab's own model goes on answering in its conversation.
 

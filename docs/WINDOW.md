@@ -165,6 +165,15 @@ It opens with the button beside the chat, from a turn's panel, and from the menu
 of the tab. It works backwards too: open a conversation of another day from
 **History** and its page is there.
 
+**Nothing is cut and nothing goes.** Every call is written in the vault's
+database, encrypted, as it starts, and completed when it ends: its arguments
+whole, its answer whole (a command's entire output, not the end the model is
+given), and the thinking before it, a sub-agent's included. Compacting,
+closing or reopening the conversation changes none of it, and there is no limit
+of turns. A call you stopped is there, with no answer. It goes when you delete
+the conversation; an anonymous one writes nothing. It stays on the machine that
+ran it: it does not travel with the sync.
+
 - **By family, on the left**: the family is the beginning of the tool's name
   (`terminal_*`, `git_*`, `fed_*`), with how many calls it has and its tools
   under it (`terminal_type` 99, `terminal_screen` 22). A tool alone in its family
@@ -186,8 +195,7 @@ With **With what came back**, the start of each result goes too (1500 characters
 
 A model's judgement is an opinion. And a conversation that was compacted keeps
 the beginning of the commands from before if they ran in an earlier version;
-those are marked *only its beginning is kept*. From this version on, the turns
-keep them whole, the newest 60 of each conversation.
+those are marked *only its beginning is kept*.
 
 ## Pasting files into the chat
 

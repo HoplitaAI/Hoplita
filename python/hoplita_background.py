@@ -1,3 +1,4 @@
+import call_log
 import hashlib
 import json
 import os
@@ -274,6 +275,7 @@ def finish(job_id, result, error=None):
             j["output_path"] = _output_of(result)
     _unregister_process(job_id)
     _save()
+    call_log.landed(job_id, text)
     _emit(j, "failed" if error else "finished", _text_finished(j, text))
     return j
 

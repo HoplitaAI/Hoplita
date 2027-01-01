@@ -9137,8 +9137,7 @@ enabled = true
             "user_fixed_context": ctx.user_fixed_context,
             "pinned_skills": ctx.pinned_skills,
             "tool_usage": {str(k): self._tu_for_save(v)
-                           for k, v in [x for x in sorted(self._tu_store().items())
-                                        if x[1].get("tab") == tab_id and x[1].get("done")][-60:]},
+                           for k, v in self._tu_to_save(tab_id)},
             "conv": getattr(ctx, "conv", None),
             "machine": list((getattr(self, "_machines", {}).get(tab_id).log
                              if getattr(self, "_machines", {}).get(tab_id) is not None
@@ -15223,9 +15222,16 @@ enabled = true
         store[rid] = {"tab": tab_id, "t0": time.time(), "lines": [], "tools": 0,
                       "errors": 0, "done": False, "secs": 0.0, "painted": False}
         for old in sorted(store)[:-300]:
-            store.pop(old, None)
+            store[old] = self._tu_bare(store[old])
         self._tls.tu_rid = rid
         return rid
+
+    @staticmethod
+    def _tu_bare(rec):
+        if rec.get("bare") or not rec.get("turn") or not rec.get("done"):
+            return rec
+        return {**{k: v for k, v in rec.items() if k not in ("lines", "more", "at", "open")},
+                "lines": [], "bare": True}
 
     def _sub_tu(self, sid, model="", role="", create=True):
         ctx = self._turn_ctx()
@@ -15247,7 +15253,8 @@ enabled = true
             who += f" · {role}"
         store[rid] = {"tab": tab, "t0": time.time(), "lines": [], "tools": 0,
                       "errors": 0, "done": False, "secs": 0.0, "painted": False,
-                      "who": [who], "sub": True}
+                      "who": [who], "sub": True, "of": getattr(self._tls, "tu_rid", 0),
+                      "turn": f"{getattr(ctx, 'stop_turn_id', '') or ''}~{sid}"}
         m[key] = rid
         self.signals.message_tab.emit(str(rid), "tool_usage", tab or "")
         return rid
@@ -15491,6 +15498,10 @@ enabled = true
         cur.insertHtml(self._tu_link_html(rid, hide=hide))
         sb.setValue(keep)
 
+    def _tu_to_save(self, tab_id):
+        own = [x for x in sorted(self._tu_store().items()) if x[1].get("tab") == tab_id and x[1].get("done")]
+        return [(k, self._tu_bare(v)) for k, v in own[:-60]] + own[-60:]
+
     @staticmethod
     def _tu_for_save(rec):
         out = {k: v for k, v in rec.items() if k not in ("open", "more")}
@@ -15512,6 +15523,10 @@ enabled = true
                                   _cs.why_no_record(self, self._active_tab_id),
                                   self.chat_display, self.chat_display.rect(), 8000)
             return
+        if (rec.get("bare") or rec.get("saved")) and rec.get("turn"):
+            self._tu_from_vault(rid, rec)
+            if rec.get("bare"):
+                return
         shown = getattr(self, "_tu_shown", 0)
         if shown and shown != rid:
             self._tu_flip(shown, hide=False)
@@ -15522,6 +15537,37 @@ enabled = true
             self.tabs.setCurrentIndex(self.tabs.indexOf(self.turn_view))
         else:
             self._curtain_set(self.turn_view, True)
+
+    def _tu_from_vault(self, rid, rec):
+        turn, _, who = str(rec["turn"]).partition("~")
+        url = self._tab_url(self._chat_ctxs.get(rec.get("tab") or self._active_tab_id))
+
+        def got(rows):
+            rows = [r for r in rows or [] if r["who"] == who or (not who and r["who"][:1] == "@")]
+            bare = rec.get("bare")
+            if not rows:
+                if bare:
+                    self.tell(t("tu.gone"))
+                return
+            import ran
+            if bare:
+                rec["lines"], rec["more"], rec["at"] = ran.record_lines(rows, rec.get("t0") or rows[0]["ts"])
+            else:
+                rec["lines"], rec["more"] = ran.fill_lines(rec["lines"], rec.get("more"), rows)
+            rec.pop("saved", None)
+            rec.pop("bare", None)
+            if bare or getattr(self, "_tu_shown", 0) == rid:
+                self._expand_tool_usage(rid)
+        self._bg(lambda: self._calls_of(url, turn=turn)["rows"], got)
+
+    @staticmethod
+    def _calls_of(url, **ask):
+        try:
+            d = requests.get(f"{url}/agent/calls", params=ask, timeout=60).json()
+            return d if isinstance(d.get("rows"), list) else {"turns": {}, "rows": []}
+        except (requests.RequestException, ValueError, AttributeError) as e:
+            print(f"[CALLS] could not be read: {type(e).__name__}", file=sys.stderr)
+            return {"turns": {}, "rows": []}
 
     def _collapse_tool_usage(self, rid):
         if getattr(self, "_tu_shown", 0) == rid:
@@ -15544,7 +15590,29 @@ enabled = true
         return ran.gather(getattr(ctx, "history", None) or [],
                           {k: v for k, v in self._tu_store().items() if v.get("tab") == tab_id},
                           lambda m: "" if str(m.get("content") or "").lstrip().startswith(
-                              self._LOOP_USER_PREFIXES) else fed_agent.user_said(m))
+                              self._LOOP_USER_PREFIXES) else fed_agent.user_said(m),
+                          getattr(self, "_ran_log", {}).get(tab_id))
+
+    def _ran_read(self, tab_id):
+        ctx = self._chat_ctxs.get(tab_id)
+        if ctx is None or getattr(self, "_ran_reading", False):
+            return
+        self._ran_reading = True
+        held = getattr(self, "_ran_log", {}).get(tab_id) or {"turns": {}, "rows": []}
+        ids = [i for i in (getattr(ctx, "sync_id", ""), getattr(ctx, "session_uuid", None), tab_id) if i]
+        url = self._tab_url(ctx)
+
+        def got(d):
+            self._ran_reading = False
+            new = {r["id"]: r for r in d["rows"]}
+            rows = [new.pop(r["id"], r) for r in held["rows"]] + list(new.values())
+            self._ran_log = {tab_id: {"turns": {**held["turns"], **d["turns"]}, "rows": rows}}
+            if d["rows"] and self.ran_view is not None and self.ran_view.tab == tab_id:
+                self._ran_fill(tab_id, self._ran_asked)
+            self._ran_asked = 0
+        self._bg(lambda: self._calls_of(
+            url, session=",".join(ids), after=max((r["id"] for r in held["rows"]), default=0),
+            also=",".join(str(r["id"]) for r in held["rows"] if r["back"] is None)), got)
 
     def _ran_open(self, rid=0):
         if self.ran_view is None:
@@ -15555,9 +15623,12 @@ enabled = true
             self._ran_wait = QTimer(self)
             self._ran_wait.setSingleShot(True)
             self._ran_wait.setInterval(800)
-            self._ran_wait.timeout.connect(self._ran_fill)
+            self._ran_wait.timeout.connect(lambda: (self._ran_fill(), self._ran_read(self.ran_view.tab)))
             self.tabs.currentChanged.connect(self._ran_left)
-        self._ran_fill(self._active_tab_id, rid or self.ran_view.LAST)
+        rid = (self._tu_store().get(rid) or {}).get("of") or rid
+        self._ran_asked = rid or self.ran_view.LAST
+        self._ran_fill(self._active_tab_id, self._ran_asked)
+        self._ran_read(self._active_tab_id)
         if self.tabs.indexOf(self.ran_view) < 0:
             self.tabs.insertTab(1, self.ran_view, t("ran.open"))
             self.nav.as_page(self.ran_view, self._chat_page_widget)
@@ -15669,6 +15740,7 @@ enabled = true
             rec = dict(rec)
             rec["tab"] = tab_id
             rec["done"] = True
+            rec["saved"] = True
             rec["lines"] = [tuple(x) for x in (rec.get("lines") or [])
                             if isinstance(x, (list, tuple)) and len(x) == 3]
             rec["more"] = {int(i): str(v) for i, v in (rec.get("more") or {}).items() if str(i).isdigit()}
@@ -20944,6 +21016,10 @@ enabled = true
         turn_id = payload.setdefault("turn_id", _uuid_t.uuid4().hex[:12])
         if _c is not None:
             _c.stop_turn_id = turn_id
+        _line = self._tu_store().get(getattr(self._tls, "tu_rid", 0))
+        if _line is not None:
+            payload.setdefault("line", self._tls.tu_rid)
+            _line.setdefault("turn", turn_id)
         stop_sent = False
         tool_idx = 0
         _prep_seen = False

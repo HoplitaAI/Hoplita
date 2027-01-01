@@ -32,6 +32,7 @@ import fed_tools
 import hoplita_background
 import private_tabs
 import thinking
+import call_log
 import hoplita_children
 import hoplita_fence
 import hoplita_kill
@@ -17131,7 +17132,8 @@ def _subagent_engine(prompt, profile, model, ctx, terminal=False, project=None,
     try:
         if seat:
             _sib_tools = _engine_memory_tools() + _sib_tools
-        r = _ce.run_turn(prompt, heard, ctx.stopped if talks else ctx.cancel, cwd=_cwd,
+        call_log.name(_me, _card, str(seat) if seat else "")
+        r = _ce.run_turn(prompt, call_log.engine_ear(_me, heard), ctx.stopped if talks else ctx.cancel, cwd=_cwd,
                          session_id=session.get("id") or "", keep=not _private_now(),
                          door_blocked=lambda d: d not in allowed(), model=model,
                          tools=_sib_tools, after_tool=_sib_after,
@@ -18631,6 +18633,7 @@ def _subagent_local(prompt, profile, model_name, ctx, sid, terminal=False,
     _code = (getattr(ctx, "code_project", "") or "").strip() if code_mode else ""
     _me = f"{ctx.turn_id}~{sid}"
     talks = bool(seat and code_mode)
+    call_log.name(_me, _card, (model_name or "base") if seat else "")
     _plan_turn = str(ctx.turn_id or "").split("~", 1)[0]
     if seat:
         if council:
@@ -19347,6 +19350,7 @@ class AgentTurnReq(BaseModel):
     turn_id: Optional[str] = None
     session: Optional[str] = ""
     session_uuid: Optional[str] = ""
+    line: int = 0
     tab_title: Optional[str] = ""
     job_id: Optional[str] = ""
     mirror_tab: Optional[str] = ""
@@ -19447,6 +19451,8 @@ def _agent_turn_events(req):
                  or str((req.council or {}).get("topic") or ""))
     if _said and req.log:
         log_turn_message(_sess, "user", _said)
+    if not _private and not req.compact:
+        call_log.turn(turn_id, _sess, (req.session_uuid or "").strip(), req.line, _said)
     cancel_ev = threading.Event()
     with _AGENT_TURNS_LOCK:
         _AGENT_TURNS[turn_id] = cancel_ev
@@ -19944,7 +19950,7 @@ def _engine_turn_worker(req, turn_id, emit, cancel_ev, said, policy):
             _since = (_tr("prompts.council_chat_since", thread=_since) + "\n\n"
                       + _tr("prompts.council_chat_message", message="").strip())
         _said = "\n\n".join(x for x in (_tail, _sib_mail, _since, said or "") if x)
-        r = _ce.run_turn(_said, put, cancel_ev.is_set,
+        r = _ce.run_turn(_said, call_log.engine_ear(turn_id, put), cancel_ev.is_set,
                          cwd=(req.code_project or "").strip(),
                          session_id=(req.engine_session or "").strip(),
                          door_blocked=lambda d: _is_off(d, policy.blocked, policy.opened),
@@ -23640,6 +23646,12 @@ class LogPurgeReq(BaseModel):
     confirm: str = ""
 
 
+@app.get("/agent/calls")
+def agent_calls(session: str = "", turn: str = "", line: int = 0, after: int = 0, also: str = ""):
+    return call_log.read([s.strip() for s in session.split(",")], turn.strip(), line, after,
+                         [i for i in also.split(",") if i.isdigit()])
+
+
 @app.get("/log/sessions")
 def log_sessions():
     sql = _get_sql()
@@ -24105,6 +24117,7 @@ if __name__ == "__main__":
             import fed_agent
             fed_agent.set_result_cap(CONFIG.getint(
                 "AGENTIC", "tool_result_max_chars", fallback=8000))
+            call_log.configure(_get_sql)
             fed_agent.configure(
                 llm_chat=_llm_chat_with_tools,
                 get_tools=lambda: (_await_external(), _allowed_tools())[1],

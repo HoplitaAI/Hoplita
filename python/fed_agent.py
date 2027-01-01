@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 
+import call_log
 import hoplita_kill
 from thinking import answer as answer_in, leaked as thinking_leaked, named as tag_named
 import pictures_sent
@@ -2284,6 +2285,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                      shelf_key="",
                      after_tool=None):
     _emit_out = on_event or (lambda ev: None)
+    tool_trace = call_log.Trace(turn_id)
     _partial = {}
 
     def emit(ev):
@@ -2295,6 +2297,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                         "read": str(len(_r["seen"])),
                                         "lines": str(_r["total"])}})
             _partial.clear()
+        tool_trace.hear(ev)
         _emit_out(ev)
     is_cancelled = cancel or (lambda: False)
     chat = llm_chat or _llm_chat
@@ -2488,7 +2491,6 @@ def run_agentic_turn(user_message=None, history=None, system=None,
             messages.insert(_at, _cat)
             _cat_at = _at
 
-    tool_trace = []
     _heavy_cut, _heavy_streaks = set(), {}
     _turn_base = len(messages)
     if _shelf_note:
@@ -3313,7 +3315,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     result = json.dumps(_bad_args, ensure_ascii=False)
                     emit({"event": "tool_result", "tool": name, "real_tool": _real_name(name, args), "delegated": False,
                           "result_preview": result[:200], "duration_s": 0.0})
-                    tool_trace.append({"tool": name, "args": {"raw": str(raw_args)[:500]},
+                    tool_trace.append({"tool": name, "args": {"raw": str(raw_args)},
                                        "result": result})
                     messages.append({"role": "tool", "tool_call_id": tc.get("id", name),
                                      "content": result})
@@ -3531,6 +3533,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                         else:
                             emit({"event": "tool_call", "tool": name,
                                   "args_preview": args_preview(args), "args_whole": args_whole(args),
+                                  "_args": args,
                                   "background": _job["id"]})
                         result = json.dumps(
                             {"started": True, "job_id": _job["id"], "tool": name,
@@ -3579,7 +3582,8 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                                 "iterations": iteration}
                 else:
                     emit({"event": "tool_call", "tool": name,
-                          "args_preview": args_preview(args), "args_whole": args_whole(args)})
+                          "args_preview": args_preview(args), "args_whole": args_whole(args),
+                          "_args": args})
                     _tool_emit.fn = emit
                     _tool_emit.tail = _conversation_tail(messages)[-8:]
                     _tool_emit.messages = messages
@@ -3688,6 +3692,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                     else _RESULT_CAP)
             _cut_here = False
             if len(result) > _cap:
+                tool_trace.whole = result
                 _full_len = len(result)
                 _verbatim = _take_verbatim(result)
                 _dig = ("" if name in _LINE_ORIENTED_TOOLS

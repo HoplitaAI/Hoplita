@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from bisect import bisect_left
 from collections import Counter
 
@@ -153,7 +154,89 @@ def _same(cut, whole, a, b):
     return True
 
 
-def gather(history, records, said):
+def gather(history, records, said, log=None):
+    old = _gathered(history, records, said)
+    new = _from_log(log)
+    if not new:
+        return old
+    first = min(t["ts"] for t in log["turns"].values()) - 0.5
+    cut = next((i for i, c in enumerate(old) if c.at and c.at >= first), None)
+    if cut is None:
+        cut = len(old)
+        while cut and not old[cut - 1].at:
+            cut -= 1
+    out = old[:cut] + new
+    for i, c in enumerate(out):
+        c.n = i + 1
+    return out
+
+
+def _from_log(log):
+    out, turns = [], (log or {}).get("turns") or {}
+    for r in (log or {}).get("rows") or []:
+        if r["kind"] != "call" or r["tool"] == "intent":
+            continue
+        args = TS._loads(r["args"] or "{}")
+        tool, args = _unwrap(r["tool"], args if isinstance(args, dict) else {"": r["args"]})
+        of = turns.get(r["turn"]) or {}
+        back = r["back"] or ""
+        line = of.get("line") or -int(of.get("ts") or 1)
+        out.append(Call(tool, args, at=r["ts"], dur=r["dur"], who=r["who"].lstrip("@"), back=back, rid=line, turn=line,
+                        asked=of.get("asked") or "", key=f"log:{r['id']}",
+                        ok=not TS.failed(back) and not _exit_failed(back)))
+    return out
+
+
+def fill_lines(lines, more, rows):
+    left, out, more = list(rows), [], dict(more or {})
+    opened = []
+
+    def take(fits):
+        i = next((i for i, r in enumerate(left) if fits(r)), None)
+        return None if i is None else left.pop(i)
+    for i, (ts, kind, text) in enumerate(lines):
+        text, call, back = str(text), TS._CALL.match(str(text)), TS._BACK.match(str(text))
+        if str(kind).startswith("thought"):
+            r = take(lambda r: r["kind"] == "thought" and str(len(r["args"])) == str(kind).partition("/")[2])
+            text = r["args"] if r else text
+        elif call:
+            r = take(lambda r: r["kind"] == "call" and r["tool"] == call[2])
+            if r:
+                more[i] = r["args"]
+                opened.append(r)
+        elif back:
+            r = next((r for r in opened if r["tool"] == back[2]), None)
+            if r:
+                opened.remove(r)
+                more[i] = r["back"] or more.get(i, "")
+        out.append((ts, kind, text))
+    return out, more
+
+
+def record_lines(rows, t0):
+    lines, more, at, n = [], {}, [], 0
+
+    def put(when, kind, text, whole=""):
+        if whole:
+            more[len(lines)] = whole
+        at.append(round(max(0.0, when - t0), 2))
+        lines.append((time.strftime("%H:%M:%S", time.localtime(when)), kind, text))
+    for r in rows:
+        if r["kind"] == "thought":
+            put(r["ts"], f"thought/{len(r['args'])}", r["args"])
+        elif r["kind"] == "said":
+            put(r["ts"], "system", "💬 " + r["args"])
+        else:
+            n += 1
+            put(r["ts"], "system", f"  {n}. {r['tool']}{' · ' + r['who'][1:] if r['who'][:1] == '@' else ''}({' '.join(r['args'].split())[:120]})", r["args"])
+            if r["back"] is not None:
+                bad = TS.failed(r["back"])
+                put(r["ts"] + (r["dur"] or 0), "error" if bad else "system",
+                    f"  {'❌' if bad else '✅'} {r['tool']} [{r['dur'] or 0:.2f}s]: {' '.join(r['back'].split())[:200]}", r["back"])
+    return lines, more, at
+
+
+def _gathered(history, records, said):
     whole = _from_history(history, said)
     seen = []
     for rid, rec in sorted(records.items()):

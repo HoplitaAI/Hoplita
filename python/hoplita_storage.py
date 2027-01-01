@@ -49,6 +49,9 @@ def backend_available():
     return _sqlcipher is not None
 
 
+import call_log
+
+
 class BadKeyError(Exception):
     pass
 
@@ -117,7 +120,7 @@ class SqlStore:
                 pass
             raise BadKeyError(str(e)) from e
         self._conn.execute("PRAGMA journal_mode = WAL")
-        self._conn.executescript(_SCHEMA)
+        self._conn.executescript(_SCHEMA + call_log.SCHEMA)
         self.fts = True
         try:
             self._conn.executescript(_SCHEMA_FTS)
@@ -403,6 +406,8 @@ class SqlStore:
         return {"opened": opened, "concluded": concluded, "next": nxt}
 
     def forget_messages(self, session=None, rowids=None):
+        if rowids is None:
+            call_log.forget(None if session is None else [str(session)])
         if not self.fts:
             return 0
         with self._lock:
