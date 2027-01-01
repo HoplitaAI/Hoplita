@@ -2162,6 +2162,7 @@
   "cfg.model_is_base": "base",
   "cfg.model_is_base_hint": "Hacer que ESTE sea el modelo base del chat: el que corre cuando no fijas nada con /model. Exactamente un modelo es la base; elegirlo aquí escribe [MODELS] base. La base siempre está activa.",
   "cfg.h.HANDS.local_hosts": "Hosts, IPs o CIDRs extra que cuentan como TU RED para las manos de escritorio, para que un modelo ahí no se trate como remoto (separados por coma o espacio). Loopback, rangos privados, Tailscale/CGNAT (100.64/10), .local/.lan/.home.arpa/.ts.net y nombres sin punto ya son locales; añade lo que usen tus propias máquinas.",
+  "inject.thinking_leaked": "Parte de tu razonamiento salió como respuesta: escribiste dentro de él la etiqueta que lo cierra. La persona no lo ha visto. Da ahora tu respuesta, solo la respuesta, y no escribas esa etiqueta.",
   "inject.answer_after_thinking": "Razonaste pero no escribiste respuesta visible. Responde ahora, en palabras, con lo que concluiste.",
   "inject.final_answer": "No quedan iteraciones de herramientas en este turno. Responde ya al usuario con lo que tienes; di claro qué no se pudo hacer.",
   "image.generated": "🖼 Imagen generada con {model} → {path} (en el canvas)",

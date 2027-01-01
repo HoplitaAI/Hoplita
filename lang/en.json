@@ -2162,6 +2162,7 @@
   "cfg.model_is_base": "base",
   "cfg.model_is_base_hint": "Make THIS the chat's base model — what runs when nothing is pinned with /model. Exactly one model is the base; picking it here writes [MODELS] base. The base is always active.",
   "cfg.h.HANDS.local_hosts": "Extra hosts, IPs or CIDRs that count as ON YOUR NETWORK for the desktop hands, so a model there is not treated as remote (comma or space separated). Loopback, private ranges, Tailscale/CGNAT (100.64/10), .local/.lan/.home.arpa/.ts.net and bare hostnames are already local; add anything else your own machines use.",
+  "inject.thinking_leaked": "Part of your thinking came out as your answer: you wrote the tag that ends the thinking inside it. The person has not seen it. Give your answer now, only the answer, and do not write that tag.",
   "inject.answer_after_thinking": "You reasoned but wrote no visible reply. Answer now, in words, with what you concluded.",
   "inject.final_answer": "No tool iterations left for this turn. Answer the user now with what you have; say plainly what could not be done.",
   "image.generated": "🖼 Picture made with {model} → {path} (on the canvas)",

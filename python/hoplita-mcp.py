@@ -19316,11 +19316,8 @@ def _council_verdict_line(res):
 def _strip_think(text):
     if not text:
         return ""
-    cleaned = re.sub(r"<think>.*?</think>", "", text,
-                     flags=re.DOTALL | re.IGNORECASE)
-    cleaned = re.sub(r"^.*?</think>", "", cleaned,
-                     flags=re.DOTALL | re.IGNORECASE)
-    return cleaned.strip()
+    import thinking
+    return thinking.strip(text).strip()
 
 
 

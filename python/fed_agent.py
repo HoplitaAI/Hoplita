@@ -7,6 +7,7 @@ import threading
 import time
 
 import hoplita_kill
+from thinking import leaked as thinking_leaked, strip as strip_thinking
 import pictures_sent
 from hoplita_prompts import _JUDGE_GROUP_SYSTEM, _JUDGE_SYSTEM, _QA_SYSTEM, _QA_SYSTEM_FULL
 
@@ -1467,16 +1468,7 @@ def _clean_reply(content, reasoning="", finish_reason=None):
             return (f"{NO_REPLY_MARKS[3]} ({len(reasoning)} chars) and "
                     "stopped without a visible reply.]")
         return f"{NO_REPLY_MARKS[1]} response.]"
-    cleaned = re.sub(r"<think>.*?</think>", "", content,
-                     flags=re.DOTALL | re.IGNORECASE)
-    while "<think>" in cleaned.lower() or "</think>" in cleaned.lower():
-        cleaned = re.sub(r"<think>.*?</think>", "", cleaned,
-                         flags=re.DOTALL | re.IGNORECASE)
-        cleaned = re.sub(r"<think>.*$", "", cleaned,
-                         flags=re.DOTALL | re.IGNORECASE)
-        cleaned = re.sub(r"^.*?</think>", "", cleaned,
-                         flags=re.DOTALL | re.IGNORECASE)
-    cleaned = re.sub(r"\n\n+", "\n\n", cleaned).strip()
+    cleaned = re.sub(r"\n\n+", "\n\n", strip_thinking(content)).strip()
     if cleaned:
         return cleaned
     return "[The model produced only internal reasoning, with no visible reply.]"
@@ -2299,6 +2291,7 @@ def run_agentic_turn(user_message=None, history=None, system=None,
     max_it = max_iterations or _max_iter
     _final_answer_done = False
     _plan_gated = False
+    _leak_retried = False
     _thought_only_retried = False
     _unread_retried = False
     _cut_thinking_retried = False
@@ -2874,6 +2867,16 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 messages.append(harness_msg(_t("inject.answer_after_thinking")))
                 emit({"event": "reasoning_only", "iteration": iteration,
                       "chars": len(reasoning)})
+                continue
+            if content and not _leak_retried and iteration < max_it \
+                    and thinking_leaked(reasoning, content) and not is_cancelled():
+                _leak_retried = True
+                messages.append(_assistant_as_generated(msg))
+                messages.append(harness_msg(_t("inject.thinking_leaked")))
+                emit({"event": "thought", "iteration": iteration,
+                      "chars": len(content), "text": content})
+                emit({"event": "thinking_leaked", "iteration": iteration,
+                      "chars": len(content)})
                 continue
             if not content and reasoning and finish_reason == "length" \
                     and (usage or {}).get("completion_tokens", 49) > 48 \

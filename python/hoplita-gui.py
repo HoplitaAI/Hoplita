@@ -19111,12 +19111,8 @@ enabled = true
             import fed_agent
             text = fed_agent.flatten_parts({"content": text})["content"]
         if not text: return text
-        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
-        while "<think>" in cleaned.lower() or "</think>" in cleaned.lower():
-            cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
-            cleaned = re.sub(r"<think>.*$", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
-            cleaned = re.sub(r"^.*?</think>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
-        cleaned = re.sub(r"\n\n+", "\n\n", cleaned)
+        import thinking
+        cleaned = re.sub(r"\n\n+", "\n\n", thinking.strip(text))
         return cleaned.strip()
 
 

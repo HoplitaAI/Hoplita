@@ -1,0 +1,44 @@
+import re
+
+_TAG = re.compile(r"</?think>", re.I)
+_FENCE = re.compile(r"^[ \t]*(```|~~~).*?(?:^[ \t]*\1|\Z)", re.S | re.M)
+_INLINE = re.compile(r"`(?=\S)[^`\n]+(?<=\S)`")
+_QUOTES = {"`": "`", '"': '"', "'": "'", "«": "»", "“": "”"}
+
+
+def _marks(text):
+    code = [m.span() for m in _FENCE.finditer(text)] + [m.span() for m in _INLINE.finditer(text)]
+    out = []
+    for m in _TAG.finditer(text):
+        a, b = m.span()
+        if any(x <= a and b <= y for x, y in code):
+            continue
+        if a and _QUOTES.get(text[a - 1]) == text[b:b + 1]:
+            continue
+        out.append((a, b, m.group(0)[1] == "/"))
+    return out
+
+
+def strip(text):
+    text = text or ""
+    while True:
+        marks = _marks(text)
+        if not marks:
+            return text
+        a, b, closes = marks[0]
+        if closes:
+            text = text[b:]
+            continue
+        end = next((m[1] for m in marks[1:] if m[2]), None)
+        text = text[:a] + (text[end:] if end else "")
+
+
+def leaked(reasoning, content):
+    r, c = (reasoning or "").rstrip(), (content or "").lstrip()
+    if not r or not c or _marks(c):
+        return False
+    last = r.rsplit("\n", 1)[-1]
+    q = last[-1:]
+    if q not in _QUOTES or c[0] != _QUOTES[q]:
+        return False
+    return (last.count(q) % 2 == 1 if _QUOTES[q] == q else True) and not c.startswith("```")
