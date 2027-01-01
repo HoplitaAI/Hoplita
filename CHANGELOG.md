@@ -8,6 +8,9 @@
 - **Fixed**: when the connection to a model dropped in the middle of its answer, the piece that had arrived could be shown as the whole answer. Now the call is made again.
 - **Fixed**: a tool call that DeepSeek writes as text is read and run as a call; the loose end of one is no longer shown as the answer.
 
+**Several models in one conversation**
+- **Fixed**: adding a model to a tab whose own model is kept off councils (`council = false`) made every message fail, also one with `@name`. The tab's own model goes on answering in its conversation.
+
 **Code in an anonymous tab**
 - **Fixed**: an anonymous tab has the notes of the code project open in it (rules, spec, future and journal), reads them and writes them like any other tab. Your own notes, and those of other projects, stay closed to it. Before, it was asked for a journal it could not write, and made a `JOURNAL.md` in the repository to get by.
 - **Fixed**: a tool closed in one tab is no longer announced to the model of that tab.

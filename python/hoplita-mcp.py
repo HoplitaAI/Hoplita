@@ -18980,7 +18980,7 @@ def _child_of_seat(seat):
         return None
 
 
-def _council_members(names, first=""):
+def _council_members(names, first="", host=""):
     pool = _model_pool()
     members, unknown, benched = [], [], []
     for raw in (names or []):
@@ -19007,7 +19007,7 @@ def _council_members(names, first=""):
         if n != "base" and n not in pool:
             unknown.append(raw)
             continue
-        if n != "base" and not pool[n].get("council", True):
+        if n not in ("base", host) and not pool[n].get("council", True):
             benched.append(n)
             continue
         if n not in members:
@@ -19061,8 +19061,8 @@ def _council_gate(state, ctx):
     return "again" if str(answer.get("decision") or "") == "again" else "stop"
 
 
-def _council_seating(members, first, ctx, by_model=False):
-    seats, first, unknown, benched = _council_members(members, first)
+def _council_seating(members, first, ctx, by_model=False, host=""):
+    seats, first, unknown, benched = _council_members(members, first, host)
     if unknown:
         return {"error": _tr("council.err_unknown", names=", ".join(unknown),
                              avail=", ".join(sorted(_council_pool())) or "—")}
@@ -19223,8 +19223,9 @@ def _run_council_chat(message, thread, members, first="", context="",
             _cands[m.split(":", 1)[1]] = m
     _cands.update(_hc.engine_mentions(members, _model_pool()))
     named = _hc.addressed(message, _cands)
+    _home_url, _, _home_model = _orch_base_endpoint(ctx)
     seated = _council_seating(members + [n for n in named if n not in members],
-                              first, ctx)
+                              first, ctx, host=_pool_label_of(_home_url, _home_model))
     if isinstance(seated, dict):
         return seated
     seats, first, where, _asker = seated

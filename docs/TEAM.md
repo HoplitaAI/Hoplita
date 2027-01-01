@@ -246,7 +246,8 @@ prompts names a subject, so nothing slants the deliberation toward one.
 
 **Who sits is who is in the conversation**, stored per TAB like the project
 and the pin: the tab's own model and the ones you added. A model the config
-keeps off councils (`council = false`) cannot be added.
+keeps off councils (`council = false`) cannot be added; when it is the tab's own
+model it goes on answering there, and does not vote.
 
 **The round**:
 
