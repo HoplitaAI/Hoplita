@@ -4702,7 +4702,7 @@ def _turn_id_here():
 def _background_run_tool(name, arguments):
     tools = _allowed_tools()
     if name not in tools:
-        return {"error": f"'{name}' is not available here", "refused": True}
+        return {"error": f"'{name}' is not available here"}
     import fed_agent as _fa
     _shape = _fa.args_contract_complaint(name, arguments, TOOL_PARAMS.get(name))
     _shape = _shape or ({"error": _reads_hidden(arguments)} if _reads_hidden(arguments) else None)

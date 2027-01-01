@@ -15,9 +15,6 @@
 - **Fixed**: a folder is no longer listed among the changed files.
 - **Fixed**: the first lines written in a project's spec are shown to the model. Some were taken for the empty template.
 
-**Watches**
-- **Fixed**: a watch on a tool no longer wakes its conversation because of a network hiccup or a server error that passes: only for a change in what it watches, or when it has been failing for five minutes.
-
 ## Changelog — December 2026
 
 **Your Claude Code in the conversation, with your other models**

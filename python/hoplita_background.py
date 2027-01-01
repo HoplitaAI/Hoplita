@@ -12,8 +12,6 @@ EVENT_PREFIX = "[BACKGROUND EVENT]"
 MIN_EVERY_S = 5
 DEFAULT_EVERY_S = 30
 PROBE_TIMEOUT_S = 120
-FAILS_ROUNDS = 3
-FAILS_S = 300
 TERMINAL_WAIT_S = 15
 RESULT_CHARS = 4000
 PREVIEW_CHARS = 400
@@ -425,7 +423,7 @@ def _probe(probe, where=("", ""), still_s=0, wait_s=0, since=None):
     door = _PROBE_DOOR.get(k)
     try:
         if door and _MAY and not _MAY(door):
-            st = {"error": f"'{door}' is not available here", "refused": True}
+            st = {"error": f"'{door}' is not available here"}
             return _hash(st), f"error: {st['error']}", st
         if k == "terminal":
             return _probe_terminal(probe, where, still_s, wait_s, since)
@@ -531,13 +529,6 @@ def _scheduler():
                              name=f"watch-{j['id']}").start()
 
 
-def _failed(st):
-    if not isinstance(st, dict) or st.get("refused"):
-        return False
-    code = st.get("status")
-    return bool(st.get("error")) or (isinstance(code, int) and code >= 400)
-
-
 def _round(j):
     CURRENT.job = j["id"]
     try:
@@ -552,22 +543,7 @@ def _round(j):
             j["rounds"] = int(j.get("rounds") or 0) + 1
             changed = h != j.get("last_hash")
             before = j.get("last_preview") or ""
-            failing = (j.get("wake") != "always" and (j.get("probe") or {}).get("kind") in ("tool", "command")
-                       and changed and _failed(_full))
-            if failing and j.get("told_failing"):
-                changed = False
-            elif failing:
-                j["failing"] = int(j.get("failing") or 0) + 1
-                j.setdefault("failing_since", _now())
-                changed = (j["failing"] >= FAILS_ROUNDS and _now() - j["failing_since"] >= FAILS_S)
-                j["told_failing"] = changed
-            else:
-                changed = changed or bool(j.get("told_failing"))
-                if j.get("told_failing"):
-                    before = "it was failing"
-                for k in ("failing", "failing_since", "told_failing"):
-                    j.pop(k, None)
-                j["last_hash"], j["last_preview"] = h, pv
+            j["last_hash"], j["last_preview"] = h, pv
             fire = changed or j.get("wake") == "always"
             if _term:
                 _full = _full if isinstance(_full, dict) else {}
