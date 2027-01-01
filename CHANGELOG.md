@@ -1,5 +1,10 @@
 # What changed
 
+## Changelog — January 2027
+
+**Watches**
+- **Fixed**: a watch on a tool no longer wakes its conversation because of a network hiccup or a server error that passes: only for a change in what it watches, or when it has been failing for five minutes.
+
 ## Changelog — December 2026
 
 **Your Claude Code in the conversation, with your other models**
