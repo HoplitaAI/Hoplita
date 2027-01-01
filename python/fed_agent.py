@@ -1494,6 +1494,8 @@ _TC_MARK = re.compile(r"<tool_call>|<function=|\[TOOL_CALLS\]", re.I)
 _TC_DS = re.compile(r"</?\s*｜\s*(?:DSML\s*｜|tool▁)")
 _TC_DS_INVOKE = re.compile(r'<｜DSML｜invoke name="([^"]+)"\s*>(.*?)</｜DSML｜invoke>', re.S)
 _TC_DS_PARAM = re.compile(r'<｜DSML｜parameter name="([^"]+)"(?:\s+string="(true|false)")?\s*>(.*?)</｜DSML｜parameter>', re.S)
+_TC_OPEN = re.compile(r'<tool_call>|<function=|<｜DSML｜invoke name="|<｜tool▁call▁begin｜>')
+_TC_CLOSE = re.compile(r"</tool_call>|</function>|</｜DSML｜invoke>|<｜tool▁call▁end｜>")
 _TC_DS_OLD = re.compile(r"<｜tool▁call▁begin｜>(.*?)<｜tool▁call▁end｜>", re.S)
 
 
@@ -1614,6 +1616,22 @@ def _recover_tool_call_from_content(content, iteration, known=None):
                      or (known is not None and pair[0] in known)):
             add(pair)
     return calls or None
+
+
+def _call_opened(text):
+    for m in reversed(list(_TC_OPEN.finditer(text or ""))):
+        if not _TC_CLOSE.search(text, m.end()):
+            return m.start() + 1
+    return 0
+
+
+def _call_across(reasoning, content, known):
+    at = _call_opened(reasoning)
+    if not at:
+        return None
+    calls = _recover_tool_call_from_content(reasoning[at - 1:] + "</think>" + content, "p", known) or []
+    return calls if calls and "</think>" in calls[0]["function"]["arguments"] \
+        and all(c["function"]["name"] in known for c in calls) else None
 
 
 def _tool_call_in_text(content):
@@ -2839,6 +2857,26 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 tool_calls = recovered
                 _tc_rescued = True
 
+        if not tool_calls and content and reasoning:
+            _joined = _call_across(reasoning, content, _tool_names(tools))
+            if _joined:
+                tool_calls, _tc_rescued = _joined, True
+            elif _leaks < 2 and iteration < max_it and not is_cancelled() and (
+                    _call_opened(reasoning) or thinking_leaked(reasoning, content, tag_named(
+                        reasoning, content, *(m.get("content") for m in messages if isinstance(m, dict)),
+                        *(c["function"].get("arguments") for m in messages if isinstance(m, dict)
+                          for c in m.get("tool_calls") or () if isinstance(c.get("function"), dict))))):
+                _leaks += 1
+                print(f"[TURN] {turn_id}: what {model_label or 'the model'} wrote was parted at the tag "
+                      f"({len(reasoning)} + {len(content)} characters): asked for again", file=sys.stderr)
+                messages.append(_assistant_as_generated(msg))
+                messages.append(harness_msg(_t("inject.thinking_leaked")))
+                emit({"event": "thought", "iteration": iteration,
+                      "chars": len(content), "text": content})
+                emit({"event": "thinking_leaked", "iteration": iteration,
+                      "chars": len(content)})
+                continue
+
         if not tool_calls and content and _tool_call_in_text(content):
             _ct = (usage or {}).get("completion_tokens", 0)
             _cut = finish_reason == "length"
@@ -2872,21 +2910,6 @@ def run_agentic_turn(user_message=None, history=None, system=None,
                 messages.append(harness_msg(_t("inject.answer_after_thinking")))
                 emit({"event": "reasoning_only", "iteration": iteration,
                       "chars": len(reasoning)})
-                continue
-            if content and _leaks < 2 and iteration < max_it and thinking_leaked(
-                    reasoning, content, tag_named(reasoning, content, *(
-                        m.get("content") for m in messages if isinstance(m, dict)))) \
-                    and not is_cancelled():
-                _leaks += 1
-                print(f"[TURN] {turn_id}: the thinking of {model_label or 'the model'} was split in the "
-                      f"middle ({len(reasoning)} + {len(content)} characters): the answer is asked for",
-                      file=sys.stderr)
-                messages.append(_assistant_as_generated(msg))
-                messages.append(harness_msg(_t("inject.thinking_leaked")))
-                emit({"event": "thought", "iteration": iteration,
-                      "chars": len(content), "text": content})
-                emit({"event": "thinking_leaked", "iteration": iteration,
-                      "chars": len(content)})
                 continue
             if not content and reasoning and finish_reason == "length" \
                     and (usage or {}).get("completion_tokens", 49) > 48 \

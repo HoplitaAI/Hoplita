@@ -5,6 +5,7 @@
 **Answers cut in half**
 - **Fixed**: an answer that named the `</think>` tag lost everything before it, and one that named `<think>` everything after. When the model sends its thinking in a field of its own, its answer is not searched for tags at all.
 - **Fixed**: when a model writes that tag inside its own thinking, the rest of the thinking no longer comes out as the answer: the answer is asked for again.
+- **Fixed**: when that tag is inside what a tool was going to write (a project's spec, a file), the call was lost and its text came out as the answer, turn after turn. The call is put together and made, or asked for again.
 - **Fixed**: when the connection to a model dropped in the middle of its answer, the piece that had arrived could be shown as the whole answer. Now the call is made again.
 - **Fixed**: a tool call that DeepSeek writes as text is read and run as a call; the loose end of one is no longer shown as the answer.
 

@@ -57,7 +57,7 @@ def leaked(reasoning, content, talked_of=False):
     if q in _QUOTES and c[0] == _QUOTES[q] and not c.startswith("```") \
             and (last.count(q) % 2 == 1 or _QUOTES[q] != q):
         return True
-    return talked_of and (c[0].islower() or c[0] in ")]}»”,.;:") and q not in ".!?…"
+    return talked_of and (c[0].islower() or c[0] in ")]}»”,.;:")
 
 
 def named(*texts):
